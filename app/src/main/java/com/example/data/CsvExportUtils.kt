@@ -1,0 +1,127 @@
+package com.example.data
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Zero-permission RFC-4180 CSV exporter & plain-text summary sharer
+ * for KindBudget expenses and savings goals.
+ */
+object CsvExportUtils {
+
+    private fun escapeCsv(raw: String?): String {
+        val value = raw.orEmpty()
+        return if (value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')) {
+            "\"${value.replace("\"", "\"\"")}\""
+        } else {
+            value
+        }
+    }
+
+    fun buildExpensesAndSavingsCsv(
+        transactions: List<SpendTransaction>,
+        savingsGoals: List<SavingsGoal>,
+        periodLabel: String,
+        taxSetAsidePercent: Double = 25.0
+    ): String {
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val sb = StringBuilder()
+        sb.appendLine("KindBudget Export,$periodLabel")
+        sb.appendLine()
+        sb.appendLine("Section,Date,Title,Bucket,Entry Type,Amount,Mood,Tax Deductible,Tax Category,Pre-Tax Income,Note")
+        transactions.sortedByDescending { it.occurredAtMillis }.forEach { tx ->
+            val dateStr = if (tx.occurredAtMillis > 0L) dateFmt.format(Date(tx.occurredAtMillis)) else ""
+            val entryLabel = tx.parsedEntryType().label
+            sb.appendLine(
+                listOf(
+                    entryLabel,
+                    escapeCsv(dateStr),
+                    escapeCsv(tx.title),
+                    escapeCsv(tx.categoryName),
+                    escapeCsv(entryLabel),
+                    "%.2f".format(Locale.US, tx.amount),
+                    escapeCsv(tx.parsedMoodTag().label),
+                    if (tx.isTaxDeductible) "Yes" else "No",
+                    escapeCsv(tx.taxCategory),
+                    if (tx.isPreTaxIncome) "Yes" else "No",
+                    escapeCsv(tx.note)
+                ).joinToString(",")
+            )
+        }
+
+        val deductibleTxs = transactions.filter {
+            it.parsedEntryType() == TransactionEntryType.EXPENSE && it.isTaxDeductible
+        }
+        val preTaxIncomeTotal = transactions
+            .filter { it.parsedEntryType() == TransactionEntryType.INCOME && it.isPreTaxIncome }
+            .sumOf { it.amount }
+        if (deductibleTxs.isNotEmpty() || preTaxIncomeTotal > 0.0) {
+            val totalDeductible = deductibleTxs.sumOf { it.amount }
+            val estReserve = preTaxIncomeTotal * (taxSetAsidePercent / 100.0)
+            sb.appendLine()
+            sb.appendLine("Section,Tax Metric,Amount")
+            sb.appendLine("Tax Summary,Total Tax-Deductible Expenses,${"%.2f".format(Locale.US, totalDeductible)}")
+            sb.appendLine("Tax Summary,Total Pre-Tax Income Logged,${"%.2f".format(Locale.US, preTaxIncomeTotal)}")
+            sb.appendLine("Tax Summary,Estimated Tax Set-Aside (${"%.0f".format(Locale.US, taxSetAsidePercent)}%),${"%.2f".format(Locale.US, estReserve)}")
+            deductibleTxs.groupBy { it.taxCategory?.takeIf { c -> c.isNotBlank() } ?: "Uncategorized" }
+                .entries
+                .sortedByDescending { it.value.sumOf { tx -> tx.amount } }
+                .forEach { (cat, list) ->
+                    sb.appendLine("Tax Deductible Category,${escapeCsv(cat)},${"%.2f".format(Locale.US, list.sumOf { it.amount })}")
+                }
+        }
+
+        if (savingsGoals.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("Section,Goal Name,Saved Amount,Target Amount,Progress Percent")
+            savingsGoals.forEach { goal ->
+                val pct = (goal.progressFraction() * 100f).toInt()
+                sb.appendLine(
+                    listOf(
+                        "Savings Jar",
+                        escapeCsv(goal.name),
+                        "%.2f".format(Locale.US, goal.currentAmount),
+                        "%.2f".format(Locale.US, goal.targetAmount),
+                        "$pct%"
+                    ).joinToString(",")
+                )
+            }
+        }
+        return sb.toString()
+    }
+
+    fun suggestedFileName(periodSlug: String): String {
+        val clean = periodSlug.lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .ifEmpty { "export" }
+        return "kindbudget_$clean.csv"
+    }
+
+    fun writeCsvToUri(context: Context, uri: Uri, csvContent: String): Boolean {
+        return try {
+            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(csvContent.toByteArray(Charsets.UTF_8))
+                stream.flush()
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun shareCsvText(context: Context, title: String, csvContent: String) {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, csvContent)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Share KindBudget CSV")
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(chooser)
+    }
+}

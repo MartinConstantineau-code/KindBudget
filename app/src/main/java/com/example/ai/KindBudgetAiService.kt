@@ -1,0 +1,966 @@
+package com.example.ai
+
+import android.graphics.Bitmap
+import android.util.Log
+import com.example.coach.ScreenGlanceSnapshot
+import com.example.data.CoachActionType
+import com.example.data.MoodTag
+import com.example.data.SavingsGoal
+import com.example.ui.KindBudgetUiState
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.InferenceMode
+import com.google.firebase.ai.InferenceSource
+import com.google.firebase.ai.OnDeviceConfig
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.ondevice.DownloadStatus
+import com.google.firebase.ai.ondevice.FirebaseAIOnDevice
+import com.google.firebase.ai.ondevice.OnDeviceModelStatus
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.PublicPreviewAPI
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+sealed interface LocalAiStatus {
+    data object Checking : LocalAiStatus
+    data object Ready : LocalAiStatus
+    data object Downloadable : LocalAiStatus
+    data class Downloading(val progressPercent: Int?) : LocalAiStatus
+    data object Unavailable : LocalAiStatus
+}
+
+enum class AiInferenceSource {
+    ON_DEVICE,
+    CLOUD
+}
+
+data class ParsedSpendDraft(
+    val title: String,
+    val amount: Double,
+    val categoryName: String,
+    val moodTag: MoodTag,
+    val note: String? = null
+)
+
+data class BrainDumpParseResult(
+    val cleanedTranscript: String,
+    val items: List<ParsedSpendDraft>
+)
+
+data class ParsedReceiptDraft(
+    val merchant: String,
+    val totalAmount: Double,
+    val categoryName: String,
+    val moodTag: MoodTag,
+    val itemSummary: String
+)
+
+data class CoachChatTurn(
+    val isUser: Boolean,
+    val text: String
+)
+
+data class CoachSuggestedAction(
+    val type: CoachActionType,
+    val title: String,
+    val amount: Double,
+    val categoryName: String
+)
+
+data class CoachReplyResult(
+    val replyText: String,
+    val suggestedAction: CoachSuggestedAction? = null,
+    val inferenceSource: AiInferenceSource = AiInferenceSource.CLOUD
+)
+
+/**
+ * Firebase AI Logic service powering KindBudget's neurodivergent AI helpers:
+ * - Voice Brain-Dump multi-item spend parser (structured JSON, fast gemini-3.5-flash-lite primary)
+ * - Receipt OCR + optional multimodal parser (structured JSON)
+ * - Impulse Shield "Kind Mirror" reflection (streaming)
+ * - Weekly Gentle Money Story (streaming)
+ */
+class KindBudgetAiService {
+
+    private val brainDumpSchema = Schema.obj(
+        properties = mapOf(
+            "cleanedTranscript" to Schema.string(
+                description = "Clean, corrected, human-readable summary of the user's spoken expenses with formatted dollar prices (e.g., '$6.50 Iced Matcha, $14.25 Burrito')"
+            ),
+            "items" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "title" to Schema.string(description = "Clean, corrected, natural Title Case name of the purchase with STT typos and filler words removed (e.g., 'Iced Matcha', 'Trader Joe\\'s Groceries'), max 60 chars"),
+                        "amount" to Schema.double(description = "Positive dollar amount spent, correctly interpreting spoken currency like '6 50' or '650 ice matcha' as 6.50"),
+                        "categoryName" to Schema.string(description = "Best matching bucket name from the user's list, or General"),
+                        "moodTag" to Schema.enumeration(
+                            values = listOf("PLANNED", "ESSENTIAL", "TREAT", "IMPULSE"),
+                            description = "Best fitting gentle mood tag"
+                        ),
+                        "note" to Schema.string(description = "Optional short helpful context", nullable = true)
+                    ),
+                    optionalProperties = listOf("note")
+                ),
+                description = "List of individual purchases mentioned in the brain dump"
+            )
+        )
+    )
+
+    private val receiptSchema = Schema.obj(
+        properties = mapOf(
+            "merchant" to Schema.string(description = "Store or merchant name, max 60 chars"),
+            "totalAmount" to Schema.double(description = "Final total amount paid on the receipt"),
+            "categoryName" to Schema.string(description = "Best matching budget bucket name from the user's list, or General"),
+            "moodTag" to Schema.enumeration(
+                values = listOf("PLANNED", "ESSENTIAL", "TREAT", "IMPULSE"),
+                description = "Best fitting mood tag for this receipt"
+            ),
+            "itemSummary" to Schema.string(description = "Brief 1-line summary of the items bought, max 120 chars")
+        )
+    )
+
+    private val shameFreeSystemInstruction: Content = content {
+        text(
+            "You are KindBudget's warm, calm, neurodivergent-affirming financial companion for people with ADHD. " +
+                "Never shame, scold, guilt-trip, or use alarming language. Keep answers concise, easy to scan, kind, and practical. " +
+                "Always stay in character as KindBudget's Calm Coach. Do not mention underlying third-party AI vendors or model IDs; if asked how you run, answer accurately using the AI Engine status provided in the snapshot."
+        )
+    }
+
+    private fun structuredModel(
+        modelName: String,
+        level: ThinkingLevel,
+        schema: Schema
+    ): GenerativeModel = Firebase.ai.generativeModel(
+        modelName = modelName,
+        generationConfig = generationConfig {
+            responseMimeType = "application/json"
+            responseSchema = schema
+            maxOutputTokens = 4096
+            thinkingConfig = thinkingConfig {
+                thinkingLevel = level
+            }
+        },
+        systemInstruction = shameFreeSystemInstruction
+    )
+
+    private fun proseModel(
+        modelName: String,
+        level: ThinkingLevel
+    ): GenerativeModel = Firebase.ai.generativeModel(
+        modelName = modelName,
+        generationConfig = generationConfig {
+            maxOutputTokens = 2048
+            thinkingConfig = thinkingConfig {
+                thinkingLevel = level
+            }
+        },
+        systemInstruction = shameFreeSystemInstruction
+    )
+
+    @OptIn(PublicPreviewAPI::class)
+    private fun hybridProseModel(
+        modelName: String,
+        level: ThinkingLevel
+    ): GenerativeModel = Firebase.ai.generativeModel(
+        modelName = modelName,
+        generationConfig = generationConfig {
+            maxOutputTokens = 2048
+            thinkingConfig = thinkingConfig {
+                thinkingLevel = level
+            }
+        },
+        systemInstruction = shameFreeSystemInstruction,
+        onDeviceConfig = OnDeviceConfig(
+            mode = InferenceMode.PREFER_ON_DEVICE,
+            maxOutputTokens = 512
+        )
+    )
+
+    // Voice Brain-Dump is a latency-sensitive interactive form helper:
+    // use ultra-fast gemini-3.5-flash-lite (MINIMAL) as primary with gemini-4-hydrogen (LOW) fallback.
+    private val primaryBrainDumpModel by lazy {
+        structuredModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, brainDumpSchema)
+    }
+    private val fallbackBrainDumpModel by lazy {
+        structuredModel("gemini-4-hydrogen", ThinkingLevel.LOW, brainDumpSchema)
+    }
+
+    private val primaryReceiptModel by lazy {
+        structuredModel("gemini-4-hydrogen", ThinkingLevel.LOW, receiptSchema)
+    }
+    private val fallbackReceiptModel by lazy {
+        structuredModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, receiptSchema)
+    }
+
+    private val primaryProseModel by lazy {
+        proseModel("gemini-4-hydrogen", ThinkingLevel.LOW)
+    }
+    private val fallbackProseModel by lazy {
+        proseModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
+    }
+
+    private val primaryHybridProseModel by lazy {
+        hybridProseModel("gemini-4-hydrogen", ThinkingLevel.LOW)
+    }
+    private val fallbackHybridProseModel by lazy {
+        hybridProseModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    suspend fun checkLocalAiStatus(): LocalAiStatus {
+        return try {
+            when (FirebaseAIOnDevice.checkStatus()) {
+                OnDeviceModelStatus.AVAILABLE -> LocalAiStatus.Ready
+                OnDeviceModelStatus.DOWNLOADABLE -> LocalAiStatus.Downloadable
+                OnDeviceModelStatus.DOWNLOADING -> LocalAiStatus.Downloading(null)
+                OnDeviceModelStatus.UNAVAILABLE -> LocalAiStatus.Unavailable
+                else -> LocalAiStatus.Unavailable
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "On-device AI check unavailable on this device", e)
+            LocalAiStatus.Unavailable
+        }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    fun downloadLocalAiModel(): Flow<LocalAiStatus> = flow {
+        emit(LocalAiStatus.Downloading(0))
+        try {
+            var totalBytes = 0L
+            FirebaseAIOnDevice.download().collect { status ->
+                when (status) {
+                    is DownloadStatus.DownloadStarted -> {
+                        totalBytes = status.bytesToDownload
+                        emit(LocalAiStatus.Downloading(0))
+                    }
+                    is DownloadStatus.DownloadInProgress -> {
+                        val pct = if (totalBytes > 0L) {
+                            ((status.totalBytesDownloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                        } else {
+                            null
+                        }
+                        emit(LocalAiStatus.Downloading(pct))
+                    }
+                    is DownloadStatus.DownloadCompleted -> {
+                        emit(LocalAiStatus.Ready)
+                    }
+                    is DownloadStatus.DownloadFailed -> {
+                        Log.w(TAG, "On-device AI model download failed: $status")
+                        emit(LocalAiStatus.Downloadable)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "On-device AI download error", e)
+            emit(LocalAiStatus.Unavailable)
+        }
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { it in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS,
+        fallbackTimeoutMs: Long = FALLBACK_TIMEOUT_MS,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(primaryTimeoutMs) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${primaryTimeoutMs}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(fallbackTimeoutMs) { block(fallback) }
+    }
+
+    suspend fun parseBrainDumpSpend(
+        transcript: String,
+        bucketNames: List<String>,
+        speechAlternatives: List<String> = emptyList()
+    ): BrainDumpParseResult {
+        val rawInput = transcript.trim()
+        val normalized = cleanSpokenSpendTranscript(rawInput)
+        require(normalized.isNotEmpty()) { "Say or type a quick spend note first." }
+        val bucketsText = if (bucketNames.isEmpty()) "General" else bucketNames.joinToString(", ")
+        val cleanedAlts = speechAlternatives
+            .map { cleanSpokenSpendTranscript(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(5)
+        val alternativesBlock = if (cleanedAlts.size > 1) {
+            "Other Android speech-to-text alternatives heard by the mic:\n" +
+                cleanedAlts.mapIndexed { idx, alt -> "  ${idx + 1}. \"$alt\"" }.joinToString("\n")
+        } else {
+            ""
+        }
+
+        val prompt = """
+            Parse this spoken/typed spending brain-dump into clean, structured expense entries.
+            User's budget buckets: [$bucketsText]
+            Primary transcript: "$rawInput"
+            Pre-normalized text: "$normalized"
+            $alternativesBlock
+
+            CRITICAL Speech-to-Text (STT) Cleanup & Price Rules:
+            1. Spoken currency disambiguation (VERY IMPORTANT):
+               Android voice dictation often drops decimal points, inserts spaces, or formats prices like clock times:
+               - "6 50 ice matcha", "6:50 ice matcha", "six fifty ice matcha", OR "650 ice matcha" -> amount MUST be 6.50 (NOT 650.00!).
+               - "650 for Metro", "6 50 metro", "325 subway", "275 bus" -> amount MUST be 6.50 / 3.25 / 2.75 (NOT 650.00 / 325.00!).
+               - "4 75 coffee", "4:75 coffee", "475 coffee" -> amount MUST be 4.75.
+               - "12 95 lunch", "1295 burrito", "twelve ninety five" -> amount MUST be 12.95.
+               - "1 50", "a buck fifty", "150 soda" -> amount MUST be 1.50.
+               - Use real-world price common sense! When a 3- or 4-digit integer without a decimal is paired with an everyday small item (drink, coffee, matcha, snack, fast food, lunch, metro, subway, transit, parking, bus, small grocery run) and ends in cents (e.g., 650, 475, 1295, 1850, 2499), interpret the last two digits as cents (6.50, 4.75, 12.95, 18.50, 24.99).
+               - Keep whole dollar amounts when realistic for the item (e.g., "650 rent" -> 650.0, "120 groceries" -> 120.0, "45 gas" -> 45.0, "300 flight" -> 300.0).
+            2. Resolve voice mishearings & clean up messy spoken words:
+               - If speech-to-text alternatives are provided above, inspect ALL of them! Android STT frequently mishears food/drink/brand names (e.g., hearing "matcha" as "metro" or "macha", "iced" as "ice", "latte" as "lotta", "boba" as "bobo"). Pick the alternative that makes the most realistic everyday purchase!
+               - Strip filler words ("um", "uh", "like", "I bought", "I spent", "got a", "paid for", "for").
+               - Fix common speech-to-text typos and grammar naturally (e.g., "ice matcha" -> "Iced Matcha", "ice coffee" -> "Iced Coffee", "trader joe" -> "Trader Joe's", "starbux" -> "Starbucks", "taco bel" -> "Taco Bell").
+               - Format every "title" in concise, clean Title Case without prices or stray punctuation.
+               - Set "cleanedTranscript" to a crisp comma-separated list like "$6.50 Iced Matcha, $14.25 Burrito".
+            3. Splitting & categorization:
+               - Split multiple purchases into separate items in the "items" array.
+               - Pick the closest matching categoryName from the user's budget buckets (or "General" if none fit).
+               - Choose moodTag from PLANNED, ESSENTIAL, TREAT, IMPULSE.
+               - Ensure every amount is a positive number rounded to 2 decimal places.
+        """.trimIndent()
+
+        val jsonString = runWithFallback(
+            primary = primaryBrainDumpModel,
+            fallback = fallbackBrainDumpModel,
+            primaryTimeoutMs = FAST_PRIMARY_TIMEOUT_MS,
+            fallbackTimeoutMs = FAST_FALLBACK_TIMEOUT_MS
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("Couldn't parse any purchases from that note. Try mentioning an item and dollar amount.")
+        }
+
+        val root = JSONObject(jsonString)
+        val arr = root.optJSONArray("items")
+        val results = mutableListOf<ParsedSpendDraft>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val title = obj.optString("title", "").trim().take(80)
+                val amount = obj.optDouble("amount", 0.0)
+                if (title.isNotEmpty() && amount > 0.0) {
+                    val category = obj.optString("categoryName", "General").trim().ifEmpty { "General" }.take(40)
+                    val mood = MoodTag.fromRaw(obj.optString("moodTag", MoodTag.PLANNED.name))
+                    val note = if (obj.isNull("note")) null else obj.optString("note", "").trim().take(180).takeIf { it.isNotEmpty() }
+                    results.add(ParsedSpendDraft(title, amount, category, mood, note))
+                }
+            }
+        }
+        val cleanedSummary = root.optString("cleanedTranscript", "").trim().ifBlank {
+            results.joinToString(", ") { "$${"%.2f".format(it.amount)} ${it.title}" }
+        }
+        return BrainDumpParseResult(cleanedTranscript = cleanedSummary, items = results)
+    }
+
+    suspend fun parseReceipt(
+        onDeviceOcrText: String,
+        bitmapFallback: Bitmap?,
+        bucketNames: List<String>
+    ): ParsedReceiptDraft {
+        val bucketsText = if (bucketNames.isEmpty()) "General" else bucketNames.joinToString(", ")
+        val needsImageFallback = onDeviceOcrText.trim().length < 24
+
+        val promptContent = content {
+            if (needsImageFallback && bitmapFallback != null) {
+                image(bitmapFallback)
+            }
+            text(
+                """
+                Extract the merchant, final total amount paid, best budget bucket, mood tag, and a short 1-line summary of items from this receipt.
+                User's budget buckets: [$bucketsText]
+                On-device OCR text:
+                ${onDeviceOcrText.ifBlank { "(OCR text was minimal — inspect the attached receipt image)" }}
+
+                Rules:
+                - Prefer the final GRAND TOTAL / TOTAL PAID (including tax) over subtotal.
+                - Pick the closest matching categoryName from the user's buckets (or "General").
+                - Keep merchant concise and clean.
+                """.trimIndent()
+            )
+        }
+
+        val jsonString = runWithFallback(primaryReceiptModel, fallbackReceiptModel) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(promptContent).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("Couldn't read a receipt total. Try a clearer photo or enter the amount manually.")
+        }
+
+        val obj = JSONObject(jsonString)
+        val merchant = obj.optString("merchant", "Receipt Purchase").trim().ifEmpty { "Receipt Purchase" }.take(80)
+        val total = obj.optDouble("totalAmount", 0.0).coerceAtLeast(0.0)
+        val category = obj.optString("categoryName", "General").trim().ifEmpty { "General" }.take(40)
+        val mood = MoodTag.fromRaw(obj.optString("moodTag", MoodTag.ESSENTIAL.name))
+        val summary = obj.optString("itemSummary", "").trim().take(180)
+        return ParsedReceiptDraft(merchant, total, category, mood, summary)
+    }
+
+    suspend fun streamKindMirrorReflection(
+        itemName: String,
+        price: Double,
+        reasons: List<String>,
+        safeToSpendToday: Double,
+        topSavingsGoal: SavingsGoal?,
+        preferOnDevice: Boolean = true,
+        onPartialText: (String) -> Unit
+    ): String {
+        val jarContext = if (topSavingsGoal != null && topSavingsGoal.targetAmount > 0.0) {
+            val pctGain = ((price / topSavingsGoal.targetAmount) * 100.0).toInt().coerceAtLeast(1)
+            "Their favorite savings jar is '${topSavingsGoal.name}' ($${"%.0f".format(topSavingsGoal.currentAmount)} / $${"%.0f".format(topSavingsGoal.targetAmount)}); skipping this would boost it by ~$pctGain%."
+        } else {
+            "They don't have an active savings jar yet."
+        }
+
+        val prompt = """
+            The user paused an unplanned purchase in their ADHD Impulse Shield and wrote 3 reasons they want it.
+            Item: "$itemName" ($${"%.2f".format(price)})
+            Safe-to-spend today: $${"%.2f".format(safeToSpendToday)}
+            $jarContext
+            Their 3 reasons:
+            1. ${reasons.getOrElse(0) { "" }}
+            2. ${reasons.getOrElse(1) { "" }}
+            3. ${reasons.getOrElse(2) { "" }}
+
+            Write a brief, warm, zero-shame "Kind Mirror" reflection (3 short bullet points, max 95 words total):
+            • Validate their pause as a win and gently notice whether their reasons lean toward lasting usefulness/joy OR a quick stress/boredom dopamine hit.
+            • Translate $${"%.2f".format(price)} into a concrete perspective (their Safe-to-Spend days or progress on their savings jar).
+            • Offer one calm question to revisit when the cooling timer ends.
+        """.trimIndent()
+
+        val primary = if (preferOnDevice) primaryHybridProseModel else primaryProseModel
+        val fallback = if (preferOnDevice) fallbackHybridProseModel else fallbackProseModel
+        return runWithFallback(primary, fallback) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                    onPartialText(buffer.toString())
+                }
+            }
+            buffer.toString()
+        }
+    }
+
+    suspend fun streamWeeklyMoneyStory(
+        state: KindBudgetUiState.Ready,
+        preferOnDevice: Boolean = true,
+        onPartialText: (String) -> Unit
+    ): String {
+        val sevenDaysAgo = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)
+        val weekTx = state.transactions.filter { it.occurredAtMillis >= sevenDaysAgo }
+        val weekTotal = weekTx.sumOf { it.amount }
+        val topBuckets = weekTx
+            .groupBy { it.categoryName.ifBlank { "General" } }
+            .mapValues { (_, list) -> list.sumOf { it.amount } }
+            .entries
+            .sortedByDescending { it.value }
+            .take(3)
+            .joinToString(", ") { "${it.key} ($${"%.0f".format(it.value)})" }
+            .ifBlank { "None logged yet" }
+
+        val moodSummary = weekTx
+            .groupBy { it.parsedMoodTag().label }
+            .entries
+            .joinToString(", ") { "${it.key}: ${it.value.size}" }
+            .ifBlank { "No entries yet" }
+
+        val resistedCount = state.pastImpulseItems.count { it.status == "RESISTED" }
+
+        val prompt = """
+            Write a warm, shame-free "Weekly Gentle Money Story" for an ADHD/neurodivergent user.
+            Last 7 days stats:
+            - Logged entries: ${weekTx.size} (total $${"%.2f".format(weekTotal)})
+            - Top spending buckets: $topBuckets
+            - Mood/intention mix: $moodSummary
+            - Monthly budget remaining: $${"%.2f".format(state.remainingThisMonth)} (${state.daysLeftInMonth} days left)
+            - Total saved in jars: $${"%.2f".format(state.totalSavedAcrossJars)} across ${state.savingsGoals.size} jars
+            - Impulse Shield pauses resisted: $resistedCount ($${"%.2f".format(state.profile.totalImpulseSaved)} saved)
+
+            Format (strictly concise, max 110 words):
+            - A warm 3-sentence story celebrating their awareness, wins, and gentle patterns (no red-alert scolding!).
+            - Finish with a single line starting with "Tiny focus for next week:" giving one tiny, doable, low-overwhelm idea.
+        """.trimIndent()
+
+        val primary = if (preferOnDevice) primaryHybridProseModel else primaryProseModel
+        val fallback = if (preferOnDevice) fallbackHybridProseModel else fallbackProseModel
+        return runWithFallback(primary, fallback) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                    onPartialText(buffer.toString())
+                }
+            }
+            buffer.toString()
+        }
+    }
+
+    /**
+     * Hybrid streaming native chatbot powered by on-device AI (when available & enabled)
+     * with automatic cloud fallback. Injects a comprehensive live KindBudget snapshot,
+     * rolling long-term conversation memory, strictly normalized multi-turn history,
+     * optional Live Screen Glance vision + OCR, and tap-to-confirm action cards.
+     */
+    @OptIn(PublicPreviewAPI::class)
+    suspend fun streamCoachChatReply(
+        history: List<CoachChatTurn>,
+        userMessage: String,
+        state: KindBudgetUiState.Ready,
+        preferOnDevice: Boolean = true,
+        localAiReady: Boolean = false,
+        attachedPayload: UniversalDropPayload? = null,
+        screenSnapshot: ScreenGlanceSnapshot? = null,
+        onPartialText: (String) -> Unit
+    ): CoachReplyResult {
+        val visualBitmaps = buildList {
+            screenSnapshot?.bitmap?.takeIf { !it.isRecycled }?.let { add(it) }
+            attachedPayload?.visualBitmaps?.forEach { bmp ->
+                if (!bmp.isRecycled && size < 4) add(bmp)
+            }
+        }
+        val hasVisualAttachments = visualBitmaps.isNotEmpty()
+        val useHybridOnDevice = preferOnDevice && localAiReady && !hasVisualAttachments && screenSnapshot == null
+        val aiEngineNote = if (useHybridOnDevice) {
+            "Hybrid On-Device AI active: KindBudget runs your Calm Coach, Kind Mirror, Weekly Story, Receipt OCR, and Voice Read-Aloud locally on your phone when available, with automatic cloud fallback if needed."
+        } else {
+            "Hybrid AI mode: Receipt OCR and Voice Read-Aloud run locally on your phone, and Calm Coach is using secure cloud AI with full multi-turn memory and multimodal vision for this reply."
+        }
+
+        val normalizedHistory = normalizeChatHistory(history)
+        val verbatimLimit = if (useHybridOnDevice) 10 else 24
+        val olderTurns = if (normalizedHistory.size > verbatimLimit) {
+            normalizedHistory.dropLast(verbatimLimit)
+        } else {
+            emptyList()
+        }
+        val recentTurns = normalizedHistory.takeLast(verbatimLimit)
+        val earlierDigest = buildEarlierConversationDigest(olderTurns)
+
+        val screenContextNote = screenSnapshot?.let { snap ->
+            buildString {
+                append("The user shared a live snapshot of what is currently on their phone screen (${snap.sourceLabel}). ")
+                append("Examine both the attached screen image and extracted on-screen text carefully to identify prices, products, carts, bills, or balances, and compare them gently against their real KindBudget numbers.")
+            }
+        }
+
+        val contextBlock = buildLiveContextBlock(
+            state = state,
+            aiEngineNote = aiEngineNote,
+            olderConversationDigest = earlierDigest,
+            screenContextNote = screenContextNote
+        )
+
+        val effectiveMessage = buildString {
+            append(userMessage.trim())
+            if (screenSnapshot != null) {
+                append("\n\n[Live Screen Glance captured from user's phone (${screenSnapshot.sourceLabel})]")
+                if (screenSnapshot.ocrText.isNotBlank()) {
+                    append("\nVisible on-screen text (on-device OCR):\n")
+                    append(screenSnapshot.ocrText.take(3500))
+                } else {
+                    append("\n(Inspect the attached live screen image directly.)")
+                }
+            }
+            if (attachedPayload != null) {
+                append("\n\n[User attached ${attachedPayload.summaryLabel}]")
+                if (attachedPayload.combinedText.isNotBlank()) {
+                    append("\nExtracted text:\n")
+                    append(attachedPayload.combinedText.take(4000))
+                }
+            }
+        }
+
+        var detectedSource = AiInferenceSource.CLOUD
+
+        val rawFull = if (useHybridOnDevice) {
+            val recentTurnsText = recentTurns.joinToString("\n") { turn ->
+                val who = if (turn.isUser) "User" else "Coach"
+                "$who: ${turn.text.take(360)}"
+            }
+            val singlePrompt = buildString {
+                append(contextBlock)
+                if (recentTurnsText.isNotBlank()) {
+                    append("\n\nRecent conversation (continue naturally and remember these turns):\n")
+                    append(recentTurnsText)
+                }
+                append("\n\nUser: ")
+                append(effectiveMessage)
+                append("\nCoach:")
+            }
+            runWithFallback(primaryHybridProseModel, fallbackHybridProseModel) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(singlePrompt).collect { chunk ->
+                    if (chunk.inferenceSource == InferenceSource.ON_DEVICE) {
+                        detectedSource = AiInferenceSource.ON_DEVICE
+                    }
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        val visible = stripCoachActionTail(buffer.toString())
+                        if (visible.isNotEmpty()) {
+                            onPartialText(visible)
+                        }
+                    }
+                }
+                buffer.toString()
+            }
+        } else {
+            val priorContents = buildList {
+                add(content("user") { text(contextBlock) })
+                add(content("model") { text("Got it! I have your full live KindBudget snapshot, ongoing conversation memory, and screen context ready. I'll keep everything calm, concise, continuous, and shame-free.") })
+                recentTurns.forEach { turn ->
+                    add(content(if (turn.isUser) "user" else "model") { text(turn.text) })
+                }
+            }
+            val outgoingContent = content("user") {
+                visualBitmaps.forEach { bmp ->
+                    image(bmp)
+                }
+                text(effectiveMessage)
+            }
+            runWithFallback(primaryProseModel, fallbackProseModel) { model ->
+                val chat = model.startChat(history = priorContents)
+                val buffer = StringBuilder()
+                chat.sendMessageStream(outgoingContent).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        val visible = stripCoachActionTail(buffer.toString())
+                        if (visible.isNotEmpty()) {
+                            onPartialText(visible)
+                        }
+                    }
+                }
+                buffer.toString()
+            }
+        }
+
+        return parseCoachReply(rawFull).copy(inferenceSource = detectedSource)
+    }
+
+    internal fun buildLiveContextBlock(
+        state: KindBudgetUiState.Ready,
+        aiEngineNote: String,
+        olderConversationDigest: String = "",
+        screenContextNote: String? = null
+    ): String {
+        val bucketSnapshot = if (state.budgets.isEmpty()) {
+            "No custom buckets yet"
+        } else {
+            state.budgets.take(10).joinToString("; ") { bucket ->
+                val spent = state.spentForCategory(bucket)
+                val left = (bucket.monthlyLimit - spent).coerceAtLeast(0.0)
+                "${bucket.name}: $${"%.0f".format(spent)}/$${"%.0f".format(bucket.monthlyLimit)} ($${"%.0f".format(left)} left)"
+            }
+        }
+        val limitCuesSnapshot = if (state.budgetLimitCues.isEmpty()) {
+            "All buckets comfortably paced"
+        } else {
+            state.budgetLimitCues.take(4).joinToString("; ") { cue ->
+                "${cue.bucket.name} (${cue.percent}%, ${cue.shortChipLabel})"
+            }
+        }
+        val recentSpends = state.transactions.take(8).joinToString("; ") { tx ->
+            "${tx.title} (${tx.parsedEntryType().label} $${"%.2f".format(tx.amount)}, ${tx.categoryName}, ${tx.parsedMoodTag().label})"
+        }.ifBlank { "No entries logged yet" }
+        val coolingSnapshot = if (state.activeCoolingItems.isEmpty()) {
+            "None active"
+        } else {
+            state.activeCoolingItems.take(4).joinToString("; ") { "${it.itemName} ($${"%.0f".format(it.estimatedPrice)})" }
+        }
+        val goalsSnapshot = if (state.savingsGoals.isEmpty()) {
+            "None yet"
+        } else {
+            state.savingsGoals.take(5).joinToString("; ") { g ->
+                val pct = (g.progressFraction() * 100f).toInt()
+                "${g.name}: $${"%.0f".format(g.currentAmount)}/$${"%.0f".format(g.targetAmount)} ($pct%)"
+            }
+        }
+        val activeDebts = state.sortedDebts.filter { !it.paidOff && it.currentBalance > 0.0 }
+        val debtsSnapshot = if (activeDebts.isEmpty()) {
+            "No active debts logged"
+        } else {
+            "Total $${"%.0f".format(state.totalDebtRemaining)} (${state.debtStrategy.label}): " +
+                activeDebts.take(5).joinToString("; ") { d ->
+                    "${d.name} $${"%.0f".format(d.currentBalance)} @ ${"%.1f".format(d.aprPercent)}% APR (min $${"%.0f".format(d.minimumPayment)})"
+                }
+        }
+        val radarAlertsSnapshot = if (state.radarSummary.alerts.isEmpty()) {
+            "None flagged"
+        } else {
+            state.radarSummary.alerts.take(5).joinToString("; ") { alert ->
+                val timing = alert.daysUntil?.let { if (it == 0) "today" else "in ${it}d" } ?: "recurring"
+                "${alert.title} ($${"%.2f".format(alert.amount)}, $timing)"
+            }
+        }
+        val patternsSnapshot = if (state.adhdPatterns.isEmpty()) {
+            "None spotted yet"
+        } else {
+            state.adhdPatterns.joinToString("; ") { "${it.title}: ${it.headlineMetric}" }
+        }
+        val taxLine = if (state.profile.taxAwareEnabled) {
+            "- Tax-Aware Mode: ON (${"%.0f".format(state.profile.taxSetAsidePercent)}% reserve on pre-tax income; $${"%.2f".format(state.taxSetAsideThisMonth)} set aside this month; $${"%.2f".format(state.ytdTaxDeductibleTotal)} YTD tax-deductible logged)"
+        } else {
+            "- Tax-Aware Mode: OFF (can be enabled anytime in Settings)"
+        }
+
+        return buildString {
+            appendLine("[Live KindBudget Snapshot — use naturally only when relevant, never dump all numbers unless asked]")
+            appendLine("- Name: ${state.profile.displayName.substringBefore(" ").ifBlank { "Friend" }}")
+            appendLine("- AI Engine: $aiEngineNote")
+            appendLine("- Safe to spend today: $${"%.2f".format(state.safeToSpendToday)} (${state.daysLeftInMonth} days left in month)")
+            appendLine("- Monthly plan: $${"%.2f".format(state.totalSpentThisMonth)} net spent of $${"%.2f".format(state.totalMonthlyBudget)} ($${"%.2f".format(state.remainingThisMonth)} remaining; extra income $${"%.2f".format(state.thisMonthIncome)}, refunds $${"%.2f".format(state.thisMonthRefunds)}, reserved bills $${"%.2f".format(state.reservedUpcomingBills)})")
+            appendLine(taxLine)
+            appendLine("- Flexible buckets: $bucketSnapshot")
+            appendLine("- Bucket pacing cues: $limitCuesSnapshot")
+            appendLine("- Recent entries: $recentSpends")
+            appendLine("- Savings jars: $goalsSnapshot")
+            appendLine("- Debt Map: $debtsSnapshot")
+            appendLine("- Active Impulse Shield pauses: $coolingSnapshot")
+            appendLine("- ADHD Tax Radar (${state.radarSummary.urgentCount} urgent): $radarAlertsSnapshot")
+            appendLine("- ADHD Spending Patterns: $patternsSnapshot")
+            if (olderConversationDigest.isNotBlank()) {
+                appendLine()
+                appendLine("[Earlier Conversation Memory — remember what the user already shared before the recent turns]")
+                appendLine(olderConversationDigest)
+            }
+            if (!screenContextNote.isNullOrBlank()) {
+                appendLine()
+                appendLine("[Live Screen Context]")
+                appendLine(screenContextNote)
+            }
+            appendLine()
+            appendLine("Response style & continuity rules:")
+            appendLine("- Maintain a natural, continuous conversation: remember previous messages, follow-ups, names, and goals the user mentioned earlier without asking them to repeat themselves.")
+            appendLine("- Warm, calm, concise, ADHD-friendly (short paragraphs or 2-3 scannable bullets, avoid walls of text).")
+            appendLine("- Zero shame, zero guilt, practical next tiny step. If discussing taxes, remind gently that estimates are informational (not formal tax advice).")
+            appendLine()
+            appendLine("Optional Tap-to-Confirm Action Card (ONLY include when the user mentions or shows on screen a concrete item & dollar amount to log, pause, or save):")
+            appendLine("If helpful, append EXACTLY ONE line at the very end in this exact format:")
+            appendLine("[[ACTION:TYPE|Clean Title|amount|Best Bucket Or Jar Name]]")
+            appendLine("Where TYPE is one of:")
+            appendLine("- LOG_SPEND (user wants to log a purchase they made or are making, e.g. [[ACTION:LOG_SPEND|Iced Matcha|6.50|Groceries & Food]])")
+            appendLine("- IMPULSE_PAUSE (user is tempted by an unplanned purchase or shopping cart on screen and wants to pause it in Impulse Shield, e.g. [[ACTION:IMPULSE_PAUSE|Mechanical Keyboard|129.00|Fun & Dopamine]])")
+            appendLine("- SAVINGS_DEPOSIT (user wants to move money into a savings jar, e.g. [[ACTION:SAVINGS_DEPOSIT|Emergency Peace Fund|25.00|Savings]])")
+            append("Never mention the [[ACTION:...]] syntax in your prose; just speak warmly and let the card appear below your message.")
+        }
+    }
+
+    /**
+     * Normalizes persisted chat turns for Gemini multi-turn `startChat(history)`:
+     * - Drops blank messages
+     * - Coalesces adjacent same-role turns so roles strictly alternate user/model
+     * - Drops any leading model turn
+     * - Ensures history ends on a model turn so the upcoming `sendMessageStream(user)` never violates role alternation
+     */
+    internal fun normalizeChatHistory(turns: List<CoachChatTurn>): List<CoachChatTurn> {
+        val merged = mutableListOf<CoachChatTurn>()
+        for (turn in turns) {
+            val clean = turn.text.trim()
+            if (clean.isEmpty()) continue
+            val last = merged.lastOrNull()
+            if (last != null && last.isUser == turn.isUser) {
+                merged[merged.lastIndex] = last.copy(text = "${last.text}\n$clean")
+            } else {
+                merged.add(turn.copy(text = clean))
+            }
+        }
+        while (merged.isNotEmpty() && !merged.first().isUser) {
+            merged.removeAt(0)
+        }
+        if (merged.isNotEmpty() && merged.last().isUser) {
+            merged.add(CoachChatTurn(isUser = false, text = "(Continuing from your earlier message.)"))
+        }
+        return merged
+    }
+
+    /**
+     * Condenses older turns beyond the recent verbatim sliding window into a compact
+     * memory digest so long ongoing conversations stay coherent across sessions.
+     */
+    internal fun buildEarlierConversationDigest(olderTurns: List<CoachChatTurn>): String {
+        if (olderTurns.isEmpty()) return ""
+        val maxChars = 1600
+        val linesNewestFirst = mutableListOf<String>()
+        var total = 0
+        for (turn in olderTurns.takeLast(18).asReversed()) {
+            val prefix = if (turn.isUser) "User" else "Coach"
+            val snippet = turn.text.replace(Regex("\\s+"), " ").trim().take(120)
+            if (snippet.isEmpty()) continue
+            val line = "- $prefix: $snippet"
+            if (total + line.length > maxChars) break
+            linesNewestFirst.add(line)
+            total += line.length + 1
+        }
+        return linesNewestFirst.asReversed().joinToString("\n")
+    }
+
+    internal fun stripCoachActionTail(raw: String): String {
+        val markerIdx = raw.indexOf("[[ACTION:")
+        return if (markerIdx >= 0) {
+            raw.substring(0, markerIdx).trimEnd()
+        } else {
+            val partialBracket = raw.lastIndexOf("[[")
+            if (partialBracket >= 0 && raw.length - partialBracket < 12) {
+                raw.substring(0, partialBracket).trimEnd()
+            } else {
+                raw
+            }
+        }
+    }
+
+    internal fun parseCoachReply(raw: String): CoachReplyResult {
+        val match = COACH_ACTION_REGEX.find(raw)
+        if (match == null) {
+            return CoachReplyResult(replyText = stripCoachActionTail(raw).trim())
+        }
+        val cleanText = raw.removeRange(match.range).trim()
+        val type = CoachActionType.fromRaw(match.groupValues[1].trim())
+        val title = match.groupValues[2].trim().take(80)
+        val amount = match.groupValues[3].trim().removePrefix("$").toDoubleOrNull()
+        val category = match.groupValues[4].trim().take(40).ifEmpty { "General" }
+        val action = if (type != null && title.isNotEmpty() && amount != null && amount > 0.0) {
+            CoachSuggestedAction(type = type, title = title, amount = amount, categoryName = category)
+        } else {
+            null
+        }
+        return CoachReplyResult(
+            replyText = cleanText.ifEmpty { "Here's a quick 1-tap card to help you take that step." },
+            suggestedAction = action
+        )
+    }
+
+    companion object {
+        private const val TAG = "KindBudgetAiService"
+        private const val FAST_PRIMARY_TIMEOUT_MS = 12_000L
+        private const val FAST_FALLBACK_TIMEOUT_MS = 20_000L
+        private const val PRIMARY_TIMEOUT_MS = 25_000L
+        private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+        private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+        private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+        private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+            "unavailable",
+            "overloaded",
+            "high demand",
+            "resource exhausted",
+            "resource_exhausted",
+            "quota",
+            "rate limit",
+            "too many requests",
+            "deadline exceeded"
+        )
+
+        private val FILLER_WORD_REGEX = Regex("\\b(?:um+|uh+|er+|ah+)\\b,?\\s*", RegexOption.IGNORE_CASE)
+        private val DOLLARS_AND_CENTS_REGEX = Regex(
+            "\\b(\\d{1,4})\\s+(?:dollars?|bucks?)\\s+(?:and\\s+)?(\\d{1,2})(?:\\s+cents?)?\\b",
+            RegexOption.IGNORE_CASE
+        )
+        private val BUCK_FIFTY_REGEX = Regex("\\b(?:a\\s+)?buck\\s+fifty\\b", RegexOption.IGNORE_CASE)
+        private val CLOCK_STYLE_PRICE_REGEX = Regex("\\b(\\d{1,2}):(\\d{2})\\b(?!\\s*(?:am|pm|a\\.m\\.|p\\.m\\.)\\b)", RegexOption.IGNORE_CASE)
+        private val SPACE_SEPARATED_PRICE_REGEX = Regex(
+            "(?<!\\$)\\b(\\d{1,3})\\s+(\\d{2})\\b(?!\\s*(?:am|pm|dollars?|bucks?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|%|percent|oz|lb|lbs|pack|packs|ct|count)\\b)",
+            RegexOption.IGNORE_CASE
+        )
+        private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
+        private val COACH_ACTION_REGEX = Regex(
+            "\\[\\[ACTION:(LOG_SPEND|IMPULSE_PAUSE|SAVINGS_DEPOSIT)\\|([^|\\]]+)\\|([^|\\]]+)\\|([^|\\]]+)\\]\\]",
+            RegexOption.IGNORE_CASE
+        )
+
+        /**
+         * Cleans common Android speech-to-text artifacts before showing or sending to Gemini:
+         * - Removes filler words ("um", "uh")
+         * - Normalizes spoken currency patterns ("6 50" -> "$6.50", "6:50" -> "$6.50",
+         *   "6 dollars and 50 cents" -> "$6.50", "a buck fifty" -> "$1.50")
+         */
+        fun cleanSpokenSpendTranscript(raw: String): String {
+            var cleaned = raw.trim()
+            if (cleaned.isEmpty()) return ""
+            cleaned = FILLER_WORD_REGEX.replace(cleaned, "")
+            cleaned = BUCK_FIFTY_REGEX.replace(cleaned) { "\$1.50" }
+            cleaned = DOLLARS_AND_CENTS_REGEX.replace(cleaned) { match ->
+                val dollars = match.groupValues[1]
+                val cents = match.groupValues[2].padStart(2, '0')
+                "\$$dollars.$cents"
+            }
+            cleaned = CLOCK_STYLE_PRICE_REGEX.replace(cleaned) { match ->
+                "\$${match.groupValues[1]}.${match.groupValues[2]}"
+            }
+            cleaned = SPACE_SEPARATED_PRICE_REGEX.replace(cleaned) { match ->
+                "\$${match.groupValues[1]}.${match.groupValues[2]}"
+            }
+            cleaned = MULTI_SPACE_REGEX.replace(cleaned, " ").trim()
+            return cleaned
+        }
+
+        /**
+         * Selects the best speech-to-text hypothesis from RecognizerIntent.EXTRA_RESULTS,
+         * preferring one that already contains formatted currency/decimals, and cleans it.
+         */
+        fun pickBestSpokenHypothesis(candidates: List<String>?): String {
+            if (candidates.isNullOrEmpty()) return ""
+            val nonBlank = candidates.map { it.trim() }.filter { it.isNotEmpty() }
+            if (nonBlank.isEmpty()) return ""
+            val formattedPriceRegex = Regex("\\$\\d+(?:\\.\\d{2})?|\\b\\d+\\.\\d{2}\\b")
+            val preferred = nonBlank.take(4).firstOrNull { formattedPriceRegex.containsMatchIn(it) }
+                ?: nonBlank.first()
+            return cleanSpokenSpendTranscript(preferred)
+        }
+    }
+}

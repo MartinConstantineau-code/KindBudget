@@ -1,0 +1,943 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.DebtItem
+import com.example.data.DebtStrategy
+import com.example.data.PaydayCadence
+import com.example.data.SavingsGoal
+import com.example.data.SavingsMicroMilestone
+import com.example.data.SavingsMilestones
+import java.util.Calendar
+import com.example.ui.KindBudgetUiState
+import com.example.ui.components.CalmProgressBar
+import com.example.ui.components.DebtPayoffSimulatorCard
+import com.example.ui.components.EmptyCalmCard
+import com.example.ui.components.SavingsGardenHeroCard
+import com.example.ui.components.SavingsGentleReminderBanner
+import com.example.ui.components.SavingsGoalIconOptions
+import com.example.ui.components.SavingsTimelineSimulatorCard
+import com.example.ui.UndoRecord
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.UndoRedoQuickStrip
+import com.example.ui.components.VisualSavingsJarCard
+import com.example.ui.components.daysUntilDayOfMonth
+import com.example.ui.components.formatCurrency
+import com.example.ui.components.ordinalDay
+import com.example.ui.theme.LocalKindBudgetColors
+
+@Composable
+fun GoalsDebtScreen(
+    state: KindBudgetUiState.Ready,
+    onAddSavingsGoal: (name: String, iconKey: String, target: Double, initial: Double, targetDateMillis: Long) -> Unit,
+    onContributeToSavings: (goal: SavingsGoal, amount: Double) -> Unit,
+    onCelebrateMilestone: (goal: SavingsGoal, milestone: SavingsMicroMilestone) -> Unit,
+    onDeleteSavingsGoal: (goalId: String) -> Unit,
+    onOpenCalmSettings: () -> Unit,
+    onSelectDebtStrategy: (DebtStrategy) -> Unit,
+    onAddDebt: (name: String, original: Double, current: Double, apr: Double, minPay: Double, dueDay: Long) -> Unit,
+    onLogDebtPayment: (debt: DebtItem, amount: Double) -> Unit,
+    onDeleteDebt: (debtId: String) -> Unit,
+    undoStack: List<UndoRecord> = emptyList(),
+    redoStack: List<UndoRecord> = emptyList(),
+    isApplyingUndoRedo: Boolean = false,
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
+    onOpenActionHistory: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Savings Jars, 1 = Debt Payoff
+    var showAddGoalDialog by remember { mutableStateOf(false) }
+    var customDepositGoal by remember { mutableStateOf<SavingsGoal?>(null) }
+    var showAddDebtDialog by remember { mutableStateOf(false) }
+    var payingDebt by remember { mutableStateOf<DebtItem?>(null) }
+
+    val extended = LocalKindBudgetColors.current
+
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .align(Alignment.TopCenter),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = selectedSegment == 0,
+                        onClick = { selectedSegment = 0 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        modifier = Modifier.testTag("segment_savings_jars")
+                    ) {
+                        Text("Savings Jars")
+                    }
+                    SegmentedButton(
+                        selected = selectedSegment == 1,
+                        onClick = { selectedSegment = 1 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        modifier = Modifier.testTag("segment_debt_payoff")
+                    ) {
+                        Text("Debt Payoff")
+                    }
+                }
+            }
+
+            if (undoStack.isNotEmpty() || redoStack.isNotEmpty()) {
+                item {
+                    UndoRedoQuickStrip(
+                        undoStack = undoStack,
+                        redoStack = redoStack,
+                        isApplying = isApplyingUndoRedo,
+                        onUndo = onUndo,
+                        onRedo = onRedo,
+                        onOpenHistory = onOpenActionHistory
+                    )
+                }
+            }
+
+            if (selectedSegment == 0) {
+                // Visual Savings Garden Hero Card with Ring/Liquid Visualizer + Daily Affirmation
+                item {
+                    SavingsGardenHeroCard(
+                        totalSaved = state.totalSavedAcrossJars,
+                        totalTarget = state.totalSavingsTarget,
+                        goals = state.savingsGoals,
+                        lowStimMode = state.profile.lowStimMode
+                    )
+                }
+
+                // Gentle ADHD Visual Reminders & Closest Win Spotlight
+                if (state.savingsGoals.isNotEmpty()) {
+                    item {
+                        SavingsGentleReminderBanner(
+                            goals = state.savingsGoals,
+                            gentleRemindersEnabled = state.profile.gentleRemindersEnabled,
+                            onQuickBoost = { goal, amt -> onContributeToSavings(goal, amt) },
+                            onOpenCalmSettings = onOpenCalmSettings
+                        )
+                    }
+                }
+
+                if (state.savingsGoals.any { it.targetAmount > it.currentAmount }) {
+                    item {
+                        SavingsTimelineSimulatorCard(goals = state.savingsGoals)
+                    }
+                }
+
+                item {
+                    SectionHeader(
+                        title = "Your Savings Jars",
+                        subtitle = "8 gentle micro-milestones per jar",
+                        trailing = {
+                            FilledTonalButton(
+                                onClick = { showAddGoalDialog = true },
+                                shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("add_savings_goal_button")
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("New Jar", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    )
+                }
+
+                if (state.savingsGoals.isEmpty()) {
+                    item {
+                        EmptyCalmCard(
+                            icon = Icons.Rounded.Savings,
+                            title = "Plant Your First Savings Jar",
+                            message = "Start with an 'ADHD Tax Cushion', an emergency peace fund, or a guilt-free treat. Every jar unlocks 8 micro-milestones with gentle affirmations and bonus Spark Tokens!",
+                            action = {
+                                Button(
+                                    onClick = { showAddGoalDialog = true },
+                                    shape = RoundedCornerShape(18.dp),
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Create Savings Jar", maxLines = 1, softWrap = false)
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    itemsIndexed(state.savingsGoals, key = { _, g -> g.id }) { _, goal ->
+                        VisualSavingsJarCard(
+                            goal = goal,
+                            lowStimMode = state.profile.lowStimMode,
+                            paydayCadence = state.profile.currentPaydayCadence(),
+                            onQuickDeposit = { amt -> onContributeToSavings(goal, amt) },
+                            onCustomDeposit = { customDepositGoal = goal },
+                            onDelete = { onDeleteSavingsGoal(goal.id) },
+                            onCelebrateMilestone = { milestone -> onCelebrateMilestone(goal, milestone) }
+                        )
+                    }
+                }
+            } else {
+                // Debt Summary & Strategy Selector
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            Text(
+                                text = "TOTAL DEBT REMAINING",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = formatCurrency(state.totalDebtRemaining),
+                                style = MaterialTheme.typography.displayMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Payoff Order",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DebtStrategy.entries.forEach { strat ->
+                                    val shortLabel = when (strat) {
+                                        DebtStrategy.SNOWBALL -> "Snowball"
+                                        DebtStrategy.AVALANCHE -> "Avalanche"
+                                    }
+                                    FilterChip(
+                                        selected = state.debtStrategy == strat,
+                                        onClick = { onSelectDebtStrategy(strat) },
+                                        label = {
+                                            Text(
+                                                text = shortLabel,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = state.debtStrategy.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                if (state.sortedDebts.any { !it.paidOff && it.currentBalance > 0.0 }) {
+                    item {
+                        DebtPayoffSimulatorCard(
+                            debts = state.sortedDebts,
+                            strategy = state.debtStrategy
+                        )
+                    }
+                }
+
+                item {
+                    SectionHeader(
+                        title = "Active Debts",
+                        subtitle = "Clear due dates prevent ADHD late fees",
+                        trailing = {
+                            FilledTonalButton(
+                                onClick = { showAddDebtDialog = true },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.testTag("add_debt_button")
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Add Debt")
+                            }
+                        }
+                    )
+                }
+
+                if (state.sortedDebts.isEmpty()) {
+                    item {
+                        EmptyCalmCard(
+                            icon = Icons.Rounded.CreditCard,
+                            title = "No Debts Tracked Yet",
+                            message = "Add credit cards, loans, or BNPL balances to see due dates at a glance and celebrate every payment with Spark Tokens.",
+                            action = {
+                                Button(
+                                    onClick = { showAddDebtDialog = true },
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Text("Track a Debt")
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    itemsIndexed(state.sortedDebts, key = { _, d -> d.id }) { index, debt ->
+                        DebtCard(
+                            debt = debt,
+                            isTopPriority = index == 0 && !debt.paidOff,
+                            onPay = { payingDebt = debt },
+                            onDelete = { onDeleteDebt(debt.id) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddGoalDialog) {
+        AddSavingsGoalDialog(
+            paydayCadence = state.profile.currentPaydayCadence(),
+            taxAwareEnabled = state.profile.taxAwareEnabled,
+            onDismiss = { showAddGoalDialog = false },
+            onSave = { name, iconKey, target, initial, targetDateMillis ->
+                onAddSavingsGoal(name, iconKey, target, initial, targetDateMillis)
+                showAddGoalDialog = false
+            }
+        )
+    }
+
+    customDepositGoal?.let { goal ->
+        AmountInputDialog(
+            title = "Add to ${goal.name}",
+            subtitle = "Earn +20 Spark Tokens (plus milestone bonuses!)",
+            confirmLabel = "Add Deposit",
+            onDismiss = { customDepositGoal = null },
+            onConfirm = { amt ->
+                onContributeToSavings(goal, amt)
+                customDepositGoal = null
+            }
+        )
+    }
+
+    if (showAddDebtDialog) {
+        AddDebtDialog(
+            onDismiss = { showAddDebtDialog = false },
+            onSave = { name, orig, curr, apr, minPay, due ->
+                onAddDebt(name, orig, curr, apr, minPay, due)
+                showAddDebtDialog = false
+            }
+        )
+    }
+
+    payingDebt?.let { debt ->
+        AmountInputDialog(
+            title = "Pay ${debt.name}",
+            subtitle = "Remaining: ${formatCurrency(debt.currentBalance)} • Min: ${formatCurrency(debt.minimumPayment)}",
+            initialAmount = if (debt.minimumPayment > 0.0) debt.minimumPayment.toString() else "",
+            confirmLabel = "Log Payment (+25 Sparks)",
+            onDismiss = { payingDebt = null },
+            onConfirm = { amt ->
+                onLogDebtPayment(debt, amt)
+                payingDebt = null
+            }
+        )
+    }
+}
+
+
+
+@Composable
+private fun DebtCard(
+    debt: DebtItem,
+    isTopPriority: Boolean,
+    onPay: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val extended = LocalKindBudgetColors.current
+    val daysUntilDue = daysUntilDayOfMonth(debt.dueDayOfMonth)
+    val paidPct = (debt.paidFraction() * 100f).toInt()
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = if (isTopPriority) 3.dp else 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = debt.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (debt.paidOff) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = extended.sparkGoldContainer
+                            ) {
+                                Text(
+                                    text = "PAID OFF",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extended.onSparkGoldContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        } else if (isTopPriority) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "FOCUS NEXT",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "${"%.1f".format(debt.aprPercent)}% APR • Min ${formatCurrency(debt.minimumPayment)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete ${debt.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Text(
+                    text = formatCurrency(debt.currentBalance),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "$paidPct% crushed",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            CalmProgressBar(
+                progress = debt.paidFraction(),
+                fillColor = if (debt.paidOff) extended.sparkGold else MaterialTheme.colorScheme.primary,
+                height = 10.dp
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (debt.paidOff) Icons.Rounded.CheckCircle else Icons.Rounded.CalendarMonth,
+                        contentDescription = null,
+                        tint = if (!debt.paidOff && daysUntilDue <= 5) extended.gentleAlert else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (debt.paidOff) {
+                            "Zero balance — celebration earned!"
+                        } else {
+                            "Due ${ordinalDay(debt.dueDayOfMonth)} (${if (daysUntilDue == 0) "today" else "in ${daysUntilDue}d"})"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (!debt.paidOff && daysUntilDue <= 5) extended.gentleAlert else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (!debt.paidOff) {
+                    Button(
+                        onClick = onPay,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("Log Payment")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddSavingsGoalDialog(
+    paydayCadence: PaydayCadence,
+    taxAwareEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (name: String, iconKey: String, target: Double, initial: Double, targetDateMillis: Long) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var iconKey by remember { mutableStateOf("savings") }
+    var targetText by remember { mutableStateOf("") }
+    var initialText by remember { mutableStateOf("0") }
+    var selectedDatePreset by remember { mutableIntStateOf(0) } // 0=None, 1=3m, 2=6m, 3=1y, 4=Tax Day
+    val target = targetText.toDoubleOrNull()
+    val initial = initialText.toDoubleOrNull() ?: 0.0
+    val valid = name.trim().isNotEmpty() && target != null && target > 0.0
+    val extended = LocalKindBudgetColors.current
+
+    val targetDateMillis = remember(selectedDatePreset) {
+        when (selectedDatePreset) {
+            1 -> Calendar.getInstance().apply { add(Calendar.MONTH, 3) }.timeInMillis
+            2 -> Calendar.getInstance().apply { add(Calendar.MONTH, 6) }.timeInMillis
+            3 -> Calendar.getInstance().apply { add(Calendar.YEAR, 1) }.timeInMillis
+            4 -> {
+                val now = Calendar.getInstance()
+                val taxCal = Calendar.getInstance().apply {
+                    set(Calendar.MONTH, Calendar.APRIL)
+                    set(Calendar.DAY_OF_MONTH, 15)
+                    set(Calendar.HOUR_OF_DAY, 12)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                    if (timeInMillis <= now.timeInMillis) {
+                        add(Calendar.YEAR, 1)
+                    }
+                }
+                taxCal.timeInMillis
+            }
+            else -> 0L
+        }
+    }
+
+    val previewGoal = remember(target, initial, targetDateMillis) {
+        SavingsGoal(
+            targetAmount = (target ?: 0.0).coerceAtLeast(0.0),
+            currentAmount = initial.coerceAtLeast(0.0),
+            targetDateMillis = targetDateMillis
+        )
+    }
+    val previewPerPayday = previewGoal.suggestedPerPayday(paydayCadence)
+
+    val quickIdeas = buildList {
+        if (taxAwareEnabled) {
+            add(Triple("Tax Reserve", "1000", "savings"))
+        }
+        add(Triple("ADHD Tax Cushion", "250", "spa"))
+        add(Triple("Emergency Peace Fund", "1000", "home"))
+        add(Triple("Guilt-Free Treat", "150", "sparkles"))
+        add(Triple("Calm Getaway", "600", "umbrella"))
+    }
+
+    val datePresets = listOf(
+        0 to "No date",
+        1 to "3 mo",
+        2 to "6 mo",
+        3 to "1 yr",
+        4 to "Tax Day"
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New Savings Jar") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Quick ideas (optional)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickIdeas.forEach { (ideaName, suggestedTarget, suggestedIcon) ->
+                        FilterChip(
+                            selected = name == ideaName,
+                            onClick = {
+                                name = ideaName
+                                iconKey = suggestedIcon
+                                if (targetText.isBlank()) targetText = suggestedTarget
+                                if (ideaName == "Tax Reserve") selectedDatePreset = 4
+                            },
+                            label = { Text(ideaName, maxLines = 1, softWrap = false) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Visual jar icon",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SavingsGoalIconOptions.forEach { opt ->
+                        FilterChip(
+                            selected = iconKey == opt.key,
+                            onClick = { iconKey = opt.key },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = opt.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(opt.label, maxLines = 1, softWrap = false) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(60) },
+                    label = { Text("Goal name") },
+                    placeholder = { Text("e.g., Calm Emergency Cushion") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = { targetText = it },
+                    label = { Text("Target amount ($)") },
+                    placeholder = { Text("500") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = initialText,
+                    onValueChange = { initialText = it },
+                    label = { Text("Already saved ($)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "Target date (auto payday pace)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    datePresets.forEach { (presetId, label) ->
+                        FilterChip(
+                            selected = selectedDatePreset == presetId,
+                            onClick = { selectedDatePreset = presetId },
+                            label = { Text(label, maxLines = 1, softWrap = false) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+                if (previewPerPayday != null && previewPerPayday > 0.0) {
+                    val cadenceUnit = when (paydayCadence) {
+                        PaydayCadence.WEEKLY -> "week"
+                        PaydayCadence.BIWEEKLY -> "paycheck"
+                        PaydayCadence.MONTHLY -> "month"
+                        PaydayCadence.VARIABLE -> "payday"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Auto pace: ~${formatCurrency(previewPerPayday, false)} per $cadenceUnit hits this jar right on time.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+                if (target != null && target > 0.0) {
+                    val firstSeedAmount = (target * 0.05).coerceAtLeast(1.0)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = extended.sparkGoldContainer.copy(alpha = 0.75f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = extended.sparkGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "First 5% win (\"${SavingsMilestones.all.first().title}\") unlocks at just ${formatCurrency(firstSeedAmount, false)} — plus 7 more milestone celebrations!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extended.onSparkGoldContainer
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    target?.let {
+                        onSave(name.trim(), iconKey, it, initial.coerceAtLeast(0.0), targetDateMillis)
+                    }
+                },
+                enabled = valid,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Plant Jar")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun AddDebtDialog(
+    onDismiss: () -> Unit,
+    onSave: (name: String, original: Double, current: Double, apr: Double, minPay: Double, dueDay: Long) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var balanceText by remember { mutableStateOf("") }
+    var aprText by remember { mutableStateOf("18.9") }
+    var minPayText by remember { mutableStateOf("35") }
+    var dueDayText by remember { mutableStateOf("15") }
+
+    val balance = balanceText.toDoubleOrNull()
+    val apr = aprText.toDoubleOrNull() ?: 0.0
+    val minPay = minPayText.toDoubleOrNull() ?: 0.0
+    val dueDay = (dueDayText.toLongOrNull() ?: 15L).coerceIn(1L, 31L)
+    val valid = name.trim().isNotEmpty() && balance != null && balance > 0.0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Track a Debt") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(60) },
+                    label = { Text("Debt name") },
+                    placeholder = { Text("e.g., Cozy Credit Card") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = balanceText,
+                    onValueChange = { balanceText = it },
+                    label = { Text("Current balance ($)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = aprText,
+                        onValueChange = { aprText = it },
+                        label = { Text("APR %") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = minPayText,
+                        onValueChange = { minPayText = it },
+                        label = { Text("Min Pay ($)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(
+                    value = dueDayText,
+                    onValueChange = { dueDayText = it },
+                    label = { Text("Monthly due day (1–31)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    balance?.let {
+                        onSave(name.trim(), it, it, apr.coerceIn(0.0, 100.0), minPay.coerceAtLeast(0.0), dueDay)
+                    }
+                },
+                enabled = valid
+            ) {
+                Text("Add Debt")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun AmountInputDialog(
+    title: String,
+    subtitle: String,
+    initialAmount: String = "",
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (Double) -> Unit
+) {
+    var text by remember { mutableStateOf(initialAmount) }
+    val amount = text.toDoubleOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("Amount ($)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { amount?.let(onConfirm) },
+                enabled = amount != null && amount > 0.0
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

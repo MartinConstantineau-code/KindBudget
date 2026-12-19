@@ -1,0 +1,237 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User preferences, neurodivergent accessibility toggles, and ADHD reward progress",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated user UID" },
+        "displayName": { "type": "string", "description": "Friendly display name" },
+        "monthlyIncome": { "type": "number", "description": "Monthly take-home budget baseline" },
+        "sparkTokens": { "type": "integer", "description": "Current spendable Spark Tokens for unlocking celebration animations" },
+        "totalTokensEarned": { "type": "integer", "description": "Lifetime Spark Tokens earned" },
+        "totalImpulseSaved": { "type": "number", "description": "Total currency saved by resisting paused impulse purchases" },
+        "activeAnimation": {
+          "type": "string",
+          "enum": ["STARBURST", "LEAF_SHOWER", "FIREFLY_GLOW", "AURORA_RIPPLE", "CONFETTI_BLOOM"],
+          "description": "Currently equipped reward celebration visual animation"
+        },
+        "unlockedAnimations": { "type": "array", "description": "List of unlocked celebration animation IDs" },
+        "lowStimMode": { "type": "boolean", "description": "Reduced sensory saturation and gentle motion preference" },
+        "focusMode": { "type": "boolean", "description": "Single-number calm home view preference" },
+        "defaultCoolingHours": { "type": "integer", "description": "Default Impulse Shield cooling timer duration in hours" },
+        "calmPalette": { "type": "string", "enum": ["SAGE", "SAND", "MIST"], "description": "Selected neurodivergent calm color palette" },
+        "dyslexiaSpacing": { "type": "boolean", "description": "Generous dyslexia-friendly letter and line spacing" },
+        "textScaleLevel": { "type": "integer", "description": "Preferred text size scale tier (0=Normal, 1=Comfy, 2=Large)" },
+        "hapticsEnabled": { "type": "boolean", "description": "Gentle tactile haptics on celebrations and milestones" },
+        "onboardingCompleted": { "type": "boolean", "description": "Whether the 3-step calm setup wizard was completed or skipped" },
+        "freshStartMillis": { "type": "integer", "description": "Optional mid-month Fresh Start checkpoint timestamp in millis" },
+        "paydayCadence": { "type": "string", "enum": ["MONTHLY", "BIWEEKLY", "WEEKLY", "VARIABLE"], "description": "Payday rhythm preference for flexible or regular income" },
+        "showLoggingStrip": { "type": "boolean", "description": "Show effortless logging strip on Overview" },
+        "showImpulseCard": { "type": "boolean", "description": "Show Impulse Shield sanctuary card on Overview" },
+        "showSnapshotTrio": { "type": "boolean", "description": "Show month snapshot tiles on Overview" },
+        "showRecentMoments": { "type": "boolean", "description": "Show recent transactions card on Overview" },
+        "gentleRemindersEnabled": { "type": "boolean", "description": "Opt-in gentle local reminders for upcoming bills and cooling timers" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "monthlyIncome",
+        "sparkTokens",
+        "totalTokensEarned",
+        "totalImpulseSaved",
+        "activeAnimation",
+        "unlockedAnimations",
+        "lowStimMode",
+        "focusMode",
+        "defaultCoolingHours",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BudgetCategory": {
+      "title": "BudgetCategory",
+      "description": "Flexible monthly spending bucket designed for low-friction budgeting",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "colorKey": { "type": "string" },
+        "monthlyLimit": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "name", "iconKey", "colorKey", "monthlyLimit", "createdAt", "updatedAt"]
+    },
+    "SpendTransaction": {
+      "title": "SpendTransaction",
+      "description": "Logged spending entry with shame-free mood tag",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "moodTag": { "type": "string", "enum": ["PLANNED", "ESSENTIAL", "TREAT", "IMPULSE"] },
+        "note": { "type": "string" },
+        "occurredAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "amount", "categoryId", "categoryName", "moodTag", "occurredAtMillis", "createdAt", "updatedAt"]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Visual savings jar with 25/50/75/100 percent dopamine milestones",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "targetAmount": { "type": "number" },
+        "currentAmount": { "type": "number" },
+        "highestMilestonePct": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "name", "iconKey", "targetAmount", "currentAmount", "highestMilestonePct", "createdAt", "updatedAt"]
+    },
+    "DebtItem": {
+      "title": "DebtItem",
+      "description": "Debt payoff entry with due day reminders and snowball/avalanche tracking",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "originalBalance": { "type": "number" },
+        "currentBalance": { "type": "number" },
+        "aprPercent": { "type": "number" },
+        "minimumPayment": { "type": "number" },
+        "dueDayOfMonth": { "type": "integer" },
+        "paidOff": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "name", "originalBalance", "currentBalance", "aprPercent", "minimumPayment", "dueDayOfMonth", "paidOff", "createdAt", "updatedAt"]
+    },
+    "ImpulseItem": {
+      "title": "ImpulseItem",
+      "description": "Paused unplanned purchase in the Impulse Shield cooling timer with three reasons",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "itemName": { "type": "string" },
+        "estimatedPrice": { "type": "number" },
+        "categoryName": { "type": "string" },
+        "reasonOne": { "type": "string" },
+        "reasonTwo": { "type": "string" },
+        "reasonThree": { "type": "string" },
+        "coolingHours": { "type": "integer" },
+        "startedAtMillis": { "type": "integer" },
+        "unlockAtMillis": { "type": "integer" },
+        "status": { "type": "string", "enum": ["COOLING", "RESISTED", "PURCHASED"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "itemName",
+        "estimatedPrice",
+        "categoryName",
+        "reasonOne",
+        "reasonTwo",
+        "reasonThree",
+        "coolingHours",
+        "startedAtMillis",
+        "unlockAtMillis",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriptionReminder": {
+      "title": "SubscriptionReminder",
+      "description": "Tracked recurring bill or free trial end-date reminder to prevent ADHD Tax late fees",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "amount": { "type": "number" },
+        "dueDayOfMonth": { "type": "integer" },
+        "isFreeTrial": { "type": "boolean" },
+        "trialEndMillis": { "type": "integer" },
+        "handled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "amount",
+        "dueDayOfMonth",
+        "isFreeTrial",
+        "trialEndMillis",
+        "handled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CoachChatEntry": {
+      "title": "CoachChatEntry",
+      "description": "Persisted turn in the native Calm Money Coach chatbot with optional actionable confirmation card",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "isUser": { "type": "boolean" },
+        "text": { "type": "string" },
+        "actionType": { "type": "string", "enum": ["LOG_SPEND", "IMPULSE_PAUSE", "SAVINGS_DEPOSIT"] },
+        "actionTitle": { "type": "string" },
+        "actionAmount": { "type": "number" },
+        "actionCategory": { "type": "string" },
+        "actionExecuted": { "type": "boolean" },
+        "sentAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "isUser", "text", "actionExecuted", "sentAtMillis", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile, sensory toggles, and Spark Token rewards state"
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/BudgetCategory" },
+      "description": "User's flexible monthly budget categories"
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/SpendTransaction" },
+      "description": "User's spending history entries"
+    },
+    "/users/{userId}/savingsGoals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "User's savings jars with milestone progress"
+    },
+    "/users/{userId}/debts/{debtId}": {
+      "schema": { "$ref": "#/entities/DebtItem" },
+      "description": "User's tracked debts and payoff balances"
+    },
+    "/users/{userId}/impulseItems/{impulseId}": {
+      "schema": { "$ref": "#/entities/ImpulseItem" },
+      "description": "User's paused purchases inside the Impulse Shield cooling queue"
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/SubscriptionReminder" },
+      "description": "User's tracked recurring bills and free-trial cancellation reminders for the ADHD Tax Radar"
+    },
+    "/users/{userId}/coachMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/CoachChatEntry" },
+      "description": "User's persisted Calm Money Coach chatbot conversation history"
+    }
+  }
+}
