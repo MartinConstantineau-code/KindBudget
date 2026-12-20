@@ -43,6 +43,7 @@ import com.example.data.CalmPalette
 import com.example.data.CashAccount
 import com.example.data.CashAccountRepository
 import com.example.data.CashAccountType
+import com.example.data.CelebrationKind
 import com.example.data.CoachActionType
 import com.example.data.CoachConfirmation
 import com.example.data.CoachHistorySnapshot
@@ -1300,10 +1301,14 @@ class KindBudgetViewModel(
                     )
                     triggerCelebration(
                         title = "End-of-Month Savings Sweep!",
-                        subtitle = "Swept $${"%.2f".format(amount)} of unspent bucket room into ${goal.name}!",
+                        subtitle = "Swept $${"%.2f".format(amount)} of unspent room into ${goal.name}!",
                         tokens = bonus,
                         milestoneHighlight = true,
-                        affirmation = "Turning leftover cushion into future peace is a massive win."
+                        affirmation = "Turning leftover cushion into future peace is a massive win.",
+                        animationOverride = RewardAnimation.CONFETTI_BLOOM,
+                        kind = CelebrationKind.SAVINGS,
+                        microReward = true,
+                        badgeLabel = "+$${"%.0f".format(amount)} saved"
                     )
                 }
                 .onFailure { showError(it) }
@@ -1435,16 +1440,30 @@ class KindBudgetViewModel(
             ).onSuccess {
                 val reward = if (alreadyDone) 10L else 25L
                 repository.awardTokens(currentUserId, reward)
+                val underBudget = ready.totalMonthlyBudget > 0.0 && ready.remainingThisMonth >= 0.0
+                val isUnderBudgetWin = noSpendDay || underBudget
                 triggerCelebration(
-                    title = if (noSpendDay) "No-Spend Check-In Win!" else "60-Second Check-In Complete!",
-                    subtitle = if (noSpendDay) {
-                        "Showing up on a $0 spend day counts as a huge consistency win."
-                    } else {
-                        "You checked in calmly and stayed in sync with your money."
+                    title = when {
+                        noSpendDay -> "No-Spend Check-In Win!"
+                        underBudget -> "Under Budget & Checked In!"
+                        else -> "60-Second Check-In Complete!"
+                    },
+                    subtitle = when {
+                        noSpendDay -> "Showing up on a $0 spend day is a huge consistency win."
+                        underBudget -> "$${"%.2f".format(ready.remainingThisMonth)} still open in your monthly plan."
+                        else -> "You checked in calmly and stayed in sync with your money."
                     },
                     tokens = reward,
                     milestoneHighlight = !alreadyDone,
-                    affirmation = "Consistency is about coming back kindly, never about being perfect."
+                    affirmation = "Consistency is about coming back kindly, never about being perfect.",
+                    animationOverride = if (isUnderBudgetWin) RewardAnimation.CONFETTI_BLOOM else null,
+                    kind = if (isUnderBudgetWin) CelebrationKind.UNDER_BUDGET else CelebrationKind.GENERAL,
+                    microReward = isUnderBudgetWin,
+                    badgeLabel = when {
+                        noSpendDay -> "$0 spend"
+                        underBudget -> "Under budget"
+                        else -> null
+                    }
                 )
             }.onFailure { showError(it) }
         }
@@ -1772,6 +1791,30 @@ class KindBudgetViewModel(
                 label = "$typeVerb ${snapshot.title} ($${"%.2f".format(amount)})",
                 action = UndoAction.TransactionCreated(transactionId = newId, snapshot = snapshot)
             )
+            val startOfCurrentMonthMs = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.DAY_OF_MONTH, 1)
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val isCurrentMonthExpense = entryType == TransactionEntryType.EXPENSE && safeOccurredAt >= startOfCurrentMonthMs
+            val matchedBucket = if (isCurrentMonthExpense) {
+                ready?.budgets?.firstOrNull {
+                    it.id == categoryId || it.name.equals(categoryName, ignoreCase = true)
+                }?.takeIf { it.monthlyLimit > 0.0 }
+            } else null
+            val bucketRemainingAfter = matchedBucket?.let { bucket ->
+                bucket.monthlyLimit - ((ready?.spentForCategory(bucket) ?: 0.0) + amount)
+            }
+            val monthRemainingAfter = if (isCurrentMonthExpense && ready != null && ready.totalMonthlyBudget > 0.0) {
+                ready.remainingThisMonth - amount
+            } else null
+            val stayedUnderBudget = isCurrentMonthExpense && (
+                (bucketRemainingAfter != null && bucketRemainingAfter >= 0.0 && (monthRemainingAfter == null || monthRemainingAfter >= 0.0)) ||
+                    (bucketRemainingAfter == null && monthRemainingAfter != null && monthRemainingAfter >= 0.0)
+                )
+
             val (headline, sub) = when (entryType) {
                 TransactionEntryType.REFUND -> "Refund Credited!" to "Credited +$${"%.2f".format(amount)} back to $categoryName."
                 TransactionEntryType.INCOME -> {
@@ -1782,15 +1825,30 @@ class KindBudgetViewModel(
                     } else ""
                     "Income Logged!" to "+$${"%.2f".format(amount)} added to your month$taxNote."
                 }
-                TransactionEntryType.EXPENSE -> {
-                    val taxSub = if (isTaxDeductible) " Flagged for tax review, not confirmed as deductible." else " Tracking builds clarity — zero judgment, pure progress."
-                    "Logged! Brain Win!" to taxSub.trim()
+                TransactionEntryType.EXPENSE -> when {
+                    stayedUnderBudget && matchedBucket != null && bucketRemainingAfter != null -> {
+                        "Still Under Budget!" to "$${"%.2f".format(bucketRemainingAfter)} left in ${matchedBucket.name} this month."
+                    }
+                    stayedUnderBudget && monthRemainingAfter != null -> {
+                        "On Track & Under Budget!" to "$${"%.2f".format(monthRemainingAfter)} remaining in your monthly plan."
+                    }
+                    else -> {
+                        val taxSub = if (isTaxDeductible) " Flagged for tax review, not confirmed as deductible." else " Tracking builds clarity — zero judgment, pure progress."
+                        "Logged! Brain Win!" to taxSub.trim()
+                    }
                 }
             }
             triggerCelebration(
                 title = headline,
                 subtitle = sub,
-                tokens = TOKENS_LOG_TRANSACTION
+                tokens = TOKENS_LOG_TRANSACTION,
+                affirmation = if (stayedUnderBudget) {
+                    "Staying inside your plan while logging in real time is a quiet superpower."
+                } else null,
+                animationOverride = if (stayedUnderBudget) RewardAnimation.CONFETTI_BLOOM else null,
+                kind = if (stayedUnderBudget) CelebrationKind.UNDER_BUDGET else CelebrationKind.GENERAL,
+                microReward = stayedUnderBudget,
+                badgeLabel = if (stayedUnderBudget) "Under budget" else null
             )
         }.onFailure { showError(it) }
         return succeeded
@@ -2134,10 +2192,19 @@ class KindBudgetViewModel(
                         )
                     )
                 )
+                val hasInitialDeposit = initialAmount > 0.0
                 triggerCelebration(
-                    title = "New Savings Jar!",
-                    subtitle = "$name is planted and ready to grow.",
-                    tokens = 15L
+                    title = if (hasInitialDeposit) "Savings Jar Started!" else "New Savings Jar!",
+                    subtitle = if (hasInitialDeposit) {
+                        "$name planted with $${"%.2f".format(initialAmount)} already saved."
+                    } else {
+                        "$name is planted and ready to grow."
+                    },
+                    tokens = 15L,
+                    animationOverride = if (hasInitialDeposit) RewardAnimation.CONFETTI_BLOOM else null,
+                    kind = if (hasInitialDeposit) CelebrationKind.SAVINGS else CelebrationKind.GENERAL,
+                    microReward = hasInitialDeposit,
+                    badgeLabel = if (hasInitialDeposit) "+$${"%.0f".format(initialAmount)} saved" else null
                 )
             }
             .onFailure { showError(it) }
@@ -2185,12 +2252,21 @@ class KindBudgetViewModel(
                 val affirmation = crossedMicro?.affirmation
                     ?: SavingsMilestones.depositAffirmationFor((newAmount * 100).toInt())
 
+                val savedBadge = if (amount % 1.0 == 0.0) {
+                    "+$${"%.0f".format(amount)} saved"
+                } else {
+                    "+$${"%.2f".format(amount)} saved"
+                }
                 triggerCelebration(
                     title = headline,
                     subtitle = detail,
                     tokens = bonusTokens,
                     milestoneHighlight = crossedMicro != null,
-                    affirmation = affirmation
+                    affirmation = affirmation,
+                    animationOverride = RewardAnimation.CONFETTI_BLOOM,
+                    kind = if (crossedMicro != null) CelebrationKind.MILESTONE else CelebrationKind.SAVINGS,
+                    microReward = true,
+                    badgeLabel = if (crossedMicro != null) "${crossedMicro.percent}% goal" else savedBadge
                 )
             }
             .onFailure { showError(it) }
@@ -2203,7 +2279,11 @@ class KindBudgetViewModel(
             subtitle = "${goal.name} milestone celebrated — look how far you've come!",
             tokens = 0L,
             milestoneHighlight = true,
-            affirmation = milestone.affirmation
+            affirmation = milestone.affirmation,
+            animationOverride = RewardAnimation.CONFETTI_BLOOM,
+            kind = CelebrationKind.MILESTONE,
+            microReward = true,
+            badgeLabel = "${milestone.percent}% win"
         )
     }
 
@@ -2405,7 +2485,11 @@ class KindBudgetViewModel(
                         },
                         tokens = totalTokens,
                         milestoneHighlight = true,
-                        affirmation = rolledAffirmation
+                        affirmation = rolledAffirmation,
+                        animationOverride = RewardAnimation.CONFETTI_BLOOM,
+                        kind = CelebrationKind.SAVINGS,
+                        microReward = true,
+                        badgeLabel = "+$${"%.0f".format(item.estimatedPrice)} saved"
                     )
                 }
                 .onFailure { showError(it) }
@@ -4038,10 +4122,15 @@ class KindBudgetViewModel(
         subtitle: String,
         tokens: Long,
         milestoneHighlight: Boolean = false,
-        affirmation: String? = null
+        affirmation: String? = null,
+        animationOverride: RewardAnimation? = null,
+        kind: CelebrationKind = CelebrationKind.GENERAL,
+        microReward: Boolean = false,
+        badgeLabel: String? = null
     ) {
         val profile = (uiState.value as? KindBudgetUiState.Ready)?.profile
-        if (profile == null || !profile.showRewardFeedback || profile.lowStimMode) {
+        val allowDisplay = profile != null && (microReward || (profile.showRewardFeedback && !profile.lowStimMode))
+        if (!allowDisplay) {
             if (_snackbarEvent.value == null) _snackbarMessage.value = title.trimEnd('!')
             return
         }
@@ -4049,9 +4138,12 @@ class KindBudgetViewModel(
             title = title,
             subtitle = subtitle,
             tokensEarned = tokens,
-            animation = currentAnimation(),
+            animation = animationOverride ?: currentAnimation(),
             milestoneHighlight = milestoneHighlight,
-            affirmation = affirmation
+            affirmation = affirmation,
+            kind = kind,
+            microReward = microReward,
+            badgeLabel = badgeLabel
         )
     }
 

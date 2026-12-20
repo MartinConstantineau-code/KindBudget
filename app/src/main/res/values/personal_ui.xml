@@ -87,4 +87,7 @@
     <string name="personal_purchase_budget_only">Purchase preview</string>
     <string name="personal_budget_precedence">Category limits take priority when you have set them. Leave this blank to clear the fallback budget.</string>
     <string name="personal_save_plan">Save budget</string>
+    <string name="personal_tab_log">Log</string>
+    <string name="personal_tab_budgets">Budgets</string>
+    <string name="personal_tab_insights">Insights</string>
 </resources>

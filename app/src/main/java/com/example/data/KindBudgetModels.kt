@@ -401,6 +401,13 @@ data class CoachChatEntry(
     fun parsedActionType(): CoachActionType? = CoachActionType.fromRaw(actionType)
 }
 
+enum class CelebrationKind {
+    SAVINGS,
+    UNDER_BUDGET,
+    MILESTONE,
+    GENERAL
+}
+
 data class DopamineCelebration(
     val id: Long = System.nanoTime(),
     val title: String,
@@ -408,5 +415,8 @@ data class DopamineCelebration(
     val tokensEarned: Long,
     val animation: RewardAnimation,
     val milestoneHighlight: Boolean = false,
-    val affirmation: String? = null
+    val affirmation: String? = null,
+    val kind: CelebrationKind = CelebrationKind.GENERAL,
+    val microReward: Boolean = false,
+    val badgeLabel: String? = null
 )

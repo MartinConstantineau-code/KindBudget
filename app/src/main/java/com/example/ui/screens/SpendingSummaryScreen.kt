@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
@@ -126,6 +128,458 @@ private data class DailyBarPoint(
     val amount: Double,
     val isToday: Boolean
 )
+
+/**
+ * Embeddable Insights content designed to live seamlessly inside the unified Activity tab
+ * (avoiding nested LazyColumns while providing direct category-to-log filtering and month sync).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun InsightsSectionColumn(
+    state: KindBudgetUiState.Ready,
+    weeklyStoryState: AiTextState,
+    onGenerateWeeklyStory: () -> Unit,
+    onOpenQuickLog: () -> Unit,
+    onShowMessage: (String) -> Unit = {},
+    onOpenForecast: (() -> Unit)? = null,
+    onFilterCategoryInLog: ((String) -> Unit)? = null,
+    selectedMonthShortLabel: String? = null,
+    selectedMonthTransactions: List<SpendTransaction>? = null,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val extended = LocalKindBudgetColors.current
+    val lowStim = state.profile.lowStimMode
+    var selectedWindow by remember { mutableStateOf(SummaryWindow.MONTH) }
+    var highlightedCategory by remember { mutableStateOf<String?>(null) }
+    var pendingCsvContent by remember { mutableStateOf<String?>(null) }
+    var showDeepDiveCharts by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
+
+    val createCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val content = pendingCsvContent
+        pendingCsvContent = null
+        if (uri != null && content != null) {
+            val ok = CsvExportUtils.writeCsvToUri(context, uri, content)
+            onShowMessage(if (ok) "Saved KindBudget CSV export!" else "Couldn't write the CSV file.")
+        }
+    }
+
+    val chartPalette = listOf(
+        MaterialTheme.colorScheme.primary,
+        extended.sparkGold,
+        extended.shieldLavender,
+        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.62f),
+        extended.shieldLavender.copy(alpha = 0.65f)
+    )
+
+    val windowTransactions = remember(state.transactions, state.thisMonthTransactions, selectedWindow, selectedMonthTransactions) {
+        val now = System.currentTimeMillis()
+        when (selectedWindow) {
+            SummaryWindow.WEEK -> {
+                val cal = Calendar.getInstance().apply {
+                    timeInMillis = now
+                    add(Calendar.DAY_OF_YEAR, -6)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                state.transactions.filter { it.occurredAtMillis >= cal.timeInMillis }
+            }
+            SummaryWindow.MONTH -> selectedMonthTransactions ?: state.thisMonthTransactions
+            SummaryWindow.ALL -> state.transactions
+        }
+    }
+
+    val windowExpenses = remember(windowTransactions) {
+        windowTransactions.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
+    }
+    val windowRefunds = remember(windowTransactions) {
+        windowTransactions.filter { it.parsedEntryType() == TransactionEntryType.REFUND }
+    }
+    val windowTotal = remember(windowExpenses, windowRefunds) {
+        (windowExpenses.sumOf { it.amount } - windowRefunds.sumOf { it.amount }).coerceAtLeast(0.0)
+    }
+    val dayDivisor = remember(selectedWindow, windowTransactions) {
+        when (selectedWindow) {
+            SummaryWindow.WEEK -> 7
+            SummaryWindow.MONTH -> Calendar.getInstance().get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+            SummaryWindow.ALL -> {
+                val oldest = windowTransactions.minOfOrNull { it.occurredAtMillis } ?: System.currentTimeMillis()
+                val diffDays = ((System.currentTimeMillis() - oldest) / 86_400_000L).toInt() + 1
+                diffDays.coerceAtLeast(1)
+            }
+        }
+    }
+    val dailyAverage = windowTotal / dayDivisor.toDouble()
+
+    val categorySlices = remember(windowTransactions, state.budgets, chartPalette) {
+        val grouped = windowTransactions
+            .filter { it.parsedEntryType() != TransactionEntryType.INCOME }
+            .groupBy { it.categoryName.ifBlank { "General" } }
+            .mapValues { (_, list) ->
+                val exp = list.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
+                val ref = list.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
+                (exp - ref).coerceAtLeast(0.0)
+            }
+            .filterValues { it > 0.0 }
+            .entries
+            .sortedByDescending { it.value }
+        val total = grouped.sumOf { it.value }.coerceAtLeast(0.01)
+        grouped.mapIndexed { idx, entry ->
+            val matchingLimit = state.budgets.firstOrNull {
+                it.name.equals(entry.key, ignoreCase = true)
+            }?.monthlyLimit
+            CategorySlice(
+                name = entry.key,
+                amount = entry.value,
+                share = (entry.value / total).toFloat().coerceIn(0f, 1f),
+                limit = matchingLimit,
+                color = chartPalette[idx % chartPalette.size]
+            )
+        }
+    }
+
+    val dailyBars = remember(state.transactions) {
+        val dayFmt = SimpleDateFormat("EEE", Locale.getDefault())
+        val todayCal = Calendar.getInstance()
+        (6 downTo 0).map { daysAgo ->
+            val dayStart = Calendar.getInstance().apply {
+                timeInMillis = todayCal.timeInMillis
+                add(Calendar.DAY_OF_YEAR, -daysAgo)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val startMs = dayStart.timeInMillis
+            val endMs = startMs + 86_400_000L
+            val dayList = state.transactions.filter { it.occurredAtMillis in startMs until endMs }
+            val exp = dayList.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
+            val ref = dayList.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
+            DailyBarPoint(
+                shortDayLabel = dayFmt.format(Date(startMs)).take(3),
+                amount = (exp - ref).coerceAtLeast(0.0),
+                isToday = daysAgo == 0
+            )
+        }
+    }
+
+    val moodTotals = remember(windowExpenses) {
+        MoodTag.entries.map { mood ->
+            val list = windowExpenses.filter { it.parsedMoodTag() == mood }
+            Triple(mood, list.size, list.sumOf { it.amount })
+        }
+    }
+
+    var chartRevealed by remember { mutableStateOf(lowStim) }
+    LaunchedEffect(selectedWindow, lowStim, selectedMonthShortLabel) {
+        chartRevealed = true
+    }
+    val sweepProgress by animateFloatAsState(
+        targetValue = if (chartRevealed) 1f else 0f,
+        animationSpec = tween(durationMillis = if (lowStim) 0 else 650),
+        label = "embeddedDonutReveal"
+    )
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Sleek Timeframe Pill Strip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SummaryWindow.entries.forEach { window ->
+                val selected = selectedWindow == window
+                val label = if (window == SummaryWindow.MONTH && !selectedMonthShortLabel.isNullOrBlank()) {
+                    selectedMonthShortLabel
+                } else {
+                    window.label
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            selectedWindow = window
+                            highlightedCategory = null
+                        }
+                        .testTag("summary_window_${window.name.lowercase()}")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // Encouraging Narrative Hero Card
+        EncouragingHeroCard(
+            window = selectedWindow,
+            windowLabelOverride = if (selectedWindow == SummaryWindow.MONTH) selectedMonthShortLabel else null,
+            windowTotal = windowTotal,
+            dailyAverage = dailyAverage,
+            transactionCount = windowTransactions.size,
+            monthlyBudget = state.totalMonthlyBudget,
+            monthlyRemaining = state.remainingThisMonth,
+            impulseSaved = state.profile.totalImpulseSaved
+        )
+
+        // Category Ring Chart with direct bridge back to Activity Log
+        if (windowTransactions.isEmpty()) {
+            EmptyCalmCard(
+                icon = Icons.Rounded.Spa,
+                title = "A Fresh, Peaceful Canvas",
+                message = "Nothing logged in this timeframe yet — whenever you track a purchase, your breakdown will appear here.",
+                action = {
+                    Button(
+                        onClick = onOpenQuickLog,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("summary_empty_log_button")
+                    ) {
+                        Text("Log a transaction")
+                    }
+                }
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = "Where Your Energy Went",
+                    subtitle = "Tap any category to inspect or jump to its entries"
+                )
+                GentleCategoryDonutCard(
+                    slices = categorySlices,
+                    totalAmount = windowTotal,
+                    sweepProgress = sweepProgress,
+                    highlightedName = highlightedCategory,
+                    onSelectCategory = { name ->
+                        highlightedCategory = if (highlightedCategory == name) null else name
+                    },
+                    onFilterCategoryInLog = onFilterCategoryInLog
+                )
+            }
+        }
+
+        // Weekly Gentle Money Story (Streaming AI Narrative)
+        WeeklyGentleStoryCard(
+            storyState = weeklyStoryState,
+            onGenerateStory = onGenerateWeeklyStory
+        )
+
+        // Plan Ahead (Personal Forecast) navigation row
+        if (onOpenForecast != null) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .clickable(onClick = onOpenForecast)
+                    .testTag("insights_forecast")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.forecast_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Preview upcoming bills, cash flow, and planned items",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Tax-Aware Year-to-Date Summary Card
+        if (state.profile.taxAwareEnabled || state.ytdTaxDeductibleTotal > 0.0 || state.ytdPreTaxIncomeTotal > 0.0) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = "Tax-Aware Summary (YTD)",
+                    subtitle = "Flagged receipts and planning reserve"
+                )
+                TaxAwareSummaryCard(
+                    state = state,
+                    onExportTaxCsv = {
+                        val taxCsv = CsvExportUtils.buildExpensesAndSavingsCsv(
+                            transactions = state.transactions,
+                            savingsGoals = state.savingsGoals,
+                            periodLabel = "Tax Ready YTD",
+                            taxSetAsidePercent = state.profile.taxSetAsidePercent
+                        )
+                        pendingCsvContent = taxCsv
+                        createCsvLauncher.launch(CsvExportUtils.suggestedFileName("tax_ready_ytd"))
+                    }
+                )
+            }
+        }
+
+        // Expandable Deep-Dive Charts & Patterns
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .clickable { showDeepDiveCharts = !showDeepDiveCharts }
+                .testTag("insights_toggle_deep_dive")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (showDeepDiveCharts) "Hide Deeper Trends & Patterns" else "Deeper Trends & Patterns",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Monthly trend · 7-day rhythm · Mood mix · ADHD patterns",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = if (showDeepDiveCharts) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (showDeepDiveCharts) {
+            if (state.adhdPatterns.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader(
+                        title = "Gentle ADHD Patterns",
+                        subtitle = "On-device observations — curiosity, never guilt"
+                    )
+                    AdhdPatternsCard(patterns = state.adhdPatterns)
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = "Monthly Spending Trend",
+                    subtitle = "6M / 12M spending flow"
+                )
+                MonthlySpendingTrendCard(
+                    transactions = state.transactions,
+                    monthlyBudget = state.totalMonthlyBudget,
+                    lowStimMode = lowStim
+                )
+            }
+
+            if (windowTransactions.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader(
+                        title = "Your 7-Day Rhythm",
+                        subtitle = "Natural ups and downs are normal"
+                    )
+                    CalmWeeklyRhythmCard(
+                        points = dailyBars,
+                        gentleDailyPace = state.safeToSpendToday,
+                        revealProgress = sweepProgress
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader(
+                        title = "How Spending Felt",
+                        subtitle = "Curiosity beats guilt"
+                    )
+                    MoodBalanceCard(
+                        moodTotals = moodTotals,
+                        windowTotal = windowTotal
+                    )
+                }
+            }
+
+            GentleWinsCard(
+                state = state,
+                windowCount = windowTransactions.size
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -664,9 +1118,11 @@ private fun EncouragingHeroCard(
     transactionCount: Int,
     monthlyBudget: Double,
     monthlyRemaining: Double,
-    impulseSaved: Double
+    impulseSaved: Double,
+    windowLabelOverride: String? = null
 ) {
     val extended = LocalKindBudgetColors.current
+    val displayLabel = windowLabelOverride?.takeIf { it.isNotBlank() } ?: window.label
     val headline = when {
         transactionCount == 0 -> "Showing up to check in is already a win."
         window == SummaryWindow.MONTH && monthlyRemaining >= 0.0 ->
@@ -686,9 +1142,9 @@ private fun EncouragingHeroCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(26.dp),
         color = Color.Transparent,
-        tonalElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("summary_hero_card")
@@ -699,12 +1155,12 @@ private fun EncouragingHeroCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                             MaterialTheme.colorScheme.surface
                         )
                     )
                 )
-                .padding(22.dp)
+                .padding(20.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -713,7 +1169,7 @@ private fun EncouragingHeroCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
@@ -722,11 +1178,11 @@ private fun EncouragingHeroCard(
                             imageVector = Icons.Rounded.Spa,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                     Text(
-                        text = "${window.label.uppercase()} CHECK-IN",
+                        text = "${displayLabel.uppercase()} CHECK-IN",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -802,7 +1258,8 @@ private fun GentleCategoryDonutCard(
     totalAmount: Double,
     sweepProgress: Float,
     highlightedName: String?,
-    onSelectCategory: (String) -> Unit
+    onSelectCategory: (String) -> Unit,
+    onFilterCategoryInLog: ((String) -> Unit)? = null
 ) {
     val activeSlice = slices.firstOrNull { it.name == highlightedName }
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -810,7 +1267,7 @@ private fun GentleCategoryDonutCard(
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -944,16 +1401,44 @@ private fun GentleCategoryDonutCard(
                         "Shifted ${formatCurrency(slice.amount - slice.limit)} past your initial bucket — totally okay to rebalance next month."
                 }
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (onFilterCategoryInLog != null) {
+                            FilledTonalButton(
+                                onClick = { onFilterCategoryInLog(slice.name) },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("insights_filter_log_category")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "View ${slice.name} in Log",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

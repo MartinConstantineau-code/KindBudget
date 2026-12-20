@@ -8,6 +8,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +29,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -28,21 +40,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.outlined.Wallet
-import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Wallet
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +73,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -158,9 +172,7 @@ private enum class MainTab(
 ) {
     OVERVIEW(R.string.personal_today, Icons.Rounded.Home, Icons.Outlined.Home),
     EXPENSES(R.string.personal_nav_activity, Icons.Rounded.Wallet, Icons.Outlined.Wallet),
-    SAVINGS(R.string.personal_savings, Icons.Rounded.Savings, Icons.Outlined.Savings),
-    INSIGHTS(R.string.personal_nav_insights, Icons.Rounded.Insights, Icons.Outlined.Insights),
-    COACH(R.string.personal_nav_coach, Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline)
+    SAVINGS(R.string.personal_savings, Icons.Rounded.Savings, Icons.Outlined.Savings)
 }
 
 private data class PendingSharedDrop(
@@ -280,8 +292,6 @@ private fun KindBudgetRoot(
             if (auth.currentUser == null || auth.currentUser?.uid != currentUser?.uid) {
                 SafeToSpendWidgetStore.clear(rootContext)
                 GentleReminderManager.cancelAll(rootContext)
-                ScreenGlanceService.stop(rootContext)
-                ScreenGlanceStateHolder.resetAll()
                 androidx.core.app.NotificationManagerCompat.from(rootContext).cancelAll()
             }
             currentUser = auth.currentUser
@@ -365,8 +375,7 @@ private fun KindBudgetAuthenticatedShell(
                     appearanceStore = AppearancePreferencesStore(app.applicationContext),
                     cashAccountRepository = CashAccountRepository(db),
                     recurringRuleRepository = RecurringRuleRepository(db),
-                    homeQuickPinStore = HomeQuickPinStore(app.applicationContext),
-                    coachContext = app.applicationContext
+                    homeQuickPinStore = HomeQuickPinStore(app.applicationContext)
                 )
             }
         }
@@ -387,12 +396,6 @@ private fun KindBudgetAuthenticatedShell(
     val undoingBatchId by viewModel.undoingBatchId.collectAsStateWithLifecycle()
     val kindMirrorMap by viewModel.kindMirrorMap.collectAsStateWithLifecycle()
     val weeklyStoryState by viewModel.weeklyStoryState.collectAsStateWithLifecycle()
-    DisposableEffect(viewModel) {
-        onDispose { viewModel.invalidateCoachOnUserChange() }
-    }
-    val coachHistoryUnavailable by viewModel.coachHistoryUnavailable.collectAsStateWithLifecycle()
-    val coachHasEarlier by viewModel.coachHasEarlier.collectAsStateWithLifecycle()
-    val clearingCoachChat by viewModel.clearingCoachChat.collectAsStateWithLifecycle()
     val coachMessages by viewModel.coachMessages.collectAsStateWithLifecycle()
     val isCoachResponding by viewModel.isCoachResponding.collectAsStateWithLifecycle()
     val localAiStatus by viewModel.localAiStatus.collectAsStateWithLifecycle()
@@ -486,6 +489,8 @@ private fun KindBudgetAuthenticatedShell(
     val tabStateHolder = rememberSaveableStateHolder()
     var spendLogRequest by rememberSaveable { mutableIntStateOf(0) }
     var spendBucketRequest by rememberSaveable { mutableIntStateOf(0) }
+    var spendInsightsRequest by rememberSaveable { mutableIntStateOf(0) }
+    var showCoach by rememberSaveable { mutableStateOf(false) }
     var settingsInitialSection by remember { mutableStateOf("appearance") }
     var showRewardsVault by remember { mutableStateOf(false) }
     fun openSettings(section: String = "appearance") {
@@ -582,7 +587,7 @@ private fun KindBudgetAuthenticatedShell(
             showSmartDropSheet = false
             showPaydayPlan = false
             showForecast = false
-            activeTab = MainTab.COACH
+            showCoach = true
         }
     }
 
@@ -597,7 +602,7 @@ private fun KindBudgetAuthenticatedShell(
             showSmartDropSheet = false
             showPaydayPlan = false
             showForecast = false
-            activeTab = MainTab.COACH
+            showCoach = true
             viewModel.loadSharedScreenForCoach(context, drop.uris, drop.sharedText)
         } else if (
             drop.uris.isEmpty() &&
@@ -981,15 +986,79 @@ private fun KindBudgetAuthenticatedShell(
                             val effectiveScale = LocalDensity.current.fontScale * textScale
                             val useRail = maxWidth >= 760.dp && effectiveScale <= 1.25f
                             val compactNavigation = maxWidth < 330.dp || effectiveScale > 1.45f
-                            val coachKeyboardVisible = activeTab == MainTab.COACH &&
-                                WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                            BackHandler(enabled = activeTab != MainTab.OVERVIEW) { activeTab = MainTab.OVERVIEW }
+                            val screenGlanceActive by ScreenGlanceStateHolder.isSessionActive.collectAsStateWithLifecycle()
+                            val screenGlanceCapturing by ScreenGlanceStateHolder.isCapturing.collectAsStateWithLifecycle()
+                            val screenGlanceSnapshot by ScreenGlanceStateHolder.latestSnapshot.collectAsStateWithLifecycle()
+                            val screenGlanceNotice by ScreenGlanceStateHolder.statusNotice.collectAsStateWithLifecycle()
+                            BackHandler(enabled = !showCoach && activeTab != MainTab.OVERVIEW) { activeTab = MainTab.OVERVIEW }
+                            BackHandler(enabled = showCoach) { showCoach = false }
 
                             Scaffold(
                                 containerColor = MaterialTheme.colorScheme.background,
                                 contentWindowInsets = WindowInsets.safeDrawing,
+                                floatingActionButton = {
+                                    AnimatedVisibility(
+                                        visible = !showCoach,
+                                        enter = if (lowStimMode) {
+                                            fadeIn(tween(120))
+                                        } else {
+                                            fadeIn(tween(180)) + scaleIn(
+                                                initialScale = 0.85f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            )
+                                        },
+                                        exit = if (lowStimMode) {
+                                            fadeOut(tween(80))
+                                        } else {
+                                            fadeOut(tween(120)) + scaleOut(targetScale = 0.85f, animationSpec = tween(120))
+                                        }
+                                    ) {
+                                        ExtendedFloatingActionButton(
+                                            onClick = { showCoach = true },
+                                            shape = RoundedCornerShape(20.dp),
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            elevation = FloatingActionButtonDefaults.elevation(
+                                                defaultElevation = 3.dp,
+                                                pressedElevation = 6.dp
+                                            ),
+                                            icon = {
+                                                Box(contentAlignment = Alignment.TopEnd) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AutoAwesome,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                    if (isCoachResponding || screenGlanceActive) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(8.dp)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.primary)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            text = {
+                                                Text(
+                                                    text = stringResource(R.string.personal_nav_coach),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .heightIn(min = 52.dp)
+                                                .testTag("nav_tab_coach")
+                                        )
+                                    }
+                                },
                                 bottomBar = {
-                                    if (!useRail && !coachKeyboardVisible) {
+                                    if (!useRail) {
                                         Column {
                                             HorizontalDivider(
                                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
@@ -1144,6 +1213,10 @@ private fun KindBudgetAuthenticatedShell(
                                                     state = current,
                                                     openLogRequest = spendLogRequest,
                                                     openBucketRequest = spendBucketRequest,
+                                                    openInsightsRequest = spendInsightsRequest,
+                                                    weeklyStoryState = weeklyStoryState,
+                                                    onGenerateWeeklyStory = { viewModel.generateWeeklyMoneyStory() },
+                                                    onOpenForecast = { openForecast() },
                                                     onLoadStarterBuckets = { viewModel.loadStarterBuckets() },
                                                     onAddBucket = { name, icon, color, limit ->
                                                         viewModel.addBudgetBucket(name, icon, color, limit)
@@ -1251,67 +1324,104 @@ private fun KindBudgetAuthenticatedShell(
                                                     )
                                                 }
 
-                                                MainTab.INSIGHTS -> SpendingSummaryScreen(
-                                                    state = current,
-                                                    weeklyStoryState = weeklyStoryState,
-                                                    onGenerateWeeklyStory = { viewModel.generateWeeklyMoneyStory() },
-                                                    onBack = { activeTab = MainTab.OVERVIEW },
-                                                    onOpenQuickLog = {
-                                                        prefillSpendAmount = null
-                                                        showSpendLogSheet = true
-                                                    },
-                                                    onShowMessage = { msg ->
-                                                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                                                    },
-                                                    showBackButton = false,
-                                                    onOpenForecast = { openForecast() }
-                                                )
-
-                                                MainTab.COACH -> {
-                                                    BackHandler { activeTab = MainTab.OVERVIEW }
-                                                    val screenGlanceActive by ScreenGlanceStateHolder.isSessionActive.collectAsStateWithLifecycle()
-                                                    val screenGlanceCapturing by ScreenGlanceStateHolder.isCapturing.collectAsStateWithLifecycle()
-                                                    val screenGlanceSnapshot by ScreenGlanceStateHolder.latestSnapshot.collectAsStateWithLifecycle()
-                                                    val screenGlanceNotice by ScreenGlanceStateHolder.statusNotice.collectAsStateWithLifecycle()
-                                                    CalmCoachChatScreen(
-                                                        state = current,
-                                                        messages = coachMessages,
-                                                        isResponding = isCoachResponding,
-                                                        clearingChat = clearingCoachChat,
-                                                        historyUnavailable = coachHistoryUnavailable,
-                                                        hasEarlier = coachHasEarlier,
-                                                        onLoadEarlier = viewModel::loadEarlierCoachMessages,
-                                                        onRetryHistory = viewModel::retryCoachHistory,
-                                                        localAiStatus = localAiStatus,
-                                                        preferOnDeviceAi = preferOnDeviceAi,
-                                                        lastInferenceSource = lastCoachInferenceSource,
-                                                        screenGlanceActive = screenGlanceActive,
-                                                        screenGlanceCapturing = screenGlanceCapturing,
-                                                        screenGlanceSnapshot = screenGlanceSnapshot,
-                                                        screenGlanceNotice = screenGlanceNotice,
-                                                        onSendMessage = { text, uris, snap ->
-                                                            val accepted = viewModel.sendCoachMessage(
-                                                                rawMessage = text,
-                                                                attachmentUris = uris,
-                                                                context = context,
-                                                                screenSnapshot = snap
-                                                            )
-                                                            if (accepted) ScreenGlanceStateHolder.clearSnapshotIfMatches(snap?.id)
-                                                            accepted
-                                                        },
-                                                        onClearScreenSnapshot = { ScreenGlanceStateHolder.clearSnapshot() },
-                                                        onDismissScreenNotice = { ScreenGlanceStateHolder.setStatusNotice(null) },
-                                                        onExecuteAction = { message, confirmation -> viewModel.executeCoachAction(message, confirmation) },
-                                                        onRetryMessage = { id, prompt ->
-                                                            viewModel.retryCoachMessage(id, prompt)
-                                                        },
-                                                        onStopResponse = { viewModel.stopCoachResponse() },
-                                                        onClearChat = { viewModel.clearCoachChat() }
-                                                    )
-                                                }
                                             }
                                         }
                                     }
+                                }
+                            }
+
+                            // Smooth Animated Companion Overlay for Calm Coach
+                            AnimatedVisibility(
+                                visible = showCoach,
+                                enter = fadeIn(tween(if (lowStimMode) 90 else 220)),
+                                exit = fadeOut(tween(if (lowStimMode) 80 else 180))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.34f))
+                                        .clickable { showCoach = false }
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = showCoach,
+                                enter = if (lowStimMode) {
+                                    fadeIn(tween(100))
+                                } else {
+                                    fadeIn(tween(220)) +
+                                        slideInVertically(
+                                            initialOffsetY = { fullHeight -> fullHeight / 5 },
+                                            animationSpec = spring(
+                                                dampingRatio = 0.88f,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        ) +
+                                        scaleIn(
+                                            initialScale = 0.94f,
+                                            transformOrigin = TransformOrigin(0.86f, 0.94f),
+                                            animationSpec = spring(
+                                                dampingRatio = 0.88f,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
+                                },
+                                exit = if (lowStimMode) {
+                                    fadeOut(tween(90))
+                                } else {
+                                    fadeOut(tween(180)) +
+                                        slideOutVertically(
+                                            targetOffsetY = { fullHeight -> fullHeight / 6 },
+                                            animationSpec = tween(200)
+                                        ) +
+                                        scaleOut(
+                                            targetScale = 0.94f,
+                                            transformOrigin = TransformOrigin(0.86f, 0.94f),
+                                            animationSpec = tween(180)
+                                        )
+                                }
+                            ) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.background,
+                                    tonalElevation = 2.dp,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    CalmCoachChatScreen(
+                                        state = current,
+                                        messages = coachMessages,
+                                        isResponding = isCoachResponding,
+                                        localAiStatus = localAiStatus,
+                                        preferOnDeviceAi = preferOnDeviceAi,
+                                        lastInferenceSource = lastCoachInferenceSource,
+                                        screenGlanceActive = screenGlanceActive,
+                                        screenGlanceCapturing = screenGlanceCapturing,
+                                        screenGlanceSnapshot = screenGlanceSnapshot,
+                                        screenGlanceNotice = screenGlanceNotice,
+                                        onSendMessage = { text, uris, snap ->
+                                            viewModel.sendCoachMessage(
+                                                rawMessage = text,
+                                                attachmentUris = uris,
+                                                context = context,
+                                                screenSnapshot = snap
+                                            )
+                                            if (snap != null) {
+                                                ScreenGlanceStateHolder.clearSnapshot()
+                                            }
+                                        },
+                                        onClearScreenSnapshot = { ScreenGlanceStateHolder.clearSnapshot() },
+                                        onDismissScreenNotice = { ScreenGlanceStateHolder.setStatusNotice(null) },
+                                        onExecuteAction = { viewModel.executeCoachAction(it) },
+                                        onRetryMessage = { id, prompt ->
+                                            viewModel.retryCoachMessage(id, prompt)
+                                        },
+                                        onStopResponse = { viewModel.stopCoachResponse() },
+                                        onClearChat = { viewModel.clearCoachChat() },
+                                        onClose = { showCoach = false },
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .statusBarsPadding()
+                                            .navigationBarsPadding()
+                                    )
                                 }
                             }
                         }
@@ -1543,10 +1653,13 @@ private fun KindBudgetAuthenticatedShell(
                     .padding(bottom = 12.dp)
             )
 
-            // Full-screen non-blocking ADHD dopamine celebration overlay
+            // Full-screen non-blocking micro-reward & positive reinforcement confetti overlay
             DopamineRewardOverlay(
-                celebration = celebration.takeIf { readyState?.profile?.showRewardFeedback == true && !lowStimMode },
+                celebration = celebration?.takeIf {
+                    it.microReward || (readyState?.profile?.showRewardFeedback == true && !lowStimMode)
+                },
                 lowStimMode = lowStimMode,
+                showTokenPill = readyState?.profile?.showRewardFeedback == true,
                 onDismiss = { viewModel.dismissCelebration() }
             )
         }

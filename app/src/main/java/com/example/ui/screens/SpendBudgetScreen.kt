@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPasteGo
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Savings
@@ -76,9 +77,15 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.example.ui.AiTextState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -189,20 +196,28 @@ fun SpendBudgetScreen(
     onBulkMoveTransactions: (List<SpendTransaction>, BudgetCategory) -> Unit = { _, _ -> },
     onBulkToggleTaxDeductible: (List<SpendTransaction>, Boolean, String?) -> Unit = { _, _, _ -> },
     onOpenInstantText: () -> Unit = {},
+    weeklyStoryState: AiTextState = AiTextState.Idle,
+    onGenerateWeeklyStory: () -> Unit = {},
+    onOpenForecast: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     openLogRequest: Int = 0,
-    openBucketRequest: Int = 0
+    openBucketRequest: Int = 0,
+    openInsightsRequest: Int = 0
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    var selectedSegment by rememberSaveable { mutableIntStateOf(1) }
+    // 0 = Log, 1 = Budgets, 2 = Insights
+    var selectedSegment by rememberSaveable { mutableIntStateOf(0) }
     var previousLogRequest by rememberSaveable { mutableIntStateOf(0) }
     var previousBucketRequest by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(openLogRequest, openBucketRequest) {
-        if (openBucketRequest != previousBucketRequest) selectedSegment = 0
-        if (openLogRequest != previousLogRequest) selectedSegment = 1
+    var previousInsightsRequest by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(openLogRequest, openBucketRequest, openInsightsRequest) {
+        if (openBucketRequest != previousBucketRequest) selectedSegment = 1
+        if (openInsightsRequest != previousInsightsRequest) selectedSegment = 2
+        if (openLogRequest != previousLogRequest) selectedSegment = 0
         previousLogRequest = openLogRequest
         previousBucketRequest = openBucketRequest
+        previousInsightsRequest = openInsightsRequest
     }
     var selectedMonthOffset by rememberSaveable { mutableIntStateOf(0) } // 0 = current month, -1 = last month, etc.
     var searchQuery by remember { mutableStateOf("") }
@@ -223,7 +238,7 @@ fun SpendBudgetScreen(
     var showRolloverDialog by remember { mutableStateOf(false) }
 
     // Month window range for browsing current or previous months
-    val (selectedMonthLabel, monthStartMs, monthEndMs) = remember(selectedMonthOffset) {
+    val (selectedMonthLabel, selectedMonthShortLabel, monthStartMs, monthEndMs) = remember(selectedMonthOffset) {
         val cal = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.HOUR_OF_DAY, 0)
@@ -233,10 +248,11 @@ fun SpendBudgetScreen(
             add(Calendar.MONTH, selectedMonthOffset)
         }
         val label = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time)
+        val shortLabel = SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(cal.time)
         val start = cal.timeInMillis
         cal.add(Calendar.MONTH, 1)
         val end = cal.timeInMillis
-        Triple(label, start, end)
+        MonthWindowInfo(label, shortLabel, start, end)
     }
 
     val monthTransactions = remember(state.transactions, monthStartMs, monthEndMs) {
@@ -250,6 +266,11 @@ fun SpendBudgetScreen(
             .filter { it.parsedEntryType() == TransactionEntryType.REFUND }
             .sumOf { it.amount }
         (expenses - refunds).coerceAtLeast(0.0)
+    }
+    val monthCredits = remember(monthTransactions) {
+        monthTransactions
+            .filter { it.parsedEntryType() != TransactionEntryType.EXPENSE }
+            .sumOf { it.amount }
     }
 
     val spentByBucketIdForMonth = remember(state.budgets, monthTransactions, selectedMonthOffset, state.thisMonthTransactions) {
@@ -335,31 +356,61 @@ fun SpendBudgetScreen(
         (if (sortMode != LogSortMode.NEWEST) 1 else 0)
     val hasActiveFilters = searchQuery.isNotBlank() || activeFilterCount > 0
 
+    val bucketIconLookup = remember(state.budgets) {
+        state.budgets.associate { it.name.lowercase(Locale.getDefault()) to it.iconKey }
+    }
+
+    val groupedByDay = remember(filteredTransactions, sortMode) {
+        if (sortMode != LogSortMode.NEWEST) {
+            emptyList()
+        } else {
+            val todayCal = Calendar.getInstance()
+            val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+            val dateFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+            val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+            filteredTransactions
+                .groupBy { tx -> keyFmt.format(java.util.Date(tx.occurredAtMillis)) }
+                .entries
+                .map { (dayKey, txs) ->
+                    val sampleCal = Calendar.getInstance().apply { timeInMillis = txs.first().occurredAtMillis }
+                    val label = when {
+                        sampleCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR) &&
+                            sampleCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR) -> "Today"
+                        sampleCal.get(Calendar.YEAR) == yesterdayCal.get(Calendar.YEAR) &&
+                            sampleCal.get(Calendar.DAY_OF_YEAR) == yesterdayCal.get(Calendar.DAY_OF_YEAR) -> "Yesterday"
+                        else -> dateFmt.format(sampleCal.time)
+                    }
+                    val netDaySpent = (
+                        txs.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount } -
+                            txs.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
+                        ).coerceAtLeast(0.0)
+                    DayTransactionGroup(dayKey = dayKey, label = label, netSpent = netDaySpent, items = txs)
+                }
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 140.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Month Switcher Bar to browse current or past months cleanly
+            // Clean Editorial Header: Month Switcher + Quiet Export Action
             item {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("month_switcher_bar")
+                        .testTag("month_switcher_bar"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.weight(1f)
                     ) {
                         IconButton(
                             onClick = { selectedMonthOffset -= 1 },
@@ -367,7 +418,8 @@ fun SpendBudgetScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                                contentDescription = "Previous month"
+                                contentDescription = "Previous month",
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Column(
@@ -376,21 +428,23 @@ fun SpendBudgetScreen(
                         ) {
                             Text(
                                 text = selectedMonthLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${formatCurrency(monthTotalSpent)} across ${monthTransactions.size} entries",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (selectedMonthOffset < 0) {
-                                TextButton(
-                                    onClick = { selectedMonthOffset = 0 },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                ) {
-                                    Text(stringResource(R.string.personal_current_month))
-                                }
+                                Text(
+                                    text = stringResource(R.string.personal_current_month),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { selectedMonthOffset = 0 }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
                             }
                         }
                         IconButton(
@@ -400,9 +454,24 @@ fun SpendBudgetScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = "Next month"
+                                contentDescription = "Next month",
+                                tint = if (selectedMonthOffset < 0) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                }
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = { showExportDialog = true },
+                        modifier = Modifier.testTag("spend_export_csv_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = stringResource(R.string.personal_export_csv),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -421,258 +490,51 @@ fun SpendBudgetScreen(
                 }
             }
 
-            // Clean 2-Segment Toggle: Buckets vs Spending Log (no 2.5-screen scroll!)
+            // Sleek 3-Segment Switcher unifying Log · Budgets · Insights
             item {
                 PersonalSectionTabs(
-                    labels = listOf(stringResource(R.string.personal_buckets), stringResource(R.string.personal_transactions)),
-                    tags = listOf("segment_spend_buckets", "segment_spend_log"),
+                    labels = listOf(
+                        stringResource(R.string.personal_tab_log),
+                        stringResource(R.string.personal_tab_budgets),
+                        stringResource(R.string.personal_tab_insights)
+                    ),
+                    tags = listOf(
+                        "segment_spend_log",
+                        "segment_spend_buckets",
+                        "segment_spend_insights"
+                    ),
                     selectedIndex = selectedSegment,
                     onSelect = { selectedSegment = it }
                 )
             }
 
-            if (selectedSegment == 0) {
-                // Gentle visual cushion banner when any bucket is >= 75% this month
-                if (selectedMonthOffset == 0 && state.budgetLimitCues.isNotEmpty()) {
+            when (selectedSegment) {
+                0 -> {
+                    // Unified Monthly Pulse + Zero-Truncation Quick Capture Dock
                     item {
-                        BucketCushionCueStrip(
-                            cues = state.budgetLimitCues,
+                        ActivityMonthlyPulseCard(
+                            monthLabel = selectedMonthLabel,
+                            monthSpent = monthTotalSpent,
+                            entryCount = monthTransactions.size,
+                            monthCredits = monthCredits,
+                            monthlyBudget = if (selectedMonthOffset == 0) state.totalMonthlyBudget else 0.0,
                             lowStimMode = state.profile.lowStimMode,
-                            gentleRemindersEnabled = state.profile.gentleRemindersEnabled,
-                            canMoveRoom = state.budgets.size >= 2,
-                            onMoveRoom = {
-                                val top = state.budgetLimitCues.first()
-                                val needed = (top.spent - top.limit).takeIf { it > 0.0 }
-                                moveMoneyTarget = top.bucket to needed
-                            },
-                            onOpenCalmSettings = onOpenCalmSettings
+                            onOpenLogSpend = onOpenLogSpend,
+                            onOpenVoiceDump = { onOpenVoiceDump(true) },
+                            onOpenInstantText = onOpenInstantText,
+                            onOpenSmartDrop = onOpenSmartDrop
                         )
                     }
-                }
 
-                item {
-                    SectionHeader(
-                        title = "Flexible Buckets",
-                        subtitle = if (selectedMonthOffset == 0) {
-                            "Zero-guilt envelopes"
-                        } else {
-                            "$selectedMonthLabel activity"
-                        },
-                        trailing = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (state.budgets.size >= 2) {
-                                    OutlinedButton(
-                                        onClick = { moveMoneyTarget = null to null },
-                                        shape = RoundedCornerShape(16.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("move_bucket_money_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.SwapHoriz,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Move", maxLines = 1, softWrap = false)
-                                    }
-                                }
-                                FilledTonalButton(
-                                    onClick = { showAddBucketDialog = true },
-                                    shape = RoundedCornerShape(16.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("add_budget_bucket_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Bucket", maxLines = 1, softWrap = false)
-                                }
-                            }
-                        }
-                    )
-                }
-
-                if (state.budgets.isEmpty()) {
+                    // Full-Width Pill Search Bar + Clean Utility Strip (Zero "Sea..." truncation!)
                     item {
-                        EmptyCalmCard(
-                            icon = Icons.Rounded.Wallet,
-                            title = "Keep Budgeting Super Simple",
-                            message = "ADHD brains do best with 4–5 big flexible buckets instead of 30 tiny categories.",
-                            action = {
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Button(
-                                        onClick = onLoadStarterBuckets,
-                                        shape = RoundedCornerShape(18.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 50.dp)
-                                            .testTag("load_starter_buckets_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AutoFixHigh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Load 5 Calm Starter Buckets", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { showAddBucketDialog = true },
-                                        shape = RoundedCornerShape(18.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                    ) {
-                                        Text("Create My Own Bucket", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                            }
-                        )
-                    }
-                } else {
-                    items(state.budgets, key = { it.id }) { bucket ->
-                        val spent = spentByBucketIdForMonth[bucket.id] ?: 0.0
-                        val overage = (spent - bucket.monthlyLimit).coerceAtLeast(0.0)
-                        BudgetBucketCard(
-                            bucket = bucket,
-                            spent = spent,
-                            lowStimMode = state.profile.lowStimMode,
-                            canMoveMoney = state.budgets.size >= 2 && selectedMonthOffset == 0 && overage > 0.0,
-                            onCoverOverage = { moveMoneyTarget = bucket to overage },
-                            onEdit = { editingBucket = bucket },
-                            onDelete = { onDeleteBucket(bucket.id) }
-                        )
-                    }
-                    if (selectedMonthOffset == 0 && state.unspentBucketRoom >= 5.0) {
-                        item {
-                            EndOfMonthRolloverCard(
-                                unspentRoom = state.unspentBucketRoom,
-                                hasSavingsJars = state.savingsGoals.isNotEmpty(),
-                                onSweepToSavings = {
-                                    if (state.savingsGoals.size == 1) {
-                                        onSweepToSavings(state.savingsGoals.first(), state.unspentBucketRoom)
-                                    } else {
-                                        showSweepDialog = true
-                                    }
-                                },
-                                onRolloverToBucket = { showRolloverDialog = true }
-                            )
-                        }
-                    }
-                }
-            } else {
-                // Spending Log Segment: crisp, decluttered action bar above the search & entries list
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionHeader(
-                            title = stringResource(R.string.personal_transactions),
-                            subtitle = stringResource(R.string.personal_edit_entry)
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = onOpenLogSpend,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("spend_tab_log_button")
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = stringResource(R.string.personal_log_activity),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = { onOpenVoiceDump(true) },
-                                shape = RoundedCornerShape(16.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("main_voice_dump_fab")
-                            ) {
-                                Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.personal_voice), maxLines = 1, softWrap = false)
-                            }
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onOpenInstantText,
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("spend_interac_text_button")
-                            ) {
-                                Icon(Icons.Rounded.ContentPasteGo, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Interac Text", maxLines = 1, softWrap = false)
-                            }
-                            OutlinedButton(
-                                onClick = onOpenSmartDrop,
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("spend_smart_drop_banner")
-                            ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Smart Drop", maxLines = 1, softWrap = false)
-                            }
-                            OutlinedButton(
-                                onClick = { showExportDialog = true },
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("spend_export_csv_button")
-                            ) {
-                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(stringResource(R.string.personal_export_csv), maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-                }
-
-                // Search Bar + Compact Filter Toggle (keeps 2 chip rows tucked away until needed)
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
                                 placeholder = {
                                     Text(
-                                        text = "Search expenses...",
+                                        text = "Search merchant, category, or note...",
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -697,311 +559,611 @@ fun SpendBudgetScreen(
                                 singleLine = true,
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .fillMaxWidth()
                                     .testTag("spend_search_input")
                             )
-                            FilterChip(
-                                selected = showFilters || activeFilterCount > 0,
-                                onClick = { showFilters = !showFilters },
-                                label = {
-                                    Text(
-                                        text = if (activeFilterCount > 0) "Filter ($activeFilterCount)" else "Filter",
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                modifier = Modifier
-                                    .heightIn(min = 52.dp)
-                                    .testTag("toggle_spend_filters_chip")
-                            )
-                            if (filteredTransactions.isNotEmpty()) {
-                                FilterChip(
-                                    selected = selectionMode,
-                                    onClick = {
-                                        selectionMode = !selectionMode
-                                        if (!selectionMode) selectedTxIds = emptySet()
-                                    },
-                                    label = {
-                                        Text(
-                                            text = if (selectionMode) "Done" else "Select",
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Checklist,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .heightIn(min = 52.dp)
-                                        .testTag("toggle_bulk_select_chip")
-                                )
-                            }
-                        }
 
-                        // Bulk multi-select action toolbar (all actions backed by 1-tap Undo!)
-                        AnimatedVisibility(visible = selectionMode) {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("bulk_action_toolbar")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "${selectedTransactions.size} of ${filteredTransactions.size} selected",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                        TextButton(
-                                            onClick = {
-                                                selectedTxIds = if (selectedTxIds.size == filteredTransactions.size) {
-                                                    emptySet()
-                                                } else {
-                                                    filteredTransactions.map { it.id }.toSet()
-                                                }
-                                            },
-                                            modifier = Modifier.heightIn(min = 48.dp)
-                                        ) {
+                                val countLabel = if (filteredTransactions.size == 1) "1 entry" else "${filteredTransactions.size} entries"
+                                Text(
+                                    text = "$countLabel · ${sortMode.label}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(
+                                        selected = showFilters || activeFilterCount > 0,
+                                        onClick = { showFilters = !showFilters },
+                                        label = {
                                             Text(
-                                                text = if (selectedTxIds.size == filteredTransactions.size) "Clear All" else "Select All",
+                                                text = if (activeFilterCount > 0) "Filter ($activeFilterCount)" else "Filter",
                                                 maxLines = 1,
                                                 softWrap = false
                                             )
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        if (state.budgets.isNotEmpty()) {
-                                            OutlinedButton(
-                                                onClick = { showBulkMoveDialog = true },
-                                                enabled = selectedTransactions.isNotEmpty(),
-                                                shape = RoundedCornerShape(12.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("bulk_move_button")
-                                            ) {
-                                                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("Move", maxLines = 1, softWrap = false)
-                                            }
-                                        }
-                                        OutlinedButton(
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Tune,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("toggle_spend_filters_chip")
+                                    )
+                                    if (filteredTransactions.isNotEmpty()) {
+                                        FilterChip(
+                                            selected = selectionMode,
                                             onClick = {
-                                                val allAlreadyTax = selectedTransactions
-                                                    .filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
-                                                    .all { it.isTaxDeductible }
-                                                onBulkToggleTaxDeductible(
-                                                    selectedTransactions,
-                                                    !allAlreadyTax,
-                                                    TaxCategoryOptions.presets.first()
+                                                selectionMode = !selectionMode
+                                                if (!selectionMode) selectedTxIds = emptySet()
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = if (selectionMode) "Done" else "Select",
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
-                                                selectionMode = false
-                                                selectedTxIds = emptySet()
                                             },
-                                            enabled = selectedTransactions.any { it.parsedEntryType() == TransactionEntryType.EXPENSE },
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .testTag("bulk_tax_button")
-                                        ) {
-                                            Icon(Icons.Rounded.Receipt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Tax", maxLines = 1, softWrap = false)
-                                        }
-                                        FilledTonalButton(
-                                            onClick = {
-                                                onBulkDeleteTransactions(selectedTransactions)
-                                                selectionMode = false
-                                                selectedTxIds = emptySet()
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Checklist,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
                                             },
-                                            enabled = selectedTransactions.isNotEmpty(),
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                             modifier = Modifier
-                                                .weight(1f)
                                                 .heightIn(min = 48.dp)
-                                                .testTag("bulk_delete_button")
-                                        ) {
-                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Delete", maxLines = 1, softWrap = false)
-                                        }
+                                                .testTag("toggle_bulk_select_chip")
+                                        )
                                     }
                                 }
                             }
-                        }
 
-                        AnimatedVisibility(visible = showFilters) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                // Entry Type & Tax Filter row
+                            // Active Filter Quick-Dismiss Strip (helpful when jumping from Insights donut)
+                            if (activeFilterCount > 0 && !showFilters) {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(LogTypeFilter.entries) { filter ->
-                                        FilterChip(
-                                            selected = selectedTypeFilter == filter,
-                                            onClick = { selectedTypeFilter = filter },
-                                            label = { Text(filter.label, maxLines = 1, softWrap = false) },
-                                            modifier = Modifier.heightIn(min = 48.dp)
-                                        )
-                                    }
-                                }
-                                // Sort order row
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(LogSortMode.entries) { mode ->
-                                        FilterChip(
-                                            selected = sortMode == mode,
-                                            onClick = { sortMode = mode },
-                                            label = { Text("Sort: ${mode.label}", maxLines = 1, softWrap = false) },
-                                            modifier = Modifier.heightIn(min = 48.dp)
-                                        )
-                                    }
-                                }
-                                if (bucketFilterNames.isNotEmpty()) {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    selectedBucketFilter?.let { bucketName ->
                                         item {
                                             FilterChip(
-                                                selected = selectedBucketFilter == null,
+                                                selected = true,
                                                 onClick = { selectedBucketFilter = null },
-                                                label = { Text("All Buckets", maxLines = 1, softWrap = false) },
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("bucket_filter_all")
+                                                label = { Text(bucketName, maxLines = 1, softWrap = false) },
+                                                trailingIcon = {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Clear category filter", modifier = Modifier.size(15.dp))
+                                                },
+                                                modifier = Modifier.heightIn(min = 48.dp)
                                             )
                                         }
-                                        items(bucketFilterNames) { bucketName ->
-                                            val isSelected = selectedBucketFilter.equals(bucketName, ignoreCase = true)
+                                    }
+                                    if (selectedTypeFilter != LogTypeFilter.ALL) {
+                                        item {
                                             FilterChip(
-                                                selected = isSelected,
-                                                onClick = {
-                                                    selectedBucketFilter = if (isSelected) null else bucketName
+                                                selected = true,
+                                                onClick = { selectedTypeFilter = LogTypeFilter.ALL },
+                                                label = { Text(selectedTypeFilter.label, maxLines = 1, softWrap = false) },
+                                                trailingIcon = {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Clear type filter", modifier = Modifier.size(15.dp))
                                                 },
-                                                label = {
-                                                    Text(
-                                                        text = bucketName,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
+                                                modifier = Modifier.heightIn(min = 48.dp)
+                                            )
+                                        }
+                                    }
+                                    selectedMoodFilter?.let { mood ->
+                                        item {
+                                            FilterChip(
+                                                selected = true,
+                                                onClick = { selectedMoodFilter = null },
+                                                label = { Text(mood.label, maxLines = 1, softWrap = false) },
+                                                trailingIcon = {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Clear mood filter", modifier = Modifier.size(15.dp))
                                                 },
                                                 modifier = Modifier.heightIn(min = 48.dp)
                                             )
                                         }
                                     }
                                 }
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    item {
-                                        FilterChip(
-                                            selected = selectedMoodFilter == null,
-                                            onClick = { selectedMoodFilter = null },
-                                            label = { Text("All Moods", maxLines = 1, softWrap = false) },
-                                            modifier = Modifier.heightIn(min = 48.dp)
-                                        )
+                            }
+
+                            // Bulk multi-select action toolbar (all actions backed by 1-tap Undo!)
+                            AnimatedVisibility(visible = selectionMode) {
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("bulk_action_toolbar")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "${selectedTransactions.size} of ${filteredTransactions.size} selected",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            TextButton(
+                                                onClick = {
+                                                    selectedTxIds = if (selectedTxIds.size == filteredTransactions.size) {
+                                                        emptySet()
+                                                    } else {
+                                                        filteredTransactions.map { it.id }.toSet()
+                                                    }
+                                                },
+                                                modifier = Modifier.heightIn(min = 48.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (selectedTxIds.size == filteredTransactions.size) "Clear All" else "Select All",
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (state.budgets.isNotEmpty()) {
+                                                OutlinedButton(
+                                                    onClick = { showBulkMoveDialog = true },
+                                                    enabled = selectedTransactions.isNotEmpty(),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("bulk_move_button")
+                                                ) {
+                                                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Move", maxLines = 1, softWrap = false)
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val allAlreadyTax = selectedTransactions
+                                                        .filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
+                                                        .all { it.isTaxDeductible }
+                                                    onBulkToggleTaxDeductible(
+                                                        selectedTransactions,
+                                                        !allAlreadyTax,
+                                                        TaxCategoryOptions.presets.first()
+                                                    )
+                                                    selectionMode = false
+                                                    selectedTxIds = emptySet()
+                                                },
+                                                enabled = selectedTransactions.any { it.parsedEntryType() == TransactionEntryType.EXPENSE },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("bulk_tax_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Receipt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Tax", maxLines = 1, softWrap = false)
+                                            }
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    onBulkDeleteTransactions(selectedTransactions)
+                                                    selectionMode = false
+                                                    selectedTxIds = emptySet()
+                                                },
+                                                enabled = selectedTransactions.isNotEmpty(),
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("bulk_delete_button")
+                                            ) {
+                                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Delete", maxLines = 1, softWrap = false)
+                                            }
+                                        }
                                     }
-                                    items(MoodTag.entries) { mood ->
-                                        FilterChip(
-                                            selected = selectedMoodFilter == mood,
-                                            onClick = {
-                                                selectedMoodFilter = if (selectedMoodFilter == mood) null else mood
-                                            },
-                                            label = { Text(mood.label, maxLines = 1, softWrap = false) },
-                                            modifier = Modifier.heightIn(min = 48.dp)
-                                        )
+                                }
+                            }
+
+                            AnimatedVisibility(visible = showFilters) {
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            items(LogTypeFilter.entries) { filter ->
+                                                FilterChip(
+                                                    selected = selectedTypeFilter == filter,
+                                                    onClick = { selectedTypeFilter = filter },
+                                                    label = { Text(filter.label, maxLines = 1, softWrap = false) },
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                )
+                                            }
+                                        }
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            items(LogSortMode.entries) { mode ->
+                                                FilterChip(
+                                                    selected = sortMode == mode,
+                                                    onClick = { sortMode = mode },
+                                                    label = { Text("Sort: ${mode.label}", maxLines = 1, softWrap = false) },
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                )
+                                            }
+                                        }
+                                        if (bucketFilterNames.isNotEmpty()) {
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                item {
+                                                    FilterChip(
+                                                        selected = selectedBucketFilter == null,
+                                                        onClick = { selectedBucketFilter = null },
+                                                        label = { Text("All Buckets", maxLines = 1, softWrap = false) },
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("bucket_filter_all")
+                                                    )
+                                                }
+                                                items(bucketFilterNames) { bucketName ->
+                                                    val isSelected = selectedBucketFilter.equals(bucketName, ignoreCase = true)
+                                                    FilterChip(
+                                                        selected = isSelected,
+                                                        onClick = {
+                                                            selectedBucketFilter = if (isSelected) null else bucketName
+                                                        },
+                                                        label = {
+                                                            Text(
+                                                                text = bucketName,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        },
+                                                        modifier = Modifier.heightIn(min = 48.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            item {
+                                                FilterChip(
+                                                    selected = selectedMoodFilter == null,
+                                                    onClick = { selectedMoodFilter = null },
+                                                    label = { Text("All Moods", maxLines = 1, softWrap = false) },
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                )
+                                            }
+                                            items(MoodTag.entries) { mood ->
+                                                FilterChip(
+                                                    selected = selectedMoodFilter == mood,
+                                                    onClick = {
+                                                        selectedMoodFilter = if (selectedMoodFilter == mood) null else mood
+                                                    },
+                                                    label = { Text(mood.label, maxLines = 1, softWrap = false) },
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                if (filteredTransactions.isEmpty()) {
-                    item {
-                        if (hasActiveFilters) {
-                            EmptyCalmCard(
-                                icon = Icons.Rounded.Search,
-                                title = "No matching expenses",
-                                message = "Nothing matched that search or filter yet — clear filters to view your full log.",
-                                action = {
-                                    OutlinedButton(
-                                        onClick = {
-                                            searchQuery = ""
-                                            selectedBucketFilter = null
-                                            selectedMoodFilter = null
-                                            selectedTypeFilter = LogTypeFilter.ALL
-                                            sortMode = LogSortMode.NEWEST
-                                        },
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                    ) {
-                                        Text("Clear Filters", maxLines = 1, softWrap = false)
+                    if (filteredTransactions.isEmpty()) {
+                        item {
+                            if (hasActiveFilters) {
+                                EmptyCalmCard(
+                                    icon = Icons.Rounded.Search,
+                                    title = "No matching entries",
+                                    message = "Nothing matched that search or filter yet — clear filters to view your full log.",
+                                    action = {
+                                        OutlinedButton(
+                                            onClick = {
+                                                searchQuery = ""
+                                                selectedBucketFilter = null
+                                                selectedMoodFilter = null
+                                                selectedTypeFilter = LogTypeFilter.ALL
+                                                sortMode = LogSortMode.NEWEST
+                                            },
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Text("Clear Filters", maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                )
+                            } else {
+                                EmptyCalmCard(
+                                    icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                                    title = "No spending logged here yet",
+                                    message = "Log an expense, paycheck, or receipt to see your timeline and category breakdown come to life.",
+                                    action = {
+                                        FilledTonalButton(
+                                            onClick = onOpenLogSpend,
+                                            shape = RoundedCornerShape(16.dp),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("empty_log_voice_dump_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Log an Expense", maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    } else if (sortMode == LogSortMode.NEWEST) {
+                        items(groupedByDay, key = { it.dayKey }) { group ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = group.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (group.netSpent > 0.0) {
+                                        Text(
+                                            text = formatCurrency(group.netSpent),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
+                                Surface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column {
+                                        group.items.forEachIndexed { idx, tx ->
+                                            val isSelected = tx.id in selectedTxIds
+                                            SpendTransactionCard(
+                                                tx = tx,
+                                                iconKey = bucketIconLookup[tx.categoryName.lowercase(Locale.getDefault())],
+                                                selectionMode = selectionMode,
+                                                isSelected = isSelected,
+                                                inGroupedSurface = true,
+                                                onToggleSelect = {
+                                                    selectedTxIds = if (isSelected) selectedTxIds - tx.id else selectedTxIds + tx.id
+                                                },
+                                                onEdit = { editingTransaction = tx },
+                                                onDuplicate = { onDuplicateTransaction(tx) },
+                                                onLogRefund = { onLogRefundForTransaction(tx) },
+                                                onDelete = { onDeleteTransaction(tx.id) }
+                                            )
+                                            if (idx < group.items.lastIndex) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(filteredTransactions, key = { it.id }) { tx ->
+                            val isSelected = tx.id in selectedTxIds
+                            SpendTransactionCard(
+                                tx = tx,
+                                iconKey = bucketIconLookup[tx.categoryName.lowercase(Locale.getDefault())],
+                                selectionMode = selectionMode,
+                                isSelected = isSelected,
+                                inGroupedSurface = false,
+                                onToggleSelect = {
+                                    selectedTxIds = if (isSelected) selectedTxIds - tx.id else selectedTxIds + tx.id
+                                },
+                                onEdit = { editingTransaction = tx },
+                                onDuplicate = { onDuplicateTransaction(tx) },
+                                onLogRefund = { onLogRefundForTransaction(tx) },
+                                onDelete = { onDeleteTransaction(tx.id) }
                             )
-                        } else {
-                            EmptyCalmCard(
-                                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                                title = "No spending logged here yet",
-                                message = "Every transaction you log earns +15 Spark Tokens — even tiny snacks!",
-                                action = {
+                        }
+                    }
+                }
+
+                1 -> {
+                    // Budgets Segment: Flexible Categories & Cushion Overview
+                    if (selectedMonthOffset == 0 && state.budgetLimitCues.isNotEmpty()) {
+                        item {
+                            BucketCushionCueStrip(
+                                cues = state.budgetLimitCues,
+                                lowStimMode = state.profile.lowStimMode,
+                                gentleRemindersEnabled = state.profile.gentleRemindersEnabled,
+                                canMoveRoom = state.budgets.size >= 2,
+                                onMoveRoom = {
+                                    val top = state.budgetLimitCues.first()
+                                    val needed = (top.spent - top.limit).takeIf { it > 0.0 }
+                                    moveMoneyTarget = top.bucket to needed
+                                },
+                                onOpenCalmSettings = onOpenCalmSettings
+                            )
+                        }
+                    }
+
+                    item {
+                        SectionHeader(
+                            title = stringResource(R.string.personal_buckets),
+                            subtitle = if (selectedMonthOffset == 0) {
+                                "Flexible envelopes · tap a bucket to filter"
+                            } else {
+                                "$selectedMonthLabel activity"
+                            },
+                            trailing = {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (state.budgets.size >= 2) {
+                                        OutlinedButton(
+                                            onClick = { moveMoneyTarget = null to null },
+                                            shape = RoundedCornerShape(16.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("move_bucket_money_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SwapHoriz,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Move", maxLines = 1, softWrap = false)
+                                        }
+                                    }
                                     FilledTonalButton(
-                                        onClick = onOpenLogSpend,
+                                        onClick = { showAddBucketDialog = true },
                                         shape = RoundedCornerShape(16.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
-                                            .testTag("empty_log_voice_dump_button")
+                                            .testTag("add_budget_bucket_button")
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Add,
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Log an Expense", maxLines = 1, softWrap = false)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Bucket", maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    if (state.budgets.isEmpty()) {
+                        item {
+                            EmptyCalmCard(
+                                icon = Icons.Rounded.Wallet,
+                                title = "Keep Budgeting Super Simple",
+                                message = "ADHD brains do best with 4–5 big flexible buckets instead of 30 tiny categories.",
+                                action = {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Button(
+                                            onClick = onLoadStarterBuckets,
+                                            shape = RoundedCornerShape(18.dp),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 50.dp)
+                                                .testTag("load_starter_buckets_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AutoFixHigh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Load 5 Calm Starter Buckets", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showAddBucketDialog = true },
+                                            shape = RoundedCornerShape(18.dp),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                        ) {
+                                            Text("Create My Own Bucket", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
                             )
                         }
+                    } else {
+                        items(state.budgets, key = { it.id }) { bucket ->
+                            val spent = spentByBucketIdForMonth[bucket.id] ?: 0.0
+                            val overage = (spent - bucket.monthlyLimit).coerceAtLeast(0.0)
+                            BudgetBucketCard(
+                                bucket = bucket,
+                                spent = spent,
+                                lowStimMode = state.profile.lowStimMode,
+                                canMoveMoney = state.budgets.size >= 2 && selectedMonthOffset == 0 && overage > 0.0,
+                                onCoverOverage = { moveMoneyTarget = bucket to overage },
+                                onViewTransactions = {
+                                    selectedBucketFilter = bucket.name
+                                    selectedSegment = 0
+                                },
+                                onEdit = { editingBucket = bucket },
+                                onDelete = { onDeleteBucket(bucket.id) }
+                            )
+                        }
+                        if (selectedMonthOffset == 0 && state.unspentBucketRoom >= 5.0) {
+                            item {
+                                EndOfMonthRolloverCard(
+                                    unspentRoom = state.unspentBucketRoom,
+                                    hasSavingsJars = state.savingsGoals.isNotEmpty(),
+                                    onSweepToSavings = {
+                                        if (state.savingsGoals.size == 1) {
+                                            onSweepToSavings(state.savingsGoals.first(), state.unspentBucketRoom)
+                                        } else {
+                                            showSweepDialog = true
+                                        }
+                                    },
+                                    onRolloverToBucket = { showRolloverDialog = true }
+                                )
+                            }
+                        }
                     }
-                } else {
-                    items(filteredTransactions, key = { it.id }) { tx ->
-                        val isSelected = tx.id in selectedTxIds
-                        SpendTransactionCard(
-                            tx = tx,
-                            selectionMode = selectionMode,
-                            isSelected = isSelected,
-                            onToggleSelect = {
-                                selectedTxIds = if (isSelected) selectedTxIds - tx.id else selectedTxIds + tx.id
+                }
+
+                else -> {
+                    // Insights Segment: Seamlessly unified with Activity (category tap jumps straight to filtered Log!)
+                    item {
+                        InsightsSectionColumn(
+                            state = state,
+                            weeklyStoryState = weeklyStoryState,
+                            onGenerateWeeklyStory = onGenerateWeeklyStory,
+                            onOpenQuickLog = onOpenLogSpend,
+                            onShowMessage = onShowMessage,
+                            onOpenForecast = onOpenForecast,
+                            onFilterCategoryInLog = { categoryName ->
+                                selectedBucketFilter = categoryName
+                                selectedSegment = 0
                             },
-                            onEdit = { editingTransaction = tx },
-                            onDuplicate = { onDuplicateTransaction(tx) },
-                            onDelete = { onDeleteTransaction(tx.id) }
+                            selectedMonthShortLabel = selectedMonthShortLabel,
+                            selectedMonthTransactions = monthTransactions
                         )
                     }
                 }
@@ -1239,6 +1401,233 @@ fun SpendBudgetScreen(
     }
 }
 
+private data class MonthWindowInfo(
+    val fullLabel: String,
+    val shortLabel: String,
+    val startMs: Long,
+    val endMs: Long
+)
+
+private data class DayTransactionGroup(
+    val dayKey: String,
+    val label: String,
+    val netSpent: Double,
+    val items: List<SpendTransaction>
+)
+
+@Composable
+private fun ActivityMonthlyPulseCard(
+    monthLabel: String,
+    monthSpent: Double,
+    entryCount: Int,
+    monthCredits: Double,
+    monthlyBudget: Double,
+    lowStimMode: Boolean,
+    onOpenLogSpend: () -> Unit,
+    onOpenVoiceDump: () -> Unit,
+    onOpenInstantText: () -> Unit,
+    onOpenSmartDrop: () -> Unit
+) {
+    val entryLabel = if (entryCount == 1) "1 entry" else "$entryCount entries"
+    val progress = if (monthlyBudget > 0.0) (monthSpent / monthlyBudget).toFloat().coerceIn(0f, 1f) else 0f
+    val remaining = (monthlyBudget - monthSpent).coerceAtLeast(0.0)
+
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("activity_monthly_pulse_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                            MaterialTheme.colorScheme.surface
+                        )
+                    )
+                )
+                .padding(18.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Recorded spending",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = formatCurrency(monthSpent),
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val creditsSuffix = if (monthCredits > 0.0) " · +${formatCurrency(monthCredits)} in" else ""
+                        Text(
+                            text = "$entryLabel in $monthLabel$creditsSuffix",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (monthlyBudget > 0.0) {
+                        val underBudget = monthSpent <= monthlyBudget
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (underBudget) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                LocalKindBudgetColors.current.gentleAlertContainer
+                            }
+                        ) {
+                            Text(
+                                text = if (underBudget) {
+                                    "${formatCurrency(remaining, false)} left"
+                                } else {
+                                    "+${formatCurrency(monthSpent - monthlyBudget, false)} over"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (underBudget) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    LocalKindBudgetColors.current.onGentleAlertContainer
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (monthlyBudget > 0.0) {
+                    CalmBudgetCushionBar(
+                        progress = progress,
+                        fillColor = if (monthSpent <= monthlyBudget) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            LocalKindBudgetColors.current.gentleAlert
+                        },
+                        lowStimMode = lowStimMode,
+                        height = 7.dp
+                    )
+                }
+
+                // Clean Primary CTA + 3 Equal Balanced Quick-Capture Pills (Zero truncation!)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onOpenLogSpend,
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("spend_tab_log_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.personal_log_activity),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        QuickCaptureActionPill(
+                            icon = Icons.Rounded.Mic,
+                            label = "Voice",
+                            tag = "main_voice_dump_fab",
+                            onClick = onOpenVoiceDump,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickCaptureActionPill(
+                            icon = Icons.Rounded.ContentPasteGo,
+                            label = "Interac",
+                            tag = "spend_interac_text_button",
+                            onClick = onOpenInstantText,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickCaptureActionPill(
+                            icon = Icons.Rounded.AutoAwesome,
+                            label = "Scan",
+                            tag = "spend_smart_drop_banner",
+                            onClick = onOpenSmartDrop,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickCaptureActionPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 @Composable
 private fun BudgetBucketCard(
     bucket: BudgetCategory,
@@ -1246,10 +1635,12 @@ private fun BudgetBucketCard(
     lowStimMode: Boolean,
     canMoveMoney: Boolean,
     onCoverOverage: () -> Unit,
+    onViewTransactions: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val extended = LocalKindBudgetColors.current
+    var menuExpanded by remember { mutableStateOf(false) }
     val ratio = if (bucket.monthlyLimit > 0.0) (spent / bucket.monthlyLimit).toFloat() else 0f
     val remaining = bucket.monthlyLimit - spent
     val cue = remember(bucket, spent) { evaluateBudgetLimitCue(bucket, spent) }
@@ -1280,6 +1671,8 @@ private fun BudgetBucketCard(
         border = cardBorder,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onViewTransactions)
             .testTag("budget_bucket_card_${bucket.id}")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -1289,7 +1682,7 @@ private fun BudgetBucketCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(if (cue != null) cueChipBg else MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
@@ -1331,21 +1724,44 @@ private fun BudgetBucketCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onEdit) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Edit ${bucket.name} limit",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete ${bucket.name}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Options for ${bucket.name}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("View entries in Log") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                menuExpanded = false
+                                onViewTransactions()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Edit monthly limit") },
+                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                menuExpanded = false
+                                onEdit()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete bucket") },
+                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            }
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -1363,6 +1779,7 @@ private fun BudgetBucketCard(
                 Text(
                     text = "${formatCurrency(spent)} spent",
                     style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
@@ -1403,14 +1820,18 @@ private fun BudgetBucketCard(
 @Composable
 private fun SpendTransactionCard(
     tx: SpendTransaction,
+    iconKey: String? = null,
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
+    inGroupedSurface: Boolean = false,
     onToggleSelect: () -> Unit = {},
     onEdit: () -> Unit,
     onDuplicate: () -> Unit = {},
+    onLogRefund: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     val extended = LocalKindBudgetColors.current
+    var menuExpanded by remember { mutableStateOf(false) }
     val entryType = tx.parsedEntryType()
     val isCredit = entryType != TransactionEntryType.EXPENSE
     val mood = tx.parsedMoodTag()
@@ -1430,34 +1851,31 @@ private fun SpendTransactionCard(
     }
     val badgeText = when (entryType) {
         TransactionEntryType.REFUND -> "Refund"
-        TransactionEntryType.INCOME -> if (tx.isPreTaxIncome) "Pre-Tax Income" else "Income"
+        TransactionEntryType.INCOME -> if (tx.isPreTaxIncome) "Pre-Tax" else "Income"
         TransactionEntryType.EXPENSE -> mood.label
     }
+    val leadingIcon = when (entryType) {
+        TransactionEntryType.REFUND -> Icons.Rounded.Replay
+        TransactionEntryType.INCOME -> Icons.Rounded.Savings
+        TransactionEntryType.EXPENSE -> iconForKey(iconKey ?: "wallet")
+    }
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        border = BorderStroke(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = if (selectionMode) onToggleSelect else onEdit)
-            .testTag("spend_tx_card_${tx.id}")
-    ) {
+    val rowContent: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.padding(
-                start = if (selectionMode) 6.dp else 16.dp,
-                top = 12.dp,
-                bottom = 12.dp,
-                end = 4.dp
-            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    else Color.Transparent
+                )
+                .clickable(onClick = if (selectionMode) onToggleSelect else onEdit)
+                .padding(
+                    start = if (selectionMode) 6.dp else 14.dp,
+                    top = 13.dp,
+                    bottom = 13.dp,
+                    end = 4.dp
+                )
+                .testTag("spend_tx_card_${tx.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (selectionMode) {
@@ -1465,33 +1883,63 @@ private fun SpendTransactionCard(
                     checked = isSelected,
                     onCheckedChange = { onToggleSelect() }
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(pillBg.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = pillFg,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
             }
+
             Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tx.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(3.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = tx.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        text = if (inGroupedSurface) {
+                            tx.categoryName
+                        } else {
+                            "${tx.categoryName} · ${formatShortDate(tx.occurredAtMillis)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    Surface(shape = RoundedCornerShape(10.dp), color = pillBg) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = pillBg) {
                         Text(
                             text = badgeText,
                             style = MaterialTheme.typography.labelSmall,
                             color = pillFg,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                     if (tx.isTaxDeductible) {
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = extended.sparkGoldContainer
                         ) {
                             Text(
@@ -1501,64 +1949,108 @@ private fun SpendTransactionCard(
                                 color = extended.onSparkGoldContainer,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(3.dp))
-                val taxHint = tx.taxCategory?.takeIf { tx.isTaxDeductible && it.isNotBlank() }?.let { " • $it" }.orEmpty()
-                Text(
-                    text = "${tx.categoryName}$taxHint • ${formatShortDate(tx.occurredAtMillis)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
                 if (!tx.note.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = tx.note,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(6.dp))
+
+            Spacer(modifier = Modifier.width(8.dp))
+
             Text(
                 text = if (isCredit) "+${formatCurrency(tx.amount)}" else formatCurrency(tx.amount),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (isCredit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                color = if (isCredit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false
             )
+
             if (!selectionMode) {
-                IconButton(
-                    onClick = onDuplicate,
-                    modifier = Modifier.testTag("duplicate_tx_${tx.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = "Duplicate ${tx.title}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.testTag("delete_tx_${tx.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete ${tx.title}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.testTag("tx_more_${tx.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "More actions for ${tx.title}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Edit entry") },
+                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                menuExpanded = false
+                                onEdit()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Duplicate") },
+                            leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                menuExpanded = false
+                                onDuplicate()
+                            }
+                        )
+                        if (entryType == TransactionEntryType.EXPENSE) {
+                            DropdownMenuItem(
+                                text = { Text("Log refund") },
+                                leadingIcon = { Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onLogRefund()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Delete") },
+                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            }
+                        )
+                    }
                 }
             } else {
                 Spacer(modifier = Modifier.width(12.dp))
             }
+        }
+    }
+
+    if (inGroupedSurface) {
+        rowContent()
+    } else {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+        ) {
+            rowContent()
         }
     }
 }

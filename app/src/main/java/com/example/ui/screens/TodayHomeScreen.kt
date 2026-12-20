@@ -147,8 +147,8 @@ fun TodayHomeScreen(
     onNavigateToTransactions: () -> Unit = onNavigateToSpend,
     modifier: Modifier = Modifier,
     paydayReviewDue: Boolean = false,
-    onRetrySync: () -> Unit = {},
     forecastReviewDue: Boolean = false,
+    onRetrySync: () -> Unit = {},
     onOpenForecast: () -> Unit = {},
     onReviewForecast: () -> Unit = onOpenForecast,
     cashAccounts: List<CashAccount> = emptyList(),
@@ -197,7 +197,7 @@ fun TodayHomeScreen(
         HomeNextAction.SET_PLAN -> Icons.Rounded.Tune
         HomeNextAction.REVIEW_SPENDING -> Icons.AutoMirrored.Rounded.ReceiptLong
         HomeNextAction.REVIEW_PAYDAY_PLAN -> Icons.Rounded.CalendarMonth
-        HomeNextAction.REVIEW_FORECAST -> Icons.Rounded.CloudSync
+        HomeNextAction.REVIEW_FORECAST -> Icons.Rounded.CalendarMonth
         HomeNextAction.LOG_ACTIVITY -> Icons.Rounded.Add
     }
     val onRunPrimaryAction: () -> Unit = {
@@ -216,7 +216,7 @@ fun TodayHomeScreen(
             modifier = Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Personal warm greeting header with compact Focus/Full toggle & Calm Settings button
@@ -1071,42 +1071,44 @@ fun TodayHomeScreen(
                             enter = expandVertically(),
                             exit = shrinkVertically()
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                if (!hasPlan && next != HomeNextAction.SET_PLAN) {
+                            if (toolsExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    if (!hasPlan && next != HomeNextAction.SET_PLAN) {
+                                        ToolMenuRow(
+                                            icon = Icons.Rounded.Tune,
+                                            label = stringResource(R.string.personal_set_plan),
+                                            onClick = onOpenBudgetSetup,
+                                            tag = "home_set_plan"
+                                        )
+                                    }
+                                    if (next != HomeNextAction.LOG_ACTIVITY) {
+                                        ToolMenuRow(
+                                            icon = Icons.Rounded.Add,
+                                            label = stringResource(R.string.personal_log_activity),
+                                            onClick = { onOpenQuickLog(null) },
+                                            tag = "home_quick_log_button"
+                                        )
+                                    }
+                                    HomeTool(R.string.forecast_title, Icons.Rounded.CalendarMonth, onOpenForecast, "home_forecast_tool")
                                     ToolMenuRow(
-                                        icon = Icons.Rounded.Tune,
-                                        label = stringResource(R.string.personal_set_plan),
-                                        onClick = onOpenBudgetSetup,
-                                        tag = "home_set_plan"
+                                        icon = Icons.Rounded.ContentPasteGo,
+                                        label = "Instant Interac / Bank Text Log",
+                                        onClick = onOpenInstantText,
+                                        tag = "home_menu_interac_text"
                                     )
-                                }
-                                if (next != HomeNextAction.LOG_ACTIVITY) {
                                     ToolMenuRow(
-                                        icon = Icons.Rounded.Add,
-                                        label = stringResource(R.string.personal_log_activity),
-                                        onClick = { onOpenQuickLog(null) },
-                                        tag = "home_quick_log_button"
+                                        icon = Icons.Rounded.AccountBalanceWallet,
+                                        label = "Real Balances & Auto-Log Schedule",
+                                        onClick = { onOpenAccounts(0) },
+                                        tag = "home_menu_accounts"
                                     )
-                                }
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.ContentPasteGo,
-                                    label = "Instant Interac / Bank Text Log",
-                                    onClick = onOpenInstantText,
-                                    tag = "home_menu_interac_text"
-                                )
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.AccountBalanceWallet,
-                                    label = "Real Balances & Auto-Log Schedule",
-                                    onClick = { onOpenAccounts(0) },
-                                    tag = "home_menu_accounts"
-                                )
                                 ToolMenuRow(
                                     icon = Icons.Rounded.Visibility,
                                     label = stringResource(R.string.personal_purchase_preview),
@@ -1133,12 +1135,6 @@ fun TodayHomeScreen(
                                     ),
                                     onClick = onOpenDailyCheckIn,
                                     tag = "home_daily_checkin_chip"
-                                )
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.CloudSync,
-                                    label = stringResource(R.string.forecast_title),
-                                    onClick = onOpenForecast,
-                                    tag = "home_forecast"
                                 )
                                 ToolMenuRow(
                                     icon = Icons.Rounded.History,
@@ -1214,6 +1210,7 @@ fun TodayHomeScreen(
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                     }
@@ -1598,6 +1595,21 @@ private fun QuickActionTile(
             )
         }
     }
+}
+
+@Composable
+private fun HomeTool(
+    labelRes: Int,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    tag: String
+) {
+    ToolMenuRow(
+        icon = icon,
+        label = stringResource(labelRes),
+        onClick = onClick,
+        tag = tag
+    )
 }
 
 @Composable
