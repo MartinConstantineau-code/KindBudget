@@ -93,7 +93,8 @@ internal enum class BackupCollection(val path: String, val required: Set<String>
     DEBTS("debts", setOf("name", "originalBalance", "currentBalance", "aprPercent", "minimumPayment", "dueDayOfMonth", "paidOff")),
     REMINDERS("reminders", setOf("name", "amount", "dueDayOfMonth", "isFreeTrial", "trialEndMillis", "handled"), setOf("lastHandledMonthKey")),
     REGISTERED_ACCOUNTS("registeredFinance", setOf("recordType", "name", "type")),
-    REGISTERED_ENTRIES("registeredFinance", setOf("recordType", "type", "accountId", "kind", "amountCents", "date"));
+    REGISTERED_ENTRIES("registeredFinance", setOf("recordType", "type", "accountId", "kind", "amountCents", "date")),
+    FORECAST_EVENTS("plannedEvents", setOf("title", "dateDay", "kind", "amountCents", "reviewed", "revision", "editToken"));
 
     val registered get() = this == REGISTERED_ACCOUNTS || this == REGISTERED_ENTRIES
     val requiredFields get() = if (registered) required else required + setOf("createdAt", "updatedAt")
@@ -106,13 +107,22 @@ internal data class BackupRecord(val collection: BackupCollection, val id: Strin
         require(fields.keys.containsAll(collection.requiredFields) && collection.allowedFields.containsAll(fields.keys))
         require(fields.values.all { it == null || it is String || it is Boolean || (it is Number && it.toDouble().isFinite()) })
         require(fields.all { (key, value) -> when (key) {
-            "createdAt", "updatedAt", "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents" ->
+            "createdAt", "updatedAt", "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents", "dateDay", "revision" ->
                 value is Number && value.toDouble() == value.toLong().toDouble() && value.toLong() >= 0L
             "monthlyLimit", "amount", "targetAmount", "currentAmount", "originalBalance", "currentBalance", "minimumPayment", "aprPercent" ->
                 value is Number && value.toDouble() >= 0.0
-            "isPreTaxIncome", "isTaxDeductible", "paidOff", "isFreeTrial", "handled" -> value is Boolean
+            "isPreTaxIncome", "isTaxDeductible", "paidOff", "isFreeTrial", "handled", "reviewed" -> value is Boolean
             else -> (value == null && key in setOf("note", "taxCategory")) || (value is String && value.length <= 200)
         } })
+        if (collection == BackupCollection.FORECAST_EVENTS) {
+            val title = fields["title"] as String
+            require(title.isNotBlank() && title == title.trim() && title.length <= 80 && title.none { it.isISOControl() })
+            require((fields["dateDay"] as Number).toLong() in 10_957L..47_846L)
+            require(fields["kind"] in setOf("EXPENSE", "INCOME", "TAX_RESERVE", "SAVINGS", "TFSA", "FHSA", "RRSP"))
+            require((fields["amountCents"] as Number).toLong() in 1L..1_000_000_000L)
+            require((fields["revision"] as Number).toLong() in 1L..1_000_000_000L)
+            require((fields["editToken"] as String).matches(Regex("[a-f0-9]{32}")))
+        }
         if (collection.registered) {
             require(!id.startsWith("room_"))
             require(fields["type"] in setOf("TFSA", "FHSA", "RRSP"))

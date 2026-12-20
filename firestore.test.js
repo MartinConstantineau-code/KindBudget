@@ -709,3 +709,37 @@ test("Bill handling: reminder and optional expense can commit together, invalid 
   assert.equal((await reminder.get()).data().handled, true);
   assert.equal((await expense.get()).data().amount, 50);
 });
+
+test("Forecast assumptions: ownership, exact cents, schema, revision and deletion", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const guest = testEnv.unauthenticatedContext().firestore();
+  const path = db => db.collection("users").doc(ALICE_UID).collection("plannedEvents");
+  const ref = path(alice).doc("planned_rent");
+  const ts = pastTimestamp();
+  const valid = {
+    userId: ALICE_UID, title: "Rent", dateDay: 20807, kind: "EXPENSE",
+    amountCents: 120000, reviewed: false, revision: 1, editToken: "a".repeat(32),
+    createdAt: ts, updatedAt: ts
+  };
+  await assertFails(path(bob).doc("planned_rent").set(valid));
+  await assertFails(path(guest).doc("planned_rent").set(valid));
+  for (const invalid of [
+    {userId: BOB_UID}, {kind: "TRANSFER"}, {amountCents: 12.5}, {amountCents: 0},
+    {amountCents: 1000000001}, {dateDay: 10956}, {dateDay: 47847},
+    {reviewed: "false"}, {revision: 2}, {editToken: "bad"}, {title: ""}, {bankAccount: "no"}
+  ]) {
+    await assertFails(ref.set({...valid, ...invalid}));
+  }
+  await assertSucceeds(ref.set(valid));
+  await assertSucceeds(path(alice).get());
+  await assertFails(path(bob).get());
+  await assertFails(path(guest).doc("planned_rent").get());
+  await assertFails(ref.update({reviewed: true}));
+  await assertFails(ref.update({reviewed: true, revision: 2}));
+  await assertFails(ref.update({reviewed: true, revision: 3, editToken: "b".repeat(32)}));
+  await assertFails(ref.update({revision: 2, editToken: "b".repeat(32), createdAt: pastTimestamp(5000)}));
+  await assertSucceeds(ref.update({reviewed: true, revision: 2, editToken: "b".repeat(32), updatedAt: pastTimestamp(500)}));
+  await assertFails(path(bob).doc("planned_rent").delete());
+  await assertSucceeds(ref.delete());
+});
