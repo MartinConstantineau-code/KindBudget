@@ -103,6 +103,20 @@ test("UserProfile: owner can create, update preferences, award tokens, unlock an
     })
   );
 
+  // Canadian province is optional, owner-set, and never an arbitrary value.
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).update({
+    canadianProvinceCode: "QC", updatedAt: pastTimestamp(900),
+  }));
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({
+    canadianProvinceCode: "NY", updatedAt: pastTimestamp(900),
+  }));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).update({
+    canadianProvinceCode: "ON", updatedAt: pastTimestamp(900),
+  }));
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).update({
+    canadianProvinceCode: "", updatedAt: pastTimestamp(900),
+  }));
+
   // Invalid calmPalette & textScaleLevel denied
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
@@ -586,3 +600,112 @@ test("CoachMessages: owner can save turns, confirm action card, list, and clear;
 });
 
 
+
+test("Registered finance: validated, owner-only account activity and room checks", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const anon = testEnv.unauthenticatedContext().firestore();
+  const ledger = db => db.collection("users").doc(ALICE_UID).collection("registeredFinance");
+  const account = { recordType: "account", type: "FHSA", name: "Home savings" };
+  const room = { recordType: "room", type: "FHSA", amountCents: 800000, asOf: "2026-01-01" };
+  const entry = { recordType: "entry", accountId: "home", type: "FHSA", kind: "RRSP_TO_FHSA_TRANSFER", amountCents: 150000, date: "2026-03-15" };
+
+  await assertSucceeds(ledger(alice).doc("home").set(account));
+  await assertSucceeds(ledger(alice).doc("room_FHSA").set(room));
+  await assertSucceeds(ledger(alice).doc("transfer").set(entry));
+  await assertSucceeds(ledger(alice).get());
+  await assertFails(ledger(bob).get());
+  await assertFails(ledger(anon).doc("room_FHSA").get());
+  await assertFails(ledger(bob).doc("room_FHSA").set(room));
+  await assertFails(ledger(bob).doc("transfer").delete());
+  await assertFails(ledger(alice).doc("wrong_type").set({ ...account, type: "401K" }));
+  await assertFails(ledger(alice).doc("sensitive").set({ ...account, sin: "123" }));
+  await assertFails(ledger(alice).doc("no_account").set({ ...entry, accountId: "missing" }));
+  await assertFails(ledger(alice).doc("wrong_plan").set({ ...entry, type: "TFSA" }));
+  await assertFails(ledger(alice).doc("wrong_amount").set({ ...entry, amountCents: 1.25 }));
+  await assertFails(ledger(alice).doc("negative").set({ ...entry, amountCents: -1 }));
+  await assertFails(ledger(alice).doc("bad_date").set({ ...entry, date: "2026-99-99" }));
+  await assertFails(ledger(alice).doc("some_other_room").set(room));
+  await assertFails(ledger(alice).doc("room_FHSA").update({ amountCents: -100 }));
+  await assertFails(ledger(alice).doc("transfer").update({ amountCents: 1 }));
+  await assertSucceeds(ledger(alice).doc("room_FHSA").update({ amountCents: 650000 }));
+  await assertSucceeds(ledger(alice).doc("transfer").delete());
+  await assertSucceeds(ledger(alice).doc("room_FHSA").delete());
+  await assertSucceeds(ledger(alice).doc("home").delete());
+});
+
+test("Personal home and reward preferences: legacy profiles migrate on owner choice only", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore().collection("users").doc(ALICE_UID);
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore().collection("users").doc(ALICE_UID);
+  await assertSucceeds(alice.set(validProfilePayload(ALICE_UID)));
+  await assertSucceeds(alice.update({ focusMode: true, personalHomeMode: "FOCUS", showRewardFeedback: false, updatedAt: pastTimestamp(1000) }));
+  await assertSucceeds(alice.update({ focusMode: false, personalHomeMode: "DETAIL", showRewardFeedback: true, updatedAt: pastTimestamp(900) }));
+  await assertFails(alice.update({ personalHomeMode: "INVALID", updatedAt: pastTimestamp(800) }));
+  await assertFails(alice.update({ showRewardFeedback: "true", updatedAt: pastTimestamp(800) }));
+  await assertFails(bob.update({ personalHomeMode: "FOCUS", updatedAt: pastTimestamp(800) }));
+});
+
+test("Payday plan: owner-only current document, exact cents, dated scope and changing version", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const noAuth = testEnv.unauthenticatedContext().firestore();
+  const ref = aliceDb.collection("users").doc(ALICE_UID).collection("paydayPlans").doc("current");
+  const bob = bobDb.collection("users").doc(ALICE_UID).collection("paydayPlans").doc("current");
+  const guest = noAuth.collection("users").doc(ALICE_UID).collection("paydayPlans").doc("current");
+  const valid = {
+    startDay: 20806, throughDay: 20820, cashCents: 100000,
+    billsCents: 50000, debtCents: 10000, essentialsCents: 15000, taxCents: 0, bufferCents: 10000,
+    savingsCents: 0, tfsaCents: 5000, fhsaCents: 0, rrspCents: 0, otherInvestmentsCents: 0,
+    revision: 1, editToken: "1234567890abcdef1234567890abcdef"
+  };
+  await assertFails(guest.set(valid));
+  await assertFails(bob.set(valid));
+  await assertFails(ref.set({...valid, cashCents: 12.5}));
+  await assertFails(ref.set({...valid, billsCents: -1}));
+  await assertFails(ref.set({...valid, throughDay: valid.startDay + 63}));
+  await assertFails(ref.set({...valid, bankCredential: "no"}));
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("paydayPlans").doc("arbitrary").set(valid));
+  await assertSucceeds(ref.set(valid));
+  await assertSucceeds(ref.get());
+  await assertFails(bob.get());
+  await assertFails(guest.get());
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("paydayPlans").get());
+  await assertFails(ref.update({cashCents: 150000}));
+  await assertFails(ref.update({revision: 2, cashCents: 150000}));
+  await assertSucceeds(ref.update({revision: 2, editToken: "abcdef1234567890abcdef1234567890", cashCents: 150000}));
+  await assertFails(bob.delete());
+  await assertSucceeds(ref.delete());
+});
+
+test("Bill handling: reminder and optional expense can commit together, invalid expense aborts batch", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const user = aliceDb.collection("users").doc(ALICE_UID);
+  const reminder = user.collection("reminders").doc("atomic_bill");
+  const expense = user.collection("transactions").doc("atomic_payment");
+  const whenCreated = pastTimestamp(2000);
+  await assertSucceeds(reminder.set({
+    userId: ALICE_UID, name: "Phone", amount: 50, dueDayOfMonth: 10,
+    isFreeTrial: false, trialEndMillis: 0, handled: false, lastHandledMonthKey: "",
+    createdAt: whenCreated, updatedAt: whenCreated
+  }));
+  const update = {handled: true, lastHandledMonthKey: "2026-12", updatedAt: pastTimestamp(1000)};
+  const entry = {
+    userId: ALICE_UID, title: "Phone", amount: 50, categoryId: "general",
+    categoryName: "Essentials & Bills", moodTag: "ESSENTIAL", occurredAtMillis: Date.now() - 1000,
+    entryType: "EXPENSE", isPreTaxIncome: false, isTaxDeductible: false,
+    note: "Payment recorded from bill reminder", createdAt: whenCreated, updatedAt: whenCreated
+  };
+  const rejected = aliceDb.batch();
+  rejected.update(reminder, update);
+  rejected.set(expense, {...entry, amount: -1});
+  await assertFails(rejected.commit());
+  const assert = require("node:assert/strict");
+  assert.equal((await reminder.get()).data().handled, false);
+  assert.equal((await expense.get()).exists, false);
+  const accepted = aliceDb.batch();
+  accepted.update(reminder, update);
+  accepted.set(expense, entry);
+  await assertSucceeds(accepted.commit());
+  assert.equal((await reminder.get()).data().handled, true);
+  assert.equal((await expense.get()).data().amount, 50);
+});

@@ -9,6 +9,8 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import com.example.finance.CanadianDocumentRecognition
+import com.example.finance.CanadianDocumentType
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +42,20 @@ data class UniversalDropPayload(
     val combinedText: String,
     val visualBitmaps: List<Bitmap>
 ) {
+    fun detectedCanadianDocuments(): List<CanadianDocumentType> =
+        (sources.flatMap { CanadianDocumentRecognition.detect(it.extractedText, it.displayName) } +
+            CanadianDocumentRecognition.detect(combinedText)).distinct()
+
+    /** Only short explicitly pasted notes can use opt-in auto-apply. Every file, share,
+     * multiline note or visual import gets a human review even when OCR misses a tax form. */
+    fun canAutoApplyShortPastedNote(): Boolean {
+        val source = sources.singleOrNull() ?: return false
+        val text = source.extractedText.trim()
+        return visualBitmaps.isEmpty() && source.kind == DropMediaKind.PASTED_TEXT &&
+            source.displayName == "Pasted Note" && text.length in 1..300 &&
+            !text.contains('\n') && !text.contains('\r') && detectedCanadianDocuments().isEmpty()
+    }
+
     val summaryLabel: String
         get() = when {
             sources.isEmpty() -> "Dropped content"
@@ -432,7 +448,7 @@ object UniversalMediaExtractor {
         return sb.toString().trim()
     }
 
-    private fun queryDisplayName(context: Context, uri: Uri): String? {
+    internal fun queryDisplayName(context: Context, uri: Uri): String? {
         return runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { cursor ->

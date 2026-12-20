@@ -39,28 +39,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import java.text.NumberFormat
+import com.example.finance.CanadianLocale
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
-fun formatCurrency(amount: Double, showCents: Boolean = true): String {
-    val formatter = NumberFormat.getCurrencyInstance(Locale.US)
-    if (!showCents) {
-        formatter.maximumFractionDigits = 0
-        formatter.minimumFractionDigits = 0
-    } else {
-        formatter.maximumFractionDigits = 2
-        formatter.minimumFractionDigits = 2
-    }
-    return formatter.format(amount)
-}
+fun formatCurrency(amount: Double, showCents: Boolean = true): String =
+    CanadianLocale.formatCurrency(amount, showCents)
 
 fun formatShortDate(millis: Long): String {
     if (millis <= 0L) return "Today"
-    val formatter = SimpleDateFormat("MMM d", Locale.getDefault())
+    val formatter = SimpleDateFormat(if (CanadianLocale.current().language == "fr") "d MMM" else "MMM d", CanadianLocale.current())
     return formatter.format(Date(millis))
 }
 
@@ -79,17 +70,8 @@ fun formatCountdown(remainingMillis: Long): String {
     }
 }
 
-fun daysUntilDayOfMonth(dueDay: Long): Int {
-    val cal = Calendar.getInstance()
-    val today = cal.get(Calendar.DAY_OF_MONTH)
-    val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val clampedDue = dueDay.toInt().coerceIn(1, maxDay)
-    return if (clampedDue >= today) {
-        clampedDue - today
-    } else {
-        (maxDay - today) + clampedDue
-    }
-}
+fun daysUntilDayOfMonth(dueDay: Long): Int =
+    com.example.finance.PaydayObligations.daysUntilNextDue(java.time.LocalDate.now(), dueDay.coerceIn(1L, 31L).toInt())
 
 fun ordinalDay(day: Long): String {
     val d = day.toInt()

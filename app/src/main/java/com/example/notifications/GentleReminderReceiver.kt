@@ -16,6 +16,8 @@ import com.example.R
 class GentleReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        val owner = intent.getStringExtra(EXTRA_OWNER) ?: return
+        if (runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull() != owner) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -43,6 +45,7 @@ class GentleReminderReceiver : BroadcastReceiver() {
 
         val notification = NotificationCompat.Builder(context, GentleReminderManager.CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -57,6 +60,7 @@ class GentleReminderReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        const val EXTRA_OWNER = "extra_gentle_owner"
         const val EXTRA_TITLE = "extra_gentle_title"
         const val EXTRA_BODY = "extra_gentle_body"
         const val EXTRA_NOTIFICATION_ID = "extra_gentle_notification_id"

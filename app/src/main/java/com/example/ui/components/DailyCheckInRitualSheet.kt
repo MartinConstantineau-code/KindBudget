@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -92,6 +94,7 @@ fun DailyCheckInRitualSheet(
     var step by remember { mutableIntStateOf(0) } // 0..3
     var selectedEnergy by remember { mutableStateOf("Steady") }
     var loggedAnyInRitual by remember { mutableStateOf(false) }
+    var billToReview by remember { mutableStateOf<SubscriptionReminder?>(null) }
 
     val totalSteps = 4
     val overBudgetBuckets = remember(state.budgets, state.thisMonthTransactions) {
@@ -194,19 +197,21 @@ fun DailyCheckInRitualSheet(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "TODAY'S SAFE-TO-SPEND",
+                                        text = androidx.compose.ui.res.stringResource(com.example.R.string.personal_daily_budget),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                     )
                                     Text(
-                                        text = formatCurrency(state.safeToSpendToday),
+                                        text = if (state.confirmedEstimate) formatCurrency(state.safeToSpendToday) else "—",
                                         style = MaterialTheme.typography.displaySmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                     Text(
-                                        text = if (state.reservedUpcomingBills > 0.0) {
+                                        text = if (!state.confirmedEstimate) {
+                                            androidx.compose.ui.res.stringResource(com.example.R.string.reliability_unavailable)
+                                        } else if (state.reservedUpcomingBills > 0.0) {
                                             "${state.daysLeftInMonth} days left • ${formatCurrency(state.reservedUpcomingBills, false)} safely set aside for upcoming bills."
                                         } else {
                                             "${state.daysLeftInMonth} days left in this cycle — take one easy breath."
@@ -260,7 +265,7 @@ fun DailyCheckInRitualSheet(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Payday or Fresh Start Reset", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.payday_title))
                             }
                         }
                     }
@@ -387,12 +392,12 @@ fun DailyCheckInRitualSheet(
                                                     )
                                                 }
                                                 FilledTonalButton(
-                                                    onClick = { onMarkBillHandled(bill, true) },
+                                                    onClick = { billToReview = bill },
                                                     shape = RoundedCornerShape(14.dp),
                                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                                     modifier = Modifier.heightIn(min = 48.dp)
                                                 ) {
-                                                    Text("Paid", maxLines = 1, softWrap = false)
+                                                    Text(stringResource(R.string.payday_review_bill))
                                                 }
                                             }
                                         }
@@ -597,4 +602,12 @@ fun DailyCheckInRitualSheet(
             Spacer(modifier = Modifier.height(10.dp))
         }
     }
+    billToReview?.let { bill ->
+        BillReviewDialog(bill, onDismiss = { billToReview = null }, onConfirm = { log ->
+            billToReview = null
+            if (log) loggedAnyInRitual = true
+            onMarkBillHandled(bill, log)
+        })
+    }
+
 }

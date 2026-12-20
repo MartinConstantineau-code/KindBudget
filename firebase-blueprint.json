@@ -1,5 +1,211 @@
 {
   "entities": {
+    "PaydayPlan": {
+      "title": "PaydayPlan",
+      "description": "One owner-only planning snapshot with integer CAD cents, dates as epoch days (through inclusive), and optimistic edit version; no financial activity is recorded.",
+      "type": "object",
+      "properties": {
+        "cashCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "billsCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "debtCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "essentialsCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "taxCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "bufferCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "savingsCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "tfsaCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "fhsaCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "rrspCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "otherInvestmentsCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "startDay": {
+          "type": "integer",
+          "minimum": 10957,
+          "maximum": 47846
+        },
+        "throughDay": {
+          "type": "integer",
+          "minimum": 10957,
+          "maximum": 47846
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "editToken": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        }
+      },
+      "required": [
+        "cashCents",
+        "billsCents",
+        "debtCents",
+        "essentialsCents",
+        "taxCents",
+        "bufferCents",
+        "savingsCents",
+        "tfsaCents",
+        "fhsaCents",
+        "rrspCents",
+        "otherInvestmentsCents",
+        "startDay",
+        "throughDay",
+        "revision",
+        "editToken"
+      ],
+      "additionalProperties": false
+    },
+    "RegisteredFinanceRecord": {
+      "title": "RegisteredFinanceRecord",
+      "description": "Owner-only manual registered-account activity and personal room checks, not balances or automatic tax calculations",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "recordType": {
+              "const": "account"
+            },
+            "type": {
+              "enum": [
+                "TFSA",
+                "FHSA",
+                "RRSP"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          "required": [
+            "recordType",
+            "type",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "recordType": {
+              "const": "entry"
+            },
+            "type": {
+              "enum": [
+                "TFSA",
+                "FHSA",
+                "RRSP"
+              ]
+            },
+            "accountId": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "CONTRIBUTION",
+                "WITHDRAWAL",
+                "DIRECT_SAME_TYPE_TRANSFER",
+                "RRSP_TO_FHSA_TRANSFER",
+                "NEEDS_REVIEW"
+              ]
+            },
+            "amountCents": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000000000
+            },
+            "date": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          "required": [
+            "recordType",
+            "type",
+            "accountId",
+            "kind",
+            "amountCents",
+            "date"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "recordType": {
+              "const": "room"
+            },
+            "type": {
+              "enum": [
+                "TFSA",
+                "FHSA",
+                "RRSP"
+              ]
+            },
+            "amountCents": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000000000
+            },
+            "asOf": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          "required": [
+            "recordType",
+            "type",
+            "amountCents",
+            "asOf"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "UserProfile": {
       "title": "UserProfile",
       "description": "User preferences, neurodivergent accessibility toggles, and ADHD reward progress",
@@ -18,7 +224,9 @@
         },
         "unlockedAnimations": { "type": "array", "description": "List of unlocked celebration animation IDs" },
         "lowStimMode": { "type": "boolean", "description": "Reduced sensory saturation and gentle motion preference" },
-        "focusMode": { "type": "boolean", "description": "Single-number calm home view preference" },
+        "focusMode": { "type": "boolean", "description": "Legacy focus preference, maintained alongside the personal home mode" },
+        "personalHomeMode": { "type": "string", "enum": ["FOCUS", "DETAIL"], "description": "Personal-first default to a single next action; detailed home is optional" },
+        "showRewardFeedback": { "type": "boolean", "description": "Opt-in celebration animation feedback; token balances remain intact" },
         "defaultCoolingHours": { "type": "integer", "description": "Default Impulse Shield cooling timer duration in hours" },
         "calmPalette": { "type": "string", "enum": ["SAGE", "SAND", "MIST"], "description": "Selected neurodivergent calm color palette" },
         "dyslexiaSpacing": { "type": "boolean", "description": "Generous dyslexia-friendly letter and line spacing" },
@@ -31,6 +239,7 @@
         "showImpulseCard": { "type": "boolean", "description": "Show Impulse Shield sanctuary card on Overview" },
         "showSnapshotTrio": { "type": "boolean", "description": "Show month snapshot tiles on Overview" },
         "showRecentMoments": { "type": "boolean", "description": "Show recent transactions card on Overview" },
+        "canadianProvinceCode": { "type": "string", "enum": ["", "AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"], "description": "Optional user-selected Canadian province or territory; blank means unknown, not verified tax residence" },
         "gentleRemindersEnabled": { "type": "boolean", "description": "Opt-in gentle local reminders for upcoming bills and cooling timers" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
@@ -201,6 +410,14 @@
     }
   },
   "firestore": {
+    "/users/{userId}/paydayPlans/current": {
+      "schema": { "$ref": "#/entities/PaydayPlan" },
+      "description": "Single private saved cash allocation plan; does not modify any monthly budget or registered account."
+    },
+    "/users/{userId}/registeredFinance/{recordId}": {
+      "schema": { "$ref": "#/entities/RegisteredFinanceRecord" },
+      "description": "Single owner-scoped stream of manual accounts, activities, and dated room checks; room IDs are room_TFSA, room_FHSA, room_RRSP"
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Per-user profile, sensory toggles, and Spark Token rewards state"

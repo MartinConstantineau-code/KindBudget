@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Static checks only; does not replace Android or Firestore emulator tests."""
+from pathlib import Path
+from xml.etree import ElementTree as ET
+import re
+
+root = Path(__file__).resolve().parents[1]
+res = root / "app/src/main/res"
+java = root / "app/src/main/java/com/example"
+def strings(folder):
+    result = {}
+    for xml in (res / folder).glob("*.xml"):
+        if xml.name not in {"reliability.xml", "finance_backup.xml", "strings.xml"}:
+            continue
+        for item in ET.parse(xml).getroot().findall("string"):
+            name = item.attrib["name"]
+            assert name not in result, name
+            result[name] = item.text or ""
+    return result
+
+en, fr = strings("values"), strings("values-fr-rCA")
+keys = {key for key in en if key.startswith(("reliability_", "backup_"))}
+assert keys == {key for key in fr if key.startswith(("reliability_", "backup_"))}
+for key in keys:
+    assert sorted(re.findall(r"%\d+\$[sd]", en[key])) == sorted(re.findall(r"%\d+\$[sd]", fr[key]))
+refs = set()
+for path in java.rglob("*.kt"):
+    refs.update(re.findall(r"R\.string\.((?:reliability|backup)_\w+)", path.read_text()))
+assert refs == keys, (refs - keys, keys - refs)
+
+repo = (java / "data/KindBudgetRepository.kt").read_text()
+streams = repo.split("fun observeUserProfile", 1)[1].split("fun observeCoachMessages", 1)[0]
+assert streams.count("snapshots(MetadataChanges.INCLUDE)") == 7
+assert streams.count("snapshot.metadata.hasPendingWrites()") == 7
+for func in ["transferBudgetBetweenBuckets", "contributeToSavingsGoal", "revertSavingsContribution", "logDebtPayment", "revertDebtPayment"]:
+    part = repo.split("suspend fun " + func, 1)[1].split("suspend fun ", 1)[0]
+    assert "db.runTransaction" in part and "tx.get(" in part and "tx.update(" in part
+backup = (java / "data/FinanceBackupRepository.kt").read_text()
+assert "Source.SERVER" in backup and "result.metadata.hasPendingWrites()" in backup
+assert "require(backup.owner == uid)" in backup
+assert "val missing = chunk.filter { !tx.get(records.document(it.id)).exists() }" in backup
+assert 'tx.delete(room)' in backup and '"room" -> continue' in backup
+codec = (java / "data/FinanceBackupCodec.kt").read_text()
+assert '"AES/GCM/NoPadding"' in codec and "600_000" in codec and 'cipher.updateAAD' in codec
+assert "android:allowBackup=\"false\"" in (root / "app/src/main/AndroidManifest.xml").read_text()
+for path in ["backup_rules.xml", "data_extraction_rules.xml"]:
+    ET.parse(res / "xml" / path)
+print(f"PASS: {len(keys)} bilingual reliability/backup strings, placeholders and reference parity")
+print("PASS: 7 metadata-aware streams, 5 transactional balance changes, scoped create-only backup and backup exclusion structure")

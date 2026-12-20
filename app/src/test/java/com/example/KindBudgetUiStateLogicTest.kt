@@ -140,9 +140,9 @@ class KindBudgetUiStateLogicTest {
         assertEquals(100.0, state.taxSetAsideThisMonth, 0.01) // 25% of 400
         assertEquals(80.0, state.reservedUpcomingBills, 0.01) // 60 + 20
 
-        // remaining = 800 (budget) + 500 (income) - 400 (net spent) - 80 (bills) - 100 (tax) = 720
-        assertEquals(720.0, state.remainingThisMonth, 0.01)
-        assertEquals(720.0 / state.daysLeftInMonth, state.safeToSpendToday, 0.01)
+        // Recorded income is separate. 800 - 400 - 80 - 100 = 220.
+        assertEquals(220.0, state.remainingThisMonth, 0.01)
+        assertEquals((22000L / state.daysLeftInMonth) / 100.0, state.safeToSpendToday, 0.001)
 
         // Category net spent & unspent room
         assertEquals(160.0, state.spentForCategory(groceries), 0.01)
@@ -160,7 +160,44 @@ class KindBudgetUiStateLogicTest {
         )
         assertEquals(0.0, relaxed.taxSetAsideThisMonth, 0.01)
         assertEquals(0.0, relaxed.reservedUpcomingBills, 0.01)
-        assertEquals(900.0, relaxed.remainingThisMonth, 0.01)
+        assertEquals(400.0, relaxed.remainingThisMonth, 0.01)
+    }
+
+    @Test
+    fun categoryIdsDoNotDoubleCountAndFutureTaxFlagsAreExcluded() {
+        val now = System.currentTimeMillis()
+        val a = BudgetCategory(id = "a", name = "Food", monthlyLimit = 20.0)
+        val b = BudgetCategory(id = "b", name = "Food", monthlyLimit = 30.0)
+        val state = baseReadyState(budgets = listOf(a, b), transactions = listOf(
+            SpendTransaction(categoryId = "a", categoryName = "Food", amount = 0.10, occurredAtMillis = now),
+            SpendTransaction(categoryId = "a", categoryName = "Food", amount = 0.20, occurredAtMillis = now),
+            SpendTransaction(categoryId = "", categoryName = "Food", amount = 1.0, occurredAtMillis = now),
+            SpendTransaction(amount = 100.0, isTaxDeductible = true, occurredAtMillis = now + 60_000)
+        )).copy(asOfMillis = now)
+        assertEquals(0.30, state.spentForCategory(a), 0.0)
+        assertEquals(0.0, state.spentForCategory(b), 0.0)
+        assertEquals(1.30, state.totalSpentThisMonth, 0.0)
+        assertEquals(0.0, state.ytdTaxDeductibleTotal, 0.0)
+    }
+
+    @Test
+    fun malformedMoneyCannotProduceAConfirmedEstimate() {
+        val state = baseReadyState(budgets = listOf(BudgetCategory(id = "a", monthlyLimit = Double.NaN)))
+        assertFalse(state.hasValidEstimate)
+        assertFalse(state.confirmedEstimate)
+        assertTrue(state.remainingThisMonth.isNaN())
+    }
+
+    @Test
+    fun futureIncomeDoesNotIncreaseTodaysBudgetAndUnhandledBillsStayReserved() {
+        val now = System.currentTimeMillis()
+        val state = baseReadyState(
+            transactions = listOf(SpendTransaction(id = "future", title = "Expected pay", amount = 500.0,
+                entryType = TransactionEntryType.INCOME.name, occurredAtMillis = now + TimeUnit.DAYS.toMillis(2))),
+            reminders = listOf(SubscriptionReminder(id = "bill", name = "Phone", amount = 75.0, dueDayOfMonth = 1))
+        )
+        assertEquals(0.0, state.thisMonthIncome, 0.01)
+        assertEquals(75.0, state.reservedUpcomingBills, 0.01)
     }
 
     @Test
@@ -199,7 +236,7 @@ class KindBudgetUiStateLogicTest {
             id = "t_new", title = "Desk Lamp", amount = 35.0,
             entryType = TransactionEntryType.EXPENSE.name,
             isTaxDeductible = true,
-            taxCategory = null, // defaults to "General Write-Off"
+            taxCategory = null, // defaults to "General tax review"
             occurredAtMillis = now
         )
 
@@ -220,7 +257,7 @@ class KindBudgetUiStateLogicTest {
         if (twoHoursAgo >= state.yearStartMillis) {
             assertEquals(80.0, state.ytdTaxDeductibleTotal, 0.01)
             assertEquals(45.0, state.ytdDeductibleByCategory["Software & Tools"]!!, 0.01)
-            assertEquals(35.0, state.ytdDeductibleByCategory["General Write-Off"]!!, 0.01)
+            assertEquals(35.0, state.ytdDeductibleByCategory["General tax review"]!!, 0.01)
             assertTrue(state.adhdPatterns.any { it.kind == AdhdPatternKind.TAX_READY })
         }
     }

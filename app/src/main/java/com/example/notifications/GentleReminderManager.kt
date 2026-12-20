@@ -188,6 +188,7 @@ object GentleReminderManager {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentTitle("Gentle KindBudget Nudge")
             .setContentText("You're all set — quiet taps for budget cushions, timers, bills, and savings.")
             .setStyle(
@@ -295,6 +296,7 @@ object GentleReminderManager {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -302,6 +304,10 @@ object GentleReminderManager {
             .setAutoCancel(true)
             .setContentIntent(contentPending)
             .build()
+
+        val permissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!permissionGranted || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
         runCatching {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
@@ -316,7 +322,9 @@ object GentleReminderManager {
         title: String,
         body: String
     ) {
+        val uid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull() ?: return
         val intent = Intent(context, GentleReminderReceiver::class.java).apply {
+            putExtra(GentleReminderReceiver.EXTRA_OWNER, uid)
             putExtra(GentleReminderReceiver.EXTRA_TITLE, title)
             putExtra(GentleReminderReceiver.EXTRA_BODY, body)
             putExtra(GentleReminderReceiver.EXTRA_NOTIFICATION_ID, requestCode)

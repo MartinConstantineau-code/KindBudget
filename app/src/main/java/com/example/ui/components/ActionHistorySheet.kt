@@ -34,8 +34,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.UndoRecord
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /**
  * Calm Undo & Redo Action History sheet so users can reverse or replay recent edits,
@@ -61,7 +62,8 @@ fun ActionHistorySheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val timeFormatter = SimpleDateFormat("h:mm a", Locale.getDefault())
+    val locale = LocalLocale.current.platformLocale
+    val timeFormatter = remember(locale) { SimpleDateFormat("h:mm a", locale) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

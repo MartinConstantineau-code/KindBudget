@@ -2,6 +2,8 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.finance.BudgetMoney
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -48,23 +50,29 @@ class KindBudgetRepository(
         return uid
     }
 
+    private fun milestone(current: Long, target: Long): Long {
+        require(target > 0L)
+        return listOf(100L, 75L, 50L, 25L).firstOrNull { current * 100 >= target * it } ?: 0L
+    }
+
     private fun userDoc(uid: String) = db.collection("users").document(uid)
 
     // --- REALTIME STREAMS (User-Scoped Subcollections) ---
 
-    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+    fun observeUserProfile(userId: String): Flow<FinancialSnapshot<UserProfile?>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid"
         emitAll(
             userDoc(uid)
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
-                    if (snapshot.exists()) {
+                    val value = if (snapshot.exists()) {
                         snapshot.toObject(
                             UserProfile::class.java,
                             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                         )
                     } else null
+                    FinancialSnapshot(value, snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())
                 }
                 .catch { error ->
                     handleStreamError(error, OperationType.GET, path, uid)
@@ -73,17 +81,18 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeBudgets(userId: String): Flow<List<BudgetCategory>> = flow {
+    fun observeBudgets(userId: String): Flow<FinancialSnapshot<List<BudgetCategory>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/budgets"
         emitAll(
             userDoc(uid).collection("budgets")
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
-                    snapshot.toObjects(
+                    val value = snapshot.toObjects(
                         BudgetCategory::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ).sortedBy { it.name.lowercase() }
+                    FinancialSnapshot(value, snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())
                 }
                 .catch { error ->
                     handleStreamError(error, OperationType.LIST, path, uid)
@@ -92,14 +101,14 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeReminders(userId: String): Flow<List<SubscriptionReminder>> = flow {
+    fun observeReminders(userId: String): Flow<FinancialSnapshot<List<SubscriptionReminder>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/reminders"
         emitAll(
             userDoc(uid).collection("reminders")
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
-                    snapshot.documents.mapNotNull { doc ->
+                    val value = snapshot.documents.mapNotNull { doc ->
                         val parsed = doc.toObject(
                             SubscriptionReminder::class.java,
                             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -109,6 +118,7 @@ class KindBudgetRepository(
                             ?: parsed.isFreeTrial
                         parsed.copy(isFreeTrial = freeTrial)
                     }.sortedWith(compareBy<SubscriptionReminder> { it.handled }.thenBy { it.dueDayOfMonth })
+                    FinancialSnapshot(value, snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())
                 }
                 .catch { error ->
                     handleStreamError(error, OperationType.LIST, path, uid)
@@ -117,14 +127,14 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeTransactions(userId: String): Flow<List<SpendTransaction>> = flow {
+    fun observeTransactions(userId: String): Flow<FinancialSnapshot<List<SpendTransaction>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/transactions"
         emitAll(
             userDoc(uid).collection("transactions")
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
-                    snapshot.documents.mapNotNull { doc ->
+                    val value = snapshot.documents.mapNotNull { doc ->
                         val parsed = doc.toObject(
                             SpendTransaction::class.java,
                             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -140,6 +150,7 @@ class KindBudgetRepository(
                             isTaxDeductible = deductible
                         )
                     }.sortedByDescending { it.occurredAtMillis }
+                    FinancialSnapshot(value, snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())
                 }
                 .catch { error ->
                     handleStreamError(error, OperationType.LIST, path, uid)
@@ -148,17 +159,18 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeSavingsGoals(userId: String): Flow<List<SavingsGoal>> = flow {
+    fun observeSavingsGoals(userId: String): Flow<FinancialSnapshot<List<SavingsGoal>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/savingsGoals"
         emitAll(
             userDoc(uid).collection("savingsGoals")
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
-                    snapshot.toObjects(
+                    val value = snapshot.toObjects(
                         SavingsGoal::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ).sortedByDescending { it.progressFraction() }
+                    FinancialSnapshot(value, snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())
                 }
                 .catch { error ->
                     handleStreamError(error, OperationType.LIST, path, uid)
@@ -167,17 +179,18 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeDebts(userId: String): Flow<List<DebtItem>> = flow {
+    fun observeDebts(userId: String): Flow<FinancialSnapshot<List<DebtItem>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/debts"
         emitAll(
             userDoc(uid).collection("debts")
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
-                    snapshot.toObjects(
+                    val value = snapshot.toObjects(
                         DebtItem::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
+                    FinancialSnapshot(value, snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())
                 }
                 .catch { error ->
                     handleStreamError(error, OperationType.LIST, path, uid)
@@ -186,17 +199,18 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeImpulseItems(userId: String): Flow<List<ImpulseItem>> = flow {
+    fun observeImpulseItems(userId: String): Flow<FinancialSnapshot<List<ImpulseItem>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/impulseItems"
         emitAll(
             userDoc(uid).collection("impulseItems")
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
-                    snapshot.toObjects(
+                    val value = snapshot.toObjects(
                         ImpulseItem::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ).sortedByDescending { it.startedAtMillis }
+                    FinancialSnapshot(value, snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())
                 }
                 .catch { error ->
                     handleStreamError(error, OperationType.LIST, path, uid)
@@ -253,20 +267,22 @@ class KindBudgetRepository(
         return try {
             val uid = requireUserId(userId)
             val docRef = userDoc(uid)
-            val snap = withTimeout(FIRESTORE_TIMEOUT_MS) { docRef.get().await() }
-            if (!snap.exists()) {
+            withTimeout(FIRESTORE_TIMEOUT_MS) { db.runTransaction { tx ->
+            if (!tx.get(docRef).exists()) {
                 val safeName = displayName.trim().take(60)
                 val payload = mapOf(
                     "userId" to uid,
                     "displayName" to safeName,
-                    "monthlyIncome" to 2400.0,
+                    "monthlyIncome" to 0.0,
                     "sparkTokens" to 25L,
                     "totalTokensEarned" to 25L,
                     "totalImpulseSaved" to 0.0,
                     "activeAnimation" to RewardAnimation.STARBURST.name,
                     "unlockedAnimations" to listOf(RewardAnimation.STARBURST.name),
                     "lowStimMode" to false,
-                    "focusMode" to false,
+                    "focusMode" to true,
+                    "personalHomeMode" to "FOCUS",
+                    "showRewardFeedback" to false,
                     "defaultCoolingHours" to 24L,
                     "calmPalette" to CalmPalette.SAGE.name,
                     "themeMode" to ThemeMode.SYSTEM.name,
@@ -287,11 +303,14 @@ class KindBudgetRepository(
                     "gentleRemindersEnabled" to false,
                     "taxAwareEnabled" to false,
                     "taxSetAsidePercent" to 25.0,
+                    "canadianProvinceCode" to "",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                withTimeout(FIRESTORE_TIMEOUT_MS) { docRef.set(payload).await() }
+                tx.set(docRef, payload)
             }
+            Unit
+            }.await() }
             Result.success(Unit)
         } catch (e: TimeoutCancellationException) {
             Result.failure(IllegalStateException("Firebase sync timed out. Please check your connection and tap Retry."))
@@ -327,7 +346,9 @@ class KindBudgetRepository(
         recentCheckInDays: List<String>? = null,
         gentleRemindersEnabled: Boolean? = null,
         taxAwareEnabled: Boolean? = null,
-        taxSetAsidePercent: Double? = null
+        taxSetAsidePercent: Double? = null,
+        canadianProvinceCode: String? = null,
+        showRewardFeedback: Boolean? = null
     ): Result<Unit> {
         val path = "users/$userId"
         return try {
@@ -340,7 +361,11 @@ class KindBudgetRepository(
                 updates["monthlyIncome"] = monthlyIncome
             }
             if (lowStimMode != null) updates["lowStimMode"] = lowStimMode
-            if (focusMode != null) updates["focusMode"] = focusMode
+            if (focusMode != null) {
+                updates["focusMode"] = focusMode
+                updates["personalHomeMode"] = if (focusMode) "FOCUS" else "DETAIL"
+            }
+            if (showRewardFeedback != null) updates["showRewardFeedback"] = showRewardFeedback
             if (defaultCoolingHours != null) {
                 require(defaultCoolingHours in 1L..168L) { "Cooling hours must be between 1 and 168" }
                 updates["defaultCoolingHours"] = defaultCoolingHours
@@ -375,6 +400,10 @@ class KindBudgetRepository(
             }
             if (gentleRemindersEnabled != null) updates["gentleRemindersEnabled"] = gentleRemindersEnabled
             if (taxAwareEnabled != null) updates["taxAwareEnabled"] = taxAwareEnabled
+            if (canadianProvinceCode != null) {
+                require(canadianProvinceCode.isEmpty() || com.example.finance.CanadianProvince.fromCode(canadianProvinceCode) != null)
+                updates["canadianProvinceCode"] = canadianProvinceCode
+            }
             if (taxSetAsidePercent != null) {
                 updates["taxSetAsidePercent"] = taxSetAsidePercent.coerceIn(0.0, 60.0)
             }
@@ -582,30 +611,19 @@ class KindBudgetRepository(
             val uid = requireUserId(userId)
             require(fromBucket.id.isNotBlank() && toBucket.id.isNotBlank()) { "Both buckets must be valid." }
             require(fromBucket.id != toBucket.id) { "Pick two different buckets to transfer between." }
-            require(amount > 0.0) { "Transfer amount must be positive." }
-            val newFromLimit = (fromBucket.monthlyLimit - amount).coerceAtLeast(1.0)
-            val actualMoved = (fromBucket.monthlyLimit - newFromLimit).coerceAtLeast(0.0)
-            require(actualMoved > 0.0) { "Source bucket needs at least $2 limit to move money." }
-            val newToLimit = (toBucket.monthlyLimit + actualMoved).coerceAtMost(1_000_000.0)
-
-            val batch = db.batch()
+            val moved = BudgetMoney.positiveCents(amount)
             val fromRef = userDoc(uid).collection("budgets").document(fromBucket.id)
             val toRef = userDoc(uid).collection("budgets").document(toBucket.id)
-            batch.update(
-                fromRef,
-                mapOf(
-                    "monthlyLimit" to newFromLimit,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.update(
-                toRef,
-                mapOf(
-                    "monthlyLimit" to newToLimit,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            withTimeout(FIRESTORE_TIMEOUT_MS) { batch.commit().await() }
+            withTimeout(FIRESTORE_TIMEOUT_MS) {
+                db.runTransaction { tx ->
+                    val from = BudgetMoney.cents(requireNotNull(tx.get(fromRef).getDouble("monthlyLimit")))
+                    val to = BudgetMoney.cents(requireNotNull(tx.get(toRef).getDouble("monthlyLimit")))
+                    require(from - moved >= 1L) { "Leave at least one cent in the source bucket." }
+                    require(to <= 100_000_000L - moved) { "The receiving bucket would exceed its limit." }
+                    tx.update(fromRef, mapOf("monthlyLimit" to BudgetMoney.dollars(from - moved), "updatedAt" to FieldValue.serverTimestamp()))
+                    tx.update(toRef, mapOf("monthlyLimit" to BudgetMoney.dollars(to + moved), "updatedAt" to FieldValue.serverTimestamp()))
+                }.await()
+            }
             Result.success(Unit)
         } catch (e: TimeoutCancellationException) {
             Result.failure(IllegalStateException("Bucket transfer timed out — check your connection."))
@@ -822,27 +840,26 @@ class KindBudgetRepository(
         return try {
             val uid = requireUserId(userId)
             require(goal.id.isNotBlank()) { "Goal ID is required" }
-            require(depositAmount > 0.0 && depositAmount <= 1_000_000.0) { "Deposit must be positive" }
-            val newAmount = (goal.currentAmount + depositAmount).coerceAtMost(10_000_000.0)
-            val pct = if (goal.targetAmount > 0.0) ((newAmount / goal.targetAmount) * 100.0).toInt() else 0
-            val reachedMilestone = when {
-                pct >= 100 -> 100L
-                pct >= 75 -> 75L
-                pct >= 50 -> 50L
-                pct >= 25 -> 25L
-                else -> 0L
+            val deposit = BudgetMoney.positiveCents(depositAmount)
+            require(deposit <= 100_000_000L)
+            val ref = userDoc(uid).collection("savingsGoals").document(goal.id)
+            val crossedMilestone = withTimeout(FIRESTORE_TIMEOUT_MS) {
+                db.runTransaction { tx ->
+                    val latest = tx.get(ref)
+                    val current = BudgetMoney.cents(requireNotNull(latest.getDouble("currentAmount")))
+                    val target = BudgetMoney.cents(requireNotNull(latest.getDouble("targetAmount")))
+                    val previous = latest.getLong("highestMilestonePct") ?: 0L
+                    require(current <= 1_000_000_000L - deposit) { "Deposit would exceed the savings limit." }
+                    val updated = current + deposit
+                    val reached = milestone(updated, target)
+                    tx.update(ref, mapOf("currentAmount" to BudgetMoney.dollars(updated),
+                        "highestMilestonePct" to maxOf(previous, reached), "updatedAt" to FieldValue.serverTimestamp()))
+                    if (reached > previous) reached else 0L
+                }.await()
             }
-            val newHighest = maxOf(goal.highestMilestonePct, reachedMilestone)
-            val crossedMilestone = if (reachedMilestone > goal.highestMilestonePct) reachedMilestone else 0L
-
-            userDoc(uid).collection("savingsGoals").document(goal.id).update(
-                mapOf(
-                    "currentAmount" to newAmount,
-                    "highestMilestonePct" to newHighest,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
             Result.success(crossedMilestone)
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Savings update timed out — check your connection."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -860,27 +877,21 @@ class KindBudgetRepository(
         return try {
             val uid = requireUserId(userId)
             val docRef = userDoc(uid).collection("savingsGoals").document(goalId)
-            val snap = docRef.get().await()
-            if (!snap.exists()) return Result.success(Unit)
-            val current = snap.getDouble("currentAmount") ?: 0.0
-            val target = snap.getDouble("targetAmount") ?: 1.0
-            val reverted = (current - amountToSubtract).coerceAtLeast(0.0)
-            val pct = if (target > 0.0) ((reverted / target) * 100.0).toInt() else 0
-            val milestone = when {
-                pct >= 100 -> 100L
-                pct >= 75 -> 75L
-                pct >= 50 -> 50L
-                pct >= 25 -> 25L
-                else -> 0L
+            val subtract = BudgetMoney.positiveCents(amountToSubtract)
+            withTimeout(FIRESTORE_TIMEOUT_MS) {
+                db.runTransaction { tx ->
+                    val latest = tx.get(docRef)
+                    val current = BudgetMoney.cents(requireNotNull(latest.getDouble("currentAmount")))
+                    val target = BudgetMoney.cents(requireNotNull(latest.getDouble("targetAmount")))
+                    require(current >= subtract) { "Savings balance has changed; this undo cannot be applied." }
+                    val updated = current - subtract
+                    tx.update(docRef, mapOf("currentAmount" to BudgetMoney.dollars(updated),
+                        "highestMilestonePct" to milestone(updated, target), "updatedAt" to FieldValue.serverTimestamp()))
+                }.await()
             }
-            docRef.update(
-                mapOf(
-                    "currentAmount" to reverted,
-                    "highestMilestonePct" to milestone,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
             Result.success(Unit)
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Savings undo timed out — check your connection."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -958,18 +969,22 @@ class KindBudgetRepository(
         return try {
             val uid = requireUserId(userId)
             require(debt.id.isNotBlank()) { "Debt ID is required" }
-            require(paymentAmount > 0.0 && paymentAmount <= 1_000_000.0) { "Payment must be positive" }
-            val newBalance = (debt.currentBalance - paymentAmount).coerceAtLeast(0.0)
-            val newlyPaidOff = !debt.paidOff && newBalance <= 0.005
-            val finalBalance = if (newBalance <= 0.005) 0.0 else newBalance
-            userDoc(uid).collection("debts").document(debt.id).update(
-                mapOf(
-                    "currentBalance" to finalBalance,
-                    "paidOff" to (finalBalance <= 0.0),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val paid = BudgetMoney.positiveCents(paymentAmount)
+            require(paid <= 100_000_000L)
+            val ref = userDoc(uid).collection("debts").document(debt.id)
+            val newlyPaidOff = withTimeout(FIRESTORE_TIMEOUT_MS) {
+                db.runTransaction { tx ->
+                    val current = BudgetMoney.cents(requireNotNull(tx.get(ref).getDouble("currentBalance")))
+                    require(paid <= current) { "Payment exceeds the latest debt balance. Review the amount." }
+                    val updated = current - paid
+                    tx.update(ref, mapOf("currentBalance" to BudgetMoney.dollars(updated), "paidOff" to (updated == 0L),
+                        "updatedAt" to FieldValue.serverTimestamp()))
+                    updated == 0L
+                }.await()
+            }
             Result.success(newlyPaidOff)
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Debt payment timed out — check your connection."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -983,18 +998,19 @@ class KindBudgetRepository(
         return try {
             val uid = requireUserId(userId)
             val docRef = userDoc(uid).collection("debts").document(debtId)
-            val snap = docRef.get().await()
-            if (!snap.exists()) return Result.success(Unit)
-            val current = snap.getDouble("currentBalance") ?: 0.0
-            val restored = (current + amountToAddBack).coerceIn(0.0, 10_000_000.0)
-            docRef.update(
-                mapOf(
-                    "currentBalance" to restored,
-                    "paidOff" to (restored <= 0.005),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val add = BudgetMoney.positiveCents(amountToAddBack)
+            withTimeout(FIRESTORE_TIMEOUT_MS) {
+                db.runTransaction { tx ->
+                    val current = BudgetMoney.cents(requireNotNull(tx.get(docRef).getDouble("currentBalance")))
+                    require(current <= 1_000_000_000L - add) { "Undo would exceed the debt balance limit." }
+                    val updated = current + add
+                    tx.update(docRef, mapOf("currentBalance" to BudgetMoney.dollars(updated), "paidOff" to false,
+                        "updatedAt" to FieldValue.serverTimestamp()))
+                }.await()
+            }
             Result.success(Unit)
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Debt undo timed out — check your connection."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1186,6 +1202,68 @@ class KindBudgetRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    data class BillHandlingResult(val changed: Boolean, val expense: SpendTransaction? = null)
+
+    /** Mark a reminder handled and optionally record an actual payment in one transaction.
+     * The current-month handled check prevents repeated taps/retries from logging a second entry. */
+    suspend fun handleBill(
+        userId: String,
+        reminder: SubscriptionReminder,
+        logExpense: Boolean,
+        categoryId: String,
+        categoryName: String
+    ): Result<BillHandlingResult> {
+        val path = "users/$userId/reminders/${reminder.id}"
+        return try {
+            val uid = requireUserId(userId)
+            require(reminder.id.isNotBlank())
+            val now = System.currentTimeMillis()
+            val month = currentCalendarMonthKey(now)
+            val user = userDoc(uid)
+            val reminderRef = user.collection("reminders").document(reminder.id)
+            val expenseRef = user.collection("transactions").document()
+            val result = withTimeout(FIRESTORE_TIMEOUT_MS) {
+                db.runTransaction { tx ->
+                    val current = requireNotNull(tx.get(reminderRef).toObject(SubscriptionReminder::class.java)) { "Reminder no longer exists" }
+                    if (current.isHandledForMonth(month)) return@runTransaction BillHandlingResult(false)
+                    check(current.name == reminder.name && current.amount == reminder.amount &&
+                        current.dueDayOfMonth == reminder.dueDayOfMonth && current.isFreeTrial == reminder.isFreeTrial &&
+                        current.trialEndMillis == reminder.trialEndMillis) { "Reminder changed; review it again" }
+                    val expense = if (logExpense) {
+                        require(!current.isFreeTrial && current.amount > 0.0 && current.amount <= 1_000_000.0)
+                        val item = SpendTransaction(
+                            id = expenseRef.id, userId = uid, title = current.name.trim().take(80),
+                            amount = current.amount, categoryId = categoryId.ifBlank { "general" }.take(128),
+                            categoryName = categoryName.trim().ifEmpty { "General" }.take(40),
+                            moodTag = MoodTag.ESSENTIAL.name, note = "Payment recorded from bill reminder",
+                            occurredAtMillis = now
+                        )
+                        tx.set(expenseRef, mapOf(
+                            "userId" to uid, "title" to item.title, "amount" to item.amount,
+                            "categoryId" to item.categoryId, "categoryName" to item.categoryName,
+                            "moodTag" to item.moodTag, "note" to requireNotNull(item.note),
+                            "occurredAtMillis" to now, "entryType" to TransactionEntryType.EXPENSE.name,
+                            "isPreTaxIncome" to false, "isTaxDeductible" to false,
+                            "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()
+                        ))
+                        item
+                    } else null
+                    tx.update(reminderRef, mapOf("handled" to true, "lastHandledMonthKey" to month,
+                        "updatedAt" to FieldValue.serverTimestamp()))
+                    BillHandlingResult(true, expense)
+                }.await()
+            }
+            Result.success(result)
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Bill update was not confirmed; check the reminder and activity before retrying."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

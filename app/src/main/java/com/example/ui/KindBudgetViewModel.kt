@@ -26,6 +26,11 @@ import com.example.ai.SmartDropHistoryStore
 import com.example.ai.SmartDropPlan
 import com.example.ai.UniversalDropPayload
 import com.example.ai.UniversalMediaExtractor
+import com.example.finance.BudgetMoney
+import com.example.data.FinancialSnapshot
+import com.example.data.FinancialSyncStatus
+import com.example.finance.CanadianDocumentRecognition
+import com.example.finance.CanadianDocumentType
 import com.example.coach.ScreenGlanceSnapshot
 import com.example.coach.ScreenGlanceStateHolder
 import com.example.data.BudgetCategory
@@ -57,6 +62,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -120,6 +127,7 @@ sealed interface ReceiptScanUiState {
     data object Idle : ReceiptScanUiState
     data class Scanning(val stepLabel: String) : ReceiptScanUiState
     data class Ready(val ocrText: String, val draft: ParsedReceiptDraft) : ReceiptScanUiState
+    data class DocumentReview(val documentTypes: List<CanadianDocumentType>) : ReceiptScanUiState
     data class Error(val message: String) : ReceiptScanUiState
 }
 
@@ -127,6 +135,7 @@ sealed interface SmartDropUiState {
     data object Idle : SmartDropUiState
     data class Analyzing(val stepLabel: String, val sourceHint: String = "") : SmartDropUiState
     data class ReviewReady(val plan: SmartDropPlan) : SmartDropUiState
+    data class DocumentReview(val documentTypes: List<CanadianDocumentType>) : SmartDropUiState
     data class Applying(val totalCount: Int) : SmartDropUiState
     data class Completed(val plan: SmartDropPlan, val summary: SmartDropApplySummary) : SmartDropUiState
     data class Error(val message: String) : SmartDropUiState
@@ -143,7 +152,9 @@ sealed interface KindBudgetUiState {
         val debts: List<DebtItem>,
         val impulseItems: List<ImpulseItem>,
         val reminders: List<SubscriptionReminder>,
-        val debtStrategy: DebtStrategy
+        val debtStrategy: DebtStrategy,
+        val syncStatus: FinancialSyncStatus = FinancialSyncStatus.CONFIRMED,
+        val asOfMillis: Long = System.currentTimeMillis()
     ) : KindBudgetUiState {
 
         val radarSummary: AdhdTaxRadarSummary
@@ -151,7 +162,7 @@ sealed interface KindBudgetUiState {
 
         val monthStartMillis: Long
             get() {
-                val cal = Calendar.getInstance()
+                val cal = Calendar.getInstance().apply { timeInMillis = asOfMillis }
                 cal.set(Calendar.DAY_OF_MONTH, 1)
                 cal.set(Calendar.HOUR_OF_DAY, 0)
                 cal.set(Calendar.MINUTE, 0)
@@ -166,13 +177,14 @@ sealed interface KindBudgetUiState {
         val thisMonthTransactions: List<SpendTransaction>
             get() {
                 val start = activeCycleStartMillis
-                return transactions.filter { it.occurredAtMillis >= start }
+                val now = asOfMillis
+                return transactions.filter { it.occurredAtMillis in start..now }
             }
 
         val daysSinceLastLog: Int?
             get() {
-                val latest = transactions.maxOfOrNull { it.occurredAtMillis } ?: return null
-                val diff = (System.currentTimeMillis() - latest).coerceAtLeast(0L)
+                val latest = transactions.filter { it.occurredAtMillis <= asOfMillis }.maxOfOrNull { it.occurredAtMillis } ?: return null
+                val diff = (asOfMillis - latest).coerceAtLeast(0L)
                 return (diff / 86_400_000L).toInt()
             }
 
@@ -184,42 +196,34 @@ sealed interface KindBudgetUiState {
                 return hadGap || shiftedPastBudget
             }
 
-        val totalMonthlyBudget: Double
-            get() {
-                val sumBuckets = budgets.sumOf { it.monthlyLimit }
-                return if (sumBuckets > 0.0) sumBuckets else profile.monthlyIncome
-            }
+        private fun sumCents(amounts: Iterable<Double>): Long = BudgetMoney.sum(amounts)
+        private fun amountOrUnavailable(block: () -> Long): Double =
+            runCatching { BudgetMoney.dollars(block()) }.getOrDefault(Double.NaN)
 
-        val thisMonthExpenses: Double
-            get() = thisMonthTransactions
-                .filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
-                .sumOf { it.amount }
+        private val planCents: Long get() =
+            if (budgets.isNotEmpty()) sumCents(budgets.map { it.monthlyLimit })
+            else BudgetMoney.cents(profile.monthlyIncome)
 
-        val thisMonthRefunds: Double
-            get() = thisMonthTransactions
-                .filter { it.parsedEntryType() == TransactionEntryType.REFUND }
-                .sumOf { it.amount }
+        private fun entryCents(type: TransactionEntryType, preTaxOnly: Boolean = false): Long =
+            sumCents(thisMonthTransactions.filter {
+                it.parsedEntryType() == type && (!preTaxOnly || it.isPreTaxIncome)
+            }.map { it.amount })
 
-        val thisMonthIncome: Double
-            get() = thisMonthTransactions
-                .filter { it.parsedEntryType() == TransactionEntryType.INCOME }
-                .sumOf { it.amount }
+        val totalMonthlyBudget: Double get() = amountOrUnavailable { planCents }
+        val thisMonthExpenses: Double get() = amountOrUnavailable { entryCents(TransactionEntryType.EXPENSE) }
+        val thisMonthRefunds: Double get() = amountOrUnavailable { entryCents(TransactionEntryType.REFUND) }
+        val thisMonthIncome: Double get() = amountOrUnavailable { entryCents(TransactionEntryType.INCOME) }
+        val thisMonthPreTaxIncome: Double get() = amountOrUnavailable { entryCents(TransactionEntryType.INCOME, true) }
 
-        val thisMonthPreTaxIncome: Double
-            get() = thisMonthTransactions
-                .filter { it.parsedEntryType() == TransactionEntryType.INCOME && it.isPreTaxIncome }
-                .sumOf { it.amount }
+        private val taxCents: Long get() = if (profile.taxAwareEnabled)
+            BudgetMoney.reserve(entryCents(TransactionEntryType.INCOME, true), profile.taxSetAsidePercent)
+            else 0L
 
-        val taxSetAsideThisMonth: Double
-            get() = if (profile.taxAwareEnabled && thisMonthPreTaxIncome > 0.0) {
-                thisMonthPreTaxIncome * (profile.taxSetAsidePercent / 100.0)
-            } else {
-                0.0
-            }
+        val taxSetAsideThisMonth: Double get() = amountOrUnavailable { taxCents }
 
         val yearStartMillis: Long
             get() {
-                val cal = Calendar.getInstance()
+                val cal = Calendar.getInstance().apply { timeInMillis = asOfMillis }
                 cal.set(Calendar.MONTH, Calendar.JANUARY)
                 cal.set(Calendar.DAY_OF_MONTH, 1)
                 cal.set(Calendar.HOUR_OF_DAY, 0)
@@ -231,68 +235,73 @@ sealed interface KindBudgetUiState {
 
         val ytdTaxDeductibleTransactions: List<SpendTransaction>
             get() = transactions.filter {
-                it.occurredAtMillis >= yearStartMillis &&
+                it.occurredAtMillis in yearStartMillis..asOfMillis &&
                     it.parsedEntryType() == TransactionEntryType.EXPENSE &&
                     it.isTaxDeductible
             }
 
         val ytdTaxDeductibleTotal: Double
-            get() = ytdTaxDeductibleTransactions.sumOf { it.amount }
+            get() = amountOrUnavailable { sumCents(ytdTaxDeductibleTransactions.map { it.amount }) }
 
         val ytdDeductibleByCategory: Map<String, Double>
             get() = ytdTaxDeductibleTransactions
-                .groupBy { it.taxCategory?.takeIf { c -> c.isNotBlank() } ?: "General Write-Off" }
-                .mapValues { (_, list) -> list.sumOf { it.amount } }
+                .groupBy { it.taxCategory?.takeIf { c -> c.isNotBlank() } ?: "General tax review" }
+                .mapValues { (_, list) -> amountOrUnavailable { sumCents(list.map { it.amount }) } }
 
-        val ytdPreTaxIncomeTotal: Double
-            get() = transactions
-                .filter {
-                    it.occurredAtMillis >= yearStartMillis &&
-                        it.parsedEntryType() == TransactionEntryType.INCOME &&
-                        it.isPreTaxIncome
-                }
-                .sumOf { it.amount }
+        private val ytdPreTaxCents: Long get() = sumCents(transactions.filter {
+            it.occurredAtMillis in yearStartMillis..asOfMillis &&
+                it.parsedEntryType() == TransactionEntryType.INCOME && it.isPreTaxIncome
+        }.map { it.amount })
 
-        val ytdEstimatedTaxReserve: Double
-            get() = ytdPreTaxIncomeTotal * (profile.taxSetAsidePercent / 100.0)
+        val ytdPreTaxIncomeTotal: Double get() = amountOrUnavailable { ytdPreTaxCents }
+
+        val ytdEstimatedTaxReserve: Double get() =
+            amountOrUnavailable { BudgetMoney.reserve(ytdPreTaxCents, profile.taxSetAsidePercent) }
 
         /** Net spending this cycle (expenses minus any refunds logged). */
         val totalSpentThisMonth: Double
-            get() = (thisMonthExpenses - thisMonthRefunds).coerceAtLeast(0.0)
+            get() = amountOrUnavailable { (entryCents(TransactionEntryType.EXPENSE) - entryCents(TransactionEntryType.REFUND)).coerceAtLeast(0L) }
 
         /**
-         * Unhandled recurring bills (excluding free trials) coming due during the rest of this month.
+         * Unhandled recurring bills (excluding free trials) for this month, including earlier due dates.
+         * An unhandled earlier reminder is not proof of non-payment, so the user can mark it handled.
          * Automatically resets each new calendar month via [SubscriptionReminder.isHandledForMonth].
          */
         val upcomingBillsThisMonth: List<SubscriptionReminder>
             get() {
-                val today = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
-                val monthKey = currentCalendarMonthKey()
+                val monthKey = currentCalendarMonthKey(asOfMillis)
                 return reminders.filter { rem ->
-                    !rem.isHandledForMonth(monthKey) && !rem.isFreeTrial && rem.amount > 0.0 && rem.dueDayOfMonth >= today
-                }
+                    !rem.isHandledForMonth(monthKey) && !rem.isFreeTrial
+                }.sortedBy { it.dueDayOfMonth }
             }
 
-        val reservedUpcomingBills: Double
-            get() = if (profile.reserveBillsInSafeToSpend) {
-                upcomingBillsThisMonth.sumOf { it.amount }
-            } else {
-                0.0
-            }
+        private val billCents: Long get() = if (profile.reserveBillsInSafeToSpend)
+            sumCents(upcomingBillsThisMonth.map { it.amount }) else 0L
 
-        val remainingThisMonth: Double
-            get() = totalMonthlyBudget + thisMonthIncome - totalSpentThisMonth - reservedUpcomingBills - taxSetAsideThisMonth
+        val reservedUpcomingBills: Double get() = amountOrUnavailable { billCents }
+
+        private val remainderCents: Long? by lazy {
+            runCatching {
+                require(activeCycleStartMillis <= asOfMillis)
+                BudgetMoney.remainder(planCents, entryCents(TransactionEntryType.EXPENSE),
+                    entryCents(TransactionEntryType.REFUND), billCents, taxCents)
+            }.getOrNull()
+        }
+        val remainingThisMonth: Double get() = remainderCents?.let(BudgetMoney::dollars) ?: Double.NaN
+        val hasValidEstimate: Boolean get() = planCentsOrNull()?.let { it > 0 } == true && remainderCents != null
+        private fun planCentsOrNull(): Long? = runCatching { planCents }.getOrNull()
+        val confirmedEstimate: Boolean get() = hasValidEstimate && syncStatus == FinancialSyncStatus.CONFIRMED
 
         val daysLeftInMonth: Int
             get() {
-                val cal = Calendar.getInstance()
+                val cal = Calendar.getInstance().apply { timeInMillis = asOfMillis }
                 val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
                 val today = cal.get(Calendar.DAY_OF_MONTH)
                 return (maxDay - today + 1).coerceAtLeast(1)
             }
 
         val safeToSpendToday: Double
-            get() = (remainingThisMonth / daysLeftInMonth).coerceAtLeast(0.0)
+            get() = remainderCents?.let { BudgetMoney.dollars(BudgetMoney.daily(it, daysLeftInMonth)) } ?: Double.NaN
 
         val unspentBucketRoom: Double
             get() = budgets.sumOf { (it.monthlyLimit - spentForCategory(it)).coerceAtLeast(0.0) }
@@ -305,7 +314,7 @@ sealed interface KindBudgetUiState {
          */
         val favoriteSpends: List<FavoriteSpendTemplate>
             get() {
-                val expenses = transactions.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
+                val expenses = transactions.filter { it.occurredAtMillis <= asOfMillis && it.parsedEntryType() == TransactionEntryType.EXPENSE }
                 if (expenses.isEmpty()) return emptyList()
                 val grouped = expenses.groupBy {
                     it.title.trim().lowercase() + "|" + it.categoryName.trim().lowercase()
@@ -342,9 +351,9 @@ sealed interface KindBudgetUiState {
             get() {
                 val days = linkedSetOf<String>()
                 days.addAll(profile.recentCheckInDays)
-                val cal = Calendar.getInstance()
+                val cal = Calendar.getInstance().apply { timeInMillis = asOfMillis }
                 fun addMillis(millis: Long) {
-                    if (millis <= 0L) return
+                    if (millis <= 0L || millis > asOfMillis) return
                     cal.timeInMillis = millis
                     val y = cal.get(Calendar.YEAR)
                     val m = cal.get(Calendar.MONTH) + 1
@@ -361,7 +370,7 @@ sealed interface KindBudgetUiState {
 
         val todayDayKey: String
             get() {
-                val cal = Calendar.getInstance()
+                val cal = Calendar.getInstance().apply { timeInMillis = asOfMillis }
                 return "%04d-%02d-%02d".format(
                     cal.get(Calendar.YEAR),
                     cal.get(Calendar.MONTH) + 1,
@@ -400,11 +409,15 @@ sealed interface KindBudgetUiState {
 
         fun spentForCategory(budget: BudgetCategory): Double {
             val matching = thisMonthTransactions.filter {
-                it.categoryId == budget.id || it.categoryName.equals(budget.name, ignoreCase = true)
+                it.categoryId == budget.id || (it.categoryId.isBlank() &&
+                    budgets.count { b -> b.name.equals(it.categoryName, ignoreCase = true) } == 1 &&
+                    it.categoryName.equals(budget.name, ignoreCase = true))
             }
-            val expenses = matching.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
-            val refunds = matching.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
-            return (expenses - refunds).coerceAtLeast(0.0)
+            return amountOrUnavailable {
+                val expenses = sumCents(matching.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.map { it.amount })
+                val refunds = sumCents(matching.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.map { it.amount })
+                (expenses - refunds).coerceAtLeast(0L)
+            }
         }
 
         val budgetLimitCues: List<BudgetLimitCue>
@@ -599,15 +612,23 @@ class KindBudgetViewModel(
             }
         ) { q, (impulses, reminders, strategy) ->
             KindBudgetUiState.Ready(
-                profile = q.profile ?: UserProfile(userId = currentUserId, displayName = initialDisplayNameValue),
-                budgets = q.budgets,
-                transactions = q.transactions,
-                savingsGoals = q.savings,
-                debts = q.debts,
-                impulseItems = impulses,
-                reminders = reminders,
-                debtStrategy = strategy
+                profile = q.profile.value ?: return@combine KindBudgetUiState.Loading,
+                budgets = q.budgets.value,
+                transactions = q.transactions.value,
+                savingsGoals = q.savings.value,
+                debts = q.debts.value,
+                impulseItems = impulses.value,
+                reminders = reminders.value,
+                debtStrategy = strategy,
+                syncStatus = FinancialSnapshot.status(q.profile, q.budgets, q.transactions, q.savings, q.debts, impulses, reminders)
             ) as KindBudgetUiState
+        }.combine(flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                delay(30_000L)
+            }
+        }) { state, _ ->
+            if (state is KindBudgetUiState.Ready) state.copy(asOfMillis = System.currentTimeMillis()) else state
         }.catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
@@ -692,6 +713,14 @@ class KindBudgetViewModel(
         }
     }
 
+    fun updateRewardFeedback(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updatePreferences(currentUserId, showRewardFeedback = enabled)
+                .onSuccess { if (!enabled) dismissCelebration() }
+                .onFailure { showError(it) }
+        }
+    }
+
     fun updateMonthlyIncome(amount: Double) {
         viewModelScope.launch {
             repository.updatePreferences(currentUserId, monthlyIncome = amount)
@@ -722,6 +751,13 @@ class KindBudgetViewModel(
         }
     }
 
+    fun updateCanadianProvince(code: String) {
+        viewModelScope.launch {
+            repository.updatePreferences(currentUserId, canadianProvinceCode = code)
+                .onFailure { showError(it) }
+        }
+    }
+
     fun updateTaxSettings(enabled: Boolean? = null, setAsidePercent: Double? = null) {
         viewModelScope.launch {
             repository.updatePreferences(
@@ -731,7 +767,7 @@ class KindBudgetViewModel(
             ).onSuccess {
                 if (enabled != null) {
                     _snackbarMessage.value = if (enabled) {
-                        "Tax-Aware mode ON — tag write-offs & auto-reserve pre-tax income."
+                        "Tax review enabled — tag receipts and set aside a planning reserve."
                     } else {
                         "Tax-Aware mode paused."
                     }
@@ -916,26 +952,6 @@ class KindBudgetViewModel(
                     tokens = 20L,
                     milestoneHighlight = true,
                     affirmation = "Starting fresh takes courage. Yesterday never disqualifies today."
-                )
-            }.onFailure { showError(it) }
-        }
-    }
-
-    fun logPaydayCheckIn(amount: Double, cadence: PaydayCadence, resetCycleFromToday: Boolean) {
-        viewModelScope.launch {
-            repository.updatePreferences(
-                userId = currentUserId,
-                monthlyIncome = amount,
-                paydayCadence = cadence,
-                freshStartMillis = if (resetCycleFromToday) System.currentTimeMillis() else null
-            ).onSuccess {
-                repository.awardTokens(currentUserId, 25L)
-                triggerCelebration(
-                    title = "Payday Plan Ready!",
-                    subtitle = "Your ${cadence.label.lowercase()} baseline is now $${"%.0f".format(amount)}.",
-                    tokens = 25L,
-                    milestoneHighlight = true,
-                    affirmation = "Giving your payday a calm plan shrinks end-of-month surprises."
                 )
             }.onFailure { showError(it) }
         }
@@ -1202,7 +1218,7 @@ class KindBudgetViewModel(
                         "Income Logged!" to "+$${"%.2f".format(amount)} added to your month$taxNote."
                     }
                     TransactionEntryType.EXPENSE -> {
-                        val taxSub = if (isTaxDeductible) " Tagged as tax-deductible for effortless tax prep!" else " Tracking builds clarity — zero judgment, pure progress."
+                        val taxSub = if (isTaxDeductible) " Flagged for tax review, not confirmed as deductible." else " Tracking builds clarity — zero judgment, pure progress."
                         "Logged! Brain Win!" to taxSub.trim()
                     }
                 }
@@ -1852,6 +1868,10 @@ class KindBudgetViewModel(
             val wasUnlocked = state.profile.unlockedAnimations.contains(animation.name)
             repository.unlockAndEquipAnimation(currentUserId, animation, state.profile)
                 .onSuccess {
+                    if (!state.profile.showRewardFeedback || state.profile.lowStimMode) {
+                        _snackbarMessage.value = if (wasUnlocked) "Animation equipped." else "Animation unlocked."
+                        return@onSuccess
+                    }
                     _celebration.value = DopamineCelebration(
                         title = if (wasUnlocked) "${animation.title} Equipped" else "Unlocked ${animation.title}!",
                         subtitle = animation.description,
@@ -1865,6 +1885,8 @@ class KindBudgetViewModel(
     }
 
     fun previewAnimation(animation: RewardAnimation) {
+        val profile = (uiState.value as? KindBudgetUiState.Ready)?.profile ?: return
+        if (!profile.showRewardFeedback || profile.lowStimMode) return
         _celebration.value = DopamineCelebration(
             title = animation.title,
             subtitle = "Animation preview",
@@ -1996,7 +2018,18 @@ class KindBudgetViewModel(
         viewModelScope.launch {
             _receiptScanState.value = ReceiptScanUiState.Scanning("Reading receipt privately on-device...")
             try {
+                val name = UniversalMediaExtractor.queryDisplayName(context, uri).orEmpty()
+                val filenameTypes = CanadianDocumentRecognition.detect("", name)
+                if (filenameTypes.isNotEmpty()) {
+                    _receiptScanState.value = ReceiptScanUiState.DocumentReview(filenameTypes)
+                    return@launch
+                }
                 val ocr = OnDeviceReceiptOcr.recognizeFromUri(context, uri)
+                val documentTypes = CanadianDocumentRecognition.detect(ocr.extractedText, name)
+                if (documentTypes.isNotEmpty()) {
+                    _receiptScanState.value = ReceiptScanUiState.DocumentReview(documentTypes)
+                    return@launch
+                }
                 _receiptScanState.value = ReceiptScanUiState.Scanning("Matching store, total & budget bucket...")
                 val draft = aiService.parseReceipt(
                     onDeviceOcrText = ocr.extractedText,
@@ -2024,6 +2057,11 @@ class KindBudgetViewModel(
             _receiptScanState.value = ReceiptScanUiState.Scanning("Reading receipt privately on-device...")
             try {
                 val ocr = OnDeviceReceiptOcr.recognizeFromBitmap(bitmap)
+                val documentTypes = CanadianDocumentRecognition.detect(ocr.extractedText)
+                if (documentTypes.isNotEmpty()) {
+                    _receiptScanState.value = ReceiptScanUiState.DocumentReview(documentTypes)
+                    return@launch
+                }
                 _receiptScanState.value = ReceiptScanUiState.Scanning("Matching store, total & budget bucket...")
                 val draft = aiService.parseReceipt(
                     onDeviceOcrText = ocr.extractedText,
@@ -2058,7 +2096,7 @@ class KindBudgetViewModel(
                     itemName = item.itemName,
                     price = item.estimatedPrice,
                     reasons = listOf(item.reasonOne, item.reasonTwo, item.reasonThree),
-                    safeToSpendToday = state.safeToSpendToday,
+                    safeToSpendToday = if (state.confirmedEstimate) state.safeToSpendToday else Double.NaN,
                     topSavingsGoal = topGoal,
                     preferOnDevice = _preferOnDeviceAi.value && _localAiStatus.value is LocalAiStatus.Ready,
                     onPartialText = { partial ->
@@ -2135,6 +2173,11 @@ class KindBudgetViewModel(
                     uris = uris,
                     extraSharedText = sharedText
                 )
+                if (payload.detectedCanadianDocuments().isNotEmpty()) {
+                    ScreenGlanceStateHolder.clearSnapshot()
+                    ScreenGlanceStateHolder.setStatusNotice(appContext.getString(com.example.R.string.plan_doc_coach_blocked))
+                    return@launch
+                }
                 val firstBitmap = payload.visualBitmaps.firstOrNull()
                 val combinedOcr = payload.combinedText.trim().take(4000)
                 if (firstBitmap != null || combinedOcr.isNotBlank()) {
@@ -2217,16 +2260,6 @@ class KindBudgetViewModel(
 
         val appContext = context?.applicationContext
         coachChatJob = viewModelScope.launch {
-            if (!skipUserPersistence) {
-                // Persist user turn to Firestore immediately for continuous cross-session memory
-                repository.addCoachMessage(
-                    userId = currentUserId,
-                    isUser = true,
-                    text = persistedUserText,
-                    sentAtMillis = now
-                )
-            }
-
             try {
                 val payload = if (attachmentUris.isNotEmpty() && appContext != null) {
                     UniversalMediaExtractor.extractFromUris(
@@ -2240,6 +2273,22 @@ class KindBudgetViewModel(
                     )
                 } else null
 
+                if (payload?.detectedCanadianDocuments().orEmpty().isNotEmpty() ||
+                    CanadianDocumentRecognition.detect(screenSnapshot?.ocrText.orEmpty()).isNotEmpty() ||
+                    CanadianDocumentRecognition.looksLikePrivateDocumentPaste(trimmed)) {
+                    ScreenGlanceStateHolder.clearSnapshot()
+                    val notice = appContext?.getString(com.example.R.string.plan_doc_coach_blocked)
+                        ?: "This attachment may contain a private tax document. Use the local document check instead."
+                    ScreenGlanceStateHolder.setStatusNotice(notice)
+                    updatePendingCoachMessage(botId) {
+                        it.copy(text = notice, isStreaming = false, isError = true, retryPrompt = null)
+                    }
+                    return@launch
+                }
+                if (!skipUserPersistence) {
+                    repository.addCoachMessage(userId = currentUserId, isUser = true,
+                        text = persistedUserText, sentAtMillis = now)
+                }
                 val result = aiService.streamCoachChatReply(
                     history = priorHistory,
                     userMessage = effectivePrompt,
@@ -2452,86 +2501,41 @@ class KindBudgetViewModel(
         logAsExpense: Boolean = false
     ) {
         val state = uiState.value as? KindBudgetUiState.Ready
-        val wasHandled = reminder.isHandledForMonth()
         viewModelScope.launch {
-            repository.setReminderHandled(currentUserId, reminder.id, handled)
-                .onSuccess {
-                    var createdExpenseId: String? = null
-                    var createdExpenseSnapshot: SpendTransaction? = null
-                    if (handled) {
-                        var loggedBill = false
-                        if (logAsExpense && reminder.amount > 0.0) {
-                            val essentialsBucket = state?.budgets?.firstOrNull { bucket ->
-                                val lower = bucket.name.lowercase()
-                                "essential" in lower || "bill" in lower || "home" in lower || "util" in lower
-                            } ?: state?.budgets?.firstOrNull()
-                            val catId = essentialsBucket?.id ?: "general"
-                            val catName = essentialsBucket?.name ?: "Essentials & Bills"
-                            val now = System.currentTimeMillis()
-                            val txRes = repository.addTransaction(
-                                userId = currentUserId,
-                                title = reminder.name,
-                                amount = reminder.amount,
-                                categoryId = catId,
-                                categoryName = catName,
-                                moodTag = MoodTag.ESSENTIAL,
-                                note = "Auto-logged from ADHD Tax Radar",
-                                occurredAtMillis = now
-                            )
-                            if (txRes.isSuccess) {
-                                loggedBill = true
-                                val txId = txRes.getOrThrow()
-                                createdExpenseId = txId
-                                createdExpenseSnapshot = SpendTransaction(
-                                    id = txId,
-                                    userId = currentUserId,
-                                    title = reminder.name,
-                                    amount = reminder.amount,
-                                    categoryId = catId,
-                                    categoryName = catName,
-                                    moodTag = MoodTag.ESSENTIAL.name,
-                                    note = "Auto-logged from ADHD Tax Radar",
-                                    occurredAtMillis = now
-                                )
-                            }
-                        }
-                        val bonus = if (loggedBill) 25L else 20L
-                        repository.awardTokens(currentUserId, bonus)
-                        recordUndo(
-                            label = if (loggedBill) "Paid & logged ${reminder.name}" else "Marked ${reminder.name} handled",
-                            action = UndoAction.ReminderHandledToggled(
-                                reminderId = reminder.id,
-                                reminderName = reminder.name,
-                                previousHandled = wasHandled,
-                                newHandled = true,
-                                createdExpenseId = createdExpenseId,
-                                createdExpenseSnapshot = createdExpenseSnapshot
-                            )
-                        )
-                        triggerCelebration(
-                            title = if (loggedBill) "Bill Paid & Logged!" else "ADHD Tax Dodged!",
-                            subtitle = if (loggedBill) {
-                                "${reminder.name} ($${"%.2f".format(reminder.amount)}) marked handled & added to Expenses!"
-                            } else {
-                                "${reminder.name} handled ahead of time!"
-                            },
-                            tokens = bonus,
-                            milestoneHighlight = true,
-                            affirmation = "Catching renewals early is pure self-kindness."
-                        )
-                    } else {
-                        recordUndo(
-                            label = "Reopened ${reminder.name}",
-                            action = UndoAction.ReminderHandledToggled(
-                                reminderId = reminder.id,
-                                reminderName = reminder.name,
-                                previousHandled = wasHandled,
-                                newHandled = false
-                            )
-                        )
+            if (!handled) {
+                repository.setReminderHandled(currentUserId, reminder.id, false).onSuccess {
+                    recordUndo(label = "Reopened ${reminder.name}", action = UndoAction.ReminderHandledToggled(
+                        reminderId = reminder.id, reminderName = reminder.name, previousHandled = reminder.isHandledForMonth(),
+                        newHandled = false
+                    ))
+                }.onFailure { showError(it) }
+                return@launch
+            }
+            val essentialsBucket = state?.budgets?.firstOrNull { bucket ->
+                val lower = bucket.name.lowercase()
+                "essential" in lower || "bill" in lower || "home" in lower || "util" in lower
+            } ?: state?.budgets?.firstOrNull()
+            repository.handleBill(currentUserId, reminder, logAsExpense,
+                essentialsBucket?.id ?: "general", essentialsBucket?.name ?: "Essentials & Bills")
+                .onSuccess { result ->
+                    if (!result.changed) {
+                        _snackbarMessage.value = "Reminder already handled; no additional entry recorded."
+                        return@onSuccess
                     }
-                }
-                .onFailure { showError(it) }
+                    val logged = result.expense != null
+                    val bonus = if (logged) 25L else 20L
+                    repository.awardTokens(currentUserId, bonus)
+                    recordUndo(label = if (logged) "Logged ${reminder.name}" else "Marked ${reminder.name} handled",
+                        action = UndoAction.ReminderHandledToggled(
+                            reminderId = reminder.id, reminderName = reminder.name, previousHandled = false,
+                            newHandled = true, createdExpenseId = result.expense?.id, createdExpenseSnapshot = result.expense
+                        ))
+                    triggerCelebration(
+                        title = if (logged) "Payment recorded" else "Reminder handled",
+                        subtitle = if (logged) "Recorded your payment and marked the reminder handled." else "No new transaction was recorded.",
+                        tokens = bonus
+                    )
+                }.onFailure { showError(it) }
         }
     }
 
@@ -2672,6 +2676,11 @@ class KindBudgetViewModel(
         payload: UniversalDropPayload,
         state: KindBudgetUiState.Ready
     ) {
+        val documentTypes = payload.detectedCanadianDocuments()
+        if (documentTypes.isNotEmpty()) {
+            _smartDropState.value = SmartDropUiState.DocumentReview(documentTypes)
+            return
+        }
         _smartDropState.value = SmartDropUiState.Analyzing(
             stepLabel = "Sorting across Expenses, Radar, Savings & Debt...",
             sourceHint = payload.summaryLabel
@@ -2683,7 +2692,7 @@ class KindBudgetViewModel(
             )
             return
         }
-        if (_smartDropAutoApply.value && plan.selectedCount > 0) {
+        if (_smartDropAutoApply.value && payload.canAutoApplyShortPastedNote() && plan.selectedCount > 0) {
             commitSmartDropPlanInternal(plan, state)
         } else {
             _smartDropState.value = SmartDropUiState.ReviewReady(plan)
@@ -2716,7 +2725,15 @@ class KindBudgetViewModel(
         var debtsUpdated = 0
         var incomeUpdated = false
         var firstError: Throwable? = null
+        var failedOperations = 0
 
+        fun noteFailure(error: Throwable?) {
+            failedOperations++
+            if (firstError == null) firstError = error
+        }
+
+        val availableBuckets = state.budgets.toMutableList()
+        val unavailableBucketNames = mutableSetOf<String>()
         val createdBucketIds = mutableListOf<String>()
         val createdTransactionIds = mutableListOf<String>()
         val createdReminderIds = mutableListOf<String>()
@@ -2730,28 +2747,42 @@ class KindBudgetViewModel(
 
         // 1. Create any newly suggested budget buckets first
         plan.suggestedBuckets.filter { it.selected }.forEachIndexed { idx, draft ->
-            val exists = state.budgets.any { it.name.equals(draft.name, ignoreCase = true) }
+            val exists = availableBuckets.any { it.name.equals(draft.name, ignoreCase = true) }
             if (!exists) {
+                val colorKey = bucketPaletteCycle[idx % bucketPaletteCycle.size]
                 val res = repository.addBudgetCategory(
                     userId = currentUserId,
                     name = draft.name,
                     iconKey = draft.iconKey,
-                    colorKey = bucketPaletteCycle[idx % bucketPaletteCycle.size],
+                    colorKey = colorKey,
                     monthlyLimit = draft.monthlyLimit
                 )
                 val createdId = res.getOrNull()
                 if (createdId != null) {
                     bucketsCreated++
                     createdBucketIds.add(createdId)
-                } else if (firstError == null) {
-                    firstError = res.exceptionOrNull()
+                    availableBuckets += BudgetCategory(
+                        id = createdId,
+                        userId = currentUserId,
+                        name = draft.name,
+                        iconKey = draft.iconKey,
+                        colorKey = colorKey,
+                        monthlyLimit = draft.monthlyLimit
+                    )
+                } else {
+                    unavailableBucketNames += draft.name.trim().lowercase()
+                    noteFailure(res.exceptionOrNull())
                 }
             }
         }
 
         // 2. Log selected expenses/refunds/income with their real dates and tax tags
         plan.expenses.filter { it.selected }.forEach { draft ->
-            val matched = state.budgets.firstOrNull {
+            if (draft.categoryName.trim().lowercase() in unavailableBucketNames) {
+                noteFailure(IllegalStateException("The ${draft.categoryName} bucket could not be created, so this item was not saved."))
+                return@forEach
+            }
+            val matched = availableBuckets.firstOrNull {
                 it.name.equals(draft.categoryName, ignoreCase = true)
             }
             val res = repository.addTransaction(
@@ -2772,8 +2803,8 @@ class KindBudgetViewModel(
             if (createdId != null) {
                 expensesAdded++
                 createdTransactionIds.add(createdId)
-            } else if (firstError == null) {
-                firstError = res.exceptionOrNull()
+            } else {
+                noteFailure(res.exceptionOrNull())
             }
         }
 
@@ -2797,8 +2828,8 @@ class KindBudgetViewModel(
             if (createdId != null) {
                 billsAdded++
                 createdReminderIds.add(createdId)
-            } else if (firstError == null) {
-                firstError = res.exceptionOrNull()
+            } else {
+                noteFailure(res.exceptionOrNull())
             }
         }
 
@@ -2813,8 +2844,8 @@ class KindBudgetViewModel(
                 if (res.isSuccess) {
                     savingsUpdated++
                     savingsDepositDeltas.add(SmartDropDeltaRecord(existingGoal.id, draft.amount))
-                } else if (firstError == null) {
-                    firstError = res.exceptionOrNull()
+                } else {
+                    noteFailure(res.exceptionOrNull())
                 }
             } else {
                 val res = repository.addSavingsGoal(
@@ -2828,8 +2859,8 @@ class KindBudgetViewModel(
                 if (createdId != null) {
                     savingsUpdated++
                     createdSavingsGoalIds.add(createdId)
-                } else if (firstError == null) {
-                    firstError = res.exceptionOrNull()
+                } else {
+                    noteFailure(res.exceptionOrNull())
                 }
             }
         }
@@ -2845,8 +2876,8 @@ class KindBudgetViewModel(
                 if (res.isSuccess) {
                     debtsUpdated++
                     debtPaymentDeltas.add(SmartDropDeltaRecord(existingDebt.id, draft.amount))
-                } else if (firstError == null) {
-                    firstError = res.exceptionOrNull()
+                } else {
+                    noteFailure(res.exceptionOrNull())
                 }
             } else {
                 val res = repository.addDebt(
@@ -2862,8 +2893,8 @@ class KindBudgetViewModel(
                 if (createdId != null) {
                     debtsUpdated++
                     createdDebtIds.add(createdId)
-                } else if (firstError == null) {
-                    firstError = res.exceptionOrNull()
+                } else {
+                    noteFailure(res.exceptionOrNull())
                 }
             }
         }
@@ -2878,8 +2909,8 @@ class KindBudgetViewModel(
             if (res.isSuccess) {
                 incomeUpdated = true
                 previousMonthlyIncome = state.profile.monthlyIncome
-            } else if (firstError == null) {
-                firstError = res.exceptionOrNull()
+            } else {
+                noteFailure(res.exceptionOrNull())
             }
         }
 
@@ -2896,7 +2927,9 @@ class KindBudgetViewModel(
                 debtsUpdated = debtsUpdated,
                 bucketsCreated = bucketsCreated,
                 incomeUpdated = incomeUpdated,
-                totalTokensEarned = tokensEarned
+                totalTokensEarned = tokensEarned,
+                failedCount = failedOperations,
+                failureMessage = firstError?.localizedMessage
             )
             val batchRecord = SmartDropBatchRecord(
                 sourceSummary = plan.sourceSummary,
@@ -2915,13 +2948,15 @@ class KindBudgetViewModel(
                 _smartDropHistory.value = store.recordBatch(currentUserId, batchRecord)
             }
             _smartDropState.value = SmartDropUiState.Completed(plan = plan, summary = summary)
-            triggerCelebration(
-                title = "Auto-Sorted $totalApplied ${if (totalApplied == 1) "Item" else "Items"}!",
-                subtitle = summary.buildBreakdownLine(),
-                tokens = tokensEarned,
-                milestoneHighlight = totalApplied >= 3,
-                affirmation = "Zero manual typing — your whole money picture just organized itself."
-            )
+            if (failedOperations == 0) {
+                triggerCelebration(
+                    title = "Auto-Sorted $totalApplied ${if (totalApplied == 1) "Item" else "Items"}!",
+                    subtitle = summary.buildBreakdownLine(),
+                    tokens = tokensEarned,
+                    milestoneHighlight = totalApplied >= 3,
+                    affirmation = "Zero manual typing — your whole money picture just organized itself."
+                )
+            }
         } else {
             _smartDropState.value = SmartDropUiState.Error(
                 firstError?.localizedMessage ?: "Couldn't save those items right now. Please check your connection and try again."
@@ -3303,6 +3338,11 @@ class KindBudgetViewModel(
         milestoneHighlight: Boolean = false,
         affirmation: String? = null
     ) {
+        val profile = (uiState.value as? KindBudgetUiState.Ready)?.profile
+        if (profile == null || !profile.showRewardFeedback || profile.lowStimMode) {
+            if (_snackbarEvent.value == null) _snackbarMessage.value = title.trimEnd('!')
+            return
+        }
         _celebration.value = DopamineCelebration(
             title = title,
             subtitle = subtitle,
@@ -3318,11 +3358,11 @@ class KindBudgetViewModel(
     }
 
     private data class Quintet(
-        val profile: UserProfile?,
-        val budgets: List<BudgetCategory>,
-        val transactions: List<SpendTransaction>,
-        val savings: List<SavingsGoal>,
-        val debts: List<DebtItem>
+        val profile: FinancialSnapshot<UserProfile?>,
+        val budgets: FinancialSnapshot<List<BudgetCategory>>,
+        val transactions: FinancialSnapshot<List<SpendTransaction>>,
+        val savings: FinancialSnapshot<List<SavingsGoal>>,
+        val debts: FinancialSnapshot<List<DebtItem>>
     )
 
     companion object {

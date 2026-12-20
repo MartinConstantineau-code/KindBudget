@@ -1,0 +1,36 @@
+package com.example.finance
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+/** Legacy Firestore amounts are CAD doubles. Round each record once, then calculate in cents. */
+object BudgetMoney {
+    fun cents(amount: Double): Long {
+        require(amount.isFinite() && amount >= 0.0) { "Invalid recorded money amount." }
+        return BigDecimal.valueOf(amount).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
+    }
+
+    fun positiveCents(amount: Double): Long = cents(amount).also {
+        require(it > 0L && amount == dollars(it)) { "Enter a positive amount with at most two decimal places." }
+    }
+
+    fun dollars(cents: Long): Double = cents / 100.0
+    fun sum(amounts: Iterable<Double>): Long = amounts.fold(0L) { total, amount ->
+        Math.addExact(total, cents(amount))
+    }
+
+    fun reserve(cents: Long, percent: Double): Long {
+        require(percent.isFinite() && percent in 0.0..100.0) { "Invalid tax reserve percentage." }
+        return BigDecimal.valueOf(cents).multiply(BigDecimal.valueOf(percent)).movePointLeft(2)
+            .setScale(0, RoundingMode.CEILING).longValueExact()
+    }
+
+    /** Recorded income is informational: the spending plan already represents intended income. */
+    fun remainder(plan: Long, expenses: Long, refunds: Long, bills: Long, tax: Long): Long {
+        require(listOf(plan, expenses, refunds, bills, tax).all { it >= 0L })
+        val net = (expenses - refunds).coerceAtLeast(0L)
+        return Math.subtractExact(Math.subtractExact(Math.subtractExact(plan, net), bills), tax)
+    }
+
+    fun daily(remaining: Long, days: Int): Long = remaining.coerceAtLeast(0L) / days.coerceAtLeast(1)
+}

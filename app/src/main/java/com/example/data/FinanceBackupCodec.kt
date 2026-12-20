@@ -1,0 +1,137 @@
+package com.example.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+/** Fixed version, bounded authenticated envelope. No cloud, key, or passphrase is needed by the app server. */
+internal object FinanceBackupCodec {
+    private val magic = "KINDBUDGET-BACKUP-1".toByteArray(Charsets.US_ASCII)
+    private const val SALT_BYTES = 16
+    private const val IV_BYTES = 12
+    private const val TAG_BYTES = 16
+    private const val ITERATIONS = 600_000
+    const val MAX_FILE_BYTES = 8 * 1024 * 1024
+    const val MAX_RECORDS = 5_000
+
+    fun encrypt(payload: FinanceBackup, password: CharArray): ByteArray {
+        require(password.size in 12..256)
+        val plain = toJson(payload).toString().toByteArray(Charsets.UTF_8)
+        try {
+            require(plain.size <= MAX_FILE_BYTES - magic.size - SALT_BYTES - IV_BYTES - TAG_BYTES)
+            val rng = SecureRandom()
+            val salt = ByteArray(SALT_BYTES).also(rng::nextBytes)
+            val iv = ByteArray(IV_BYTES).also(rng::nextBytes)
+            val header = magic + salt + iv
+            val cipher = cipher(Cipher.ENCRYPT_MODE, password, salt, iv)
+            cipher.updateAAD(header)
+            return header + cipher.doFinal(plain)
+        } finally {
+            plain.fill(0)
+        }
+    }
+
+    fun decrypt(bytes: ByteArray, password: CharArray): FinanceBackup {
+        val headerSize = magic.size + SALT_BYTES + IV_BYTES
+        require(password.size in 12..256 && bytes.size in (headerSize + TAG_BYTES)..MAX_FILE_BYTES)
+        require(bytes.copyOfRange(0, magic.size).contentEquals(magic)) { "Unsupported backup format." }
+        val salt = bytes.copyOfRange(magic.size, magic.size + SALT_BYTES)
+        val iv = bytes.copyOfRange(magic.size + SALT_BYTES, headerSize)
+        val cipher = cipher(Cipher.DECRYPT_MODE, password, salt, iv)
+        cipher.updateAAD(bytes.copyOfRange(0, headerSize))
+        val plain = cipher.doFinal(bytes, headerSize, bytes.size - headerSize)
+        return try { fromJson(JSONObject(plain.toString(Charsets.UTF_8))) }
+        finally { plain.fill(0) }
+    }
+
+    private fun cipher(mode: Int, password: CharArray, salt: ByteArray, iv: ByteArray): Cipher {
+        val spec = PBEKeySpec(password, salt, ITERATIONS, 256)
+        val key = try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
+            finally { spec.clearPassword() }
+        return try {
+            Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+            }
+        } finally { key.fill(0) }
+    }
+
+    private fun toJson(backup: FinanceBackup): JSONObject {
+        backup.validate()
+        return JSONObject().put("version", 1).put("owner", backup.owner).put("createdAtMillis", backup.createdAtMillis)
+            .put("records", JSONArray().apply {
+                backup.records.forEach { record ->
+                    put(JSONObject().put("collection", record.collection.name).put("id", record.id)
+                        .put("fields", JSONObject().apply { record.fields.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }))
+                }
+            })
+    }
+
+    private fun fromJson(json: JSONObject): FinanceBackup {
+        require(json.getInt("version") == 1)
+        val array = json.getJSONArray("records")
+        require(array.length() <= MAX_RECORDS)
+        return FinanceBackup(json.getString("owner"), json.getLong("createdAtMillis"), (0 until array.length()).map {
+            val row = array.getJSONObject(it)
+            val fields = row.getJSONObject("fields")
+            BackupRecord(BackupCollection.valueOf(row.getString("collection")), row.getString("id"),
+                fields.keys().asSequence().associateWith { key -> fields.get(key).let { value -> if (value == JSONObject.NULL) null else value } })
+        }).also { it.validate() }
+    }
+}
+
+internal enum class BackupCollection(val path: String, val required: Set<String>, val optional: Set<String> = emptySet()) {
+    BUDGETS("budgets", setOf("name", "iconKey", "colorKey", "monthlyLimit")),
+    TRANSACTIONS("transactions", setOf("title", "amount", "categoryId", "categoryName", "moodTag", "occurredAtMillis"),
+        setOf("note", "entryType", "isPreTaxIncome", "isTaxDeductible", "taxCategory")),
+    SAVINGS("savingsGoals", setOf("name", "iconKey", "targetAmount", "currentAmount", "highestMilestonePct"),
+        setOf("targetDateMillis")),
+    DEBTS("debts", setOf("name", "originalBalance", "currentBalance", "aprPercent", "minimumPayment", "dueDayOfMonth", "paidOff")),
+    REMINDERS("reminders", setOf("name", "amount", "dueDayOfMonth", "isFreeTrial", "trialEndMillis", "handled"), setOf("lastHandledMonthKey")),
+    REGISTERED_ACCOUNTS("registeredFinance", setOf("recordType", "name", "type")),
+    REGISTERED_ENTRIES("registeredFinance", setOf("recordType", "type", "accountId", "kind", "amountCents", "date"));
+
+    val registered get() = this == REGISTERED_ACCOUNTS || this == REGISTERED_ENTRIES
+    val requiredFields get() = if (registered) required else required + setOf("createdAt", "updatedAt")
+    val allowedFields get() = requiredFields + optional
+}
+
+internal data class BackupRecord(val collection: BackupCollection, val id: String, val fields: Map<String, Any?>) {
+    fun validate() {
+        require(id.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
+        require(fields.keys.containsAll(collection.requiredFields) && collection.allowedFields.containsAll(fields.keys))
+        require(fields.values.all { it == null || it is String || it is Boolean || (it is Number && it.toDouble().isFinite()) })
+        require(fields.all { (key, value) -> when (key) {
+            "createdAt", "updatedAt", "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents" ->
+                value is Number && value.toDouble() == value.toLong().toDouble() && value.toLong() >= 0L
+            "monthlyLimit", "amount", "targetAmount", "currentAmount", "originalBalance", "currentBalance", "minimumPayment", "aprPercent" ->
+                value is Number && value.toDouble() >= 0.0
+            "isPreTaxIncome", "isTaxDeductible", "paidOff", "isFreeTrial", "handled" -> value is Boolean
+            else -> (value == null && key in setOf("note", "taxCategory")) || (value is String && value.length <= 200)
+        } })
+        if (collection.registered) {
+            require(!id.startsWith("room_"))
+            require(fields["type"] in setOf("TFSA", "FHSA", "RRSP"))
+            require(fields["recordType"] == if (collection == BackupCollection.REGISTERED_ACCOUNTS) "account" else "entry")
+            if (collection == BackupCollection.REGISTERED_ENTRIES) {
+                require((fields["accountId"] as String).matches(Regex("[a-zA-Z0-9_-]{1,128}")))
+                require((fields["amountCents"] as Number).toLong() in 1L..100_000_000_000L)
+                require(fields["kind"] in setOf("CONTRIBUTION", "WITHDRAWAL", "DIRECT_SAME_TYPE_TRANSFER", "RRSP_TO_FHSA_TRANSFER", "NEEDS_REVIEW"))
+                java.time.LocalDate.parse(fields["date"] as String)
+            }
+        }
+    }
+}
+
+internal data class FinanceBackup(val owner: String, val createdAtMillis: Long, val records: List<BackupRecord>) {
+    fun validate() {
+        require(owner.matches(Regex("[a-zA-Z0-9_-]{1,128}")) && createdAtMillis > 0L)
+        require(records.size <= FinanceBackupCodec.MAX_RECORDS)
+        require(records.map { it.collection.path to it.id }.toSet().size == records.size)
+        records.forEach { it.validate() }
+    }
+}

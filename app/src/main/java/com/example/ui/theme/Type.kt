@@ -53,6 +53,8 @@ fun buildKindBudgetTypography(
     return Typography(
         displayLarge = style(headlineFamily, FontWeight.Bold, 44f, 52f, -0.5f, applyExtraTracking = false),
         displayMedium = style(headlineFamily, FontWeight.Bold, 34f, 42f, -0.25f, applyExtraTracking = false),
+        displaySmall = style(headlineFamily, FontWeight.Bold, 30f, 38f, 0f),
+        headlineSmall = style(headlineFamily, FontWeight.SemiBold, 20f, 28f, 0f),
         headlineLarge = style(headlineFamily, FontWeight.Bold, 26f, 34f, 0f),
         headlineMedium = style(headlineFamily, FontWeight.SemiBold, 22f, 29f, 0f),
         titleLarge = style(headlineFamily, FontWeight.SemiBold, 19f, 26f, 0.1f),
@@ -60,9 +62,9 @@ fun buildKindBudgetTypography(
         titleSmall = style(BodyFontFamily, FontWeight.Medium, 14f, 20f, 0.15f),
         bodyLarge = style(BodyFontFamily, FontWeight.Normal, 16f, 25f, 0.25f),
         bodyMedium = style(BodyFontFamily, FontWeight.Normal, 14f, 22f, 0.25f),
-        bodySmall = style(BodyFontFamily, FontWeight.Normal, 12f, 18f, 0.3f),
+        bodySmall = style(BodyFontFamily, FontWeight.Normal, 13f, 20f, 0.3f),
         labelLarge = style(BodyFontFamily, FontWeight.SemiBold, 14f, 20f, 0.2f),
         labelMedium = style(BodyFontFamily, FontWeight.Medium, 12f, 16f, 0.35f),
-        labelSmall = style(BodyFontFamily, FontWeight.Medium, 11f, 15f, 0.4f)
+        labelSmall = style(BodyFontFamily, FontWeight.Medium, 12f, 18f, 0.4f)
     )
 }

@@ -377,7 +377,7 @@ private fun ExpenseDraftRow(
                 }
                 if (draft.isTaxDeductible) {
                     Text(
-                        text = "• Tax Write-Off",
+                        text = "• Tax review",
                         style = MaterialTheme.typography.labelSmall,
                         color = extended.sparkGold,
                         fontWeight = FontWeight.SemiBold,

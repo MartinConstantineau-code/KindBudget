@@ -4,6 +4,13 @@ import android.graphics.Bitmap
 import android.util.Log
 import com.example.coach.ScreenGlanceSnapshot
 import com.example.data.CoachActionType
+import com.example.finance.CanadianFinancialContext
+import com.example.finance.CanadianDocumentRecognition
+import com.example.finance.CanadianProvince
+import com.example.finance.CanadianAccountType
+import com.example.finance.CanadianRegisteredPlanRules
+import com.example.finance.CanadianSalesTax
+import java.time.LocalDate
 import com.example.data.MoodTag
 import com.example.data.SavingsGoal
 import com.example.ui.KindBudgetUiState
@@ -105,7 +112,7 @@ class KindBudgetAiService {
             "items" to Schema.array(
                 items = Schema.obj(
                     properties = mapOf(
-                        "title" to Schema.string(description = "Clean, corrected, natural Title Case name of the purchase with STT typos and filler words removed (e.g., 'Iced Matcha', 'Trader Joe\\'s Groceries'), max 60 chars"),
+                        "title" to Schema.string(description = "Clean, corrected, natural Title Case name of the purchase with STT typos and filler words removed (e.g., 'Iced Matcha', 'Loblaws Groceries'), max 60 chars"),
                         "amount" to Schema.double(description = "Positive dollar amount spent, correctly interpreting spoken currency like '6 50' or '650 ice matcha' as 6.50"),
                         "categoryName" to Schema.string(description = "Best matching bucket name from the user's list, or General"),
                         "moodTag" to Schema.enumeration(
@@ -138,7 +145,7 @@ class KindBudgetAiService {
         text(
             "You are KindBudget's warm, calm, neurodivergent-affirming financial companion for people with ADHD. " +
                 "Never shame, scold, guilt-trip, or use alarming language. Keep answers concise, easy to scan, kind, and practical. " +
-                "Always stay in character as KindBudget's Calm Coach. Do not mention underlying third-party AI vendors or model IDs; if asked how you run, answer accurately using the AI Engine status provided in the snapshot."
+                "Always stay in character as KindBudget's Calm Coach. Do not mention underlying third-party AI vendors or model IDs; if asked how you run, answer accurately using the AI Engine status provided in the snapshot." + "\n" + CanadianFinancialContext.coachGuidance
         )
     }
 
@@ -351,7 +358,7 @@ class KindBudgetAiService {
             2. Resolve voice mishearings & clean up messy spoken words:
                - If speech-to-text alternatives are provided above, inspect ALL of them! Android STT frequently mishears food/drink/brand names (e.g., hearing "matcha" as "metro" or "macha", "iced" as "ice", "latte" as "lotta", "boba" as "bobo"). Pick the alternative that makes the most realistic everyday purchase!
                - Strip filler words ("um", "uh", "like", "I bought", "I spent", "got a", "paid for", "for").
-               - Fix common speech-to-text typos and grammar naturally (e.g., "ice matcha" -> "Iced Matcha", "ice coffee" -> "Iced Coffee", "trader joe" -> "Trader Joe's", "starbux" -> "Starbucks", "taco bel" -> "Taco Bell").
+               - Fix common speech-to-text typos and grammar naturally (e.g., "ice matcha" -> "Iced Matcha", "ice coffee" -> "Iced Coffee", "lob laws" -> "Loblaws", "starbux" -> "Starbucks", "taco bel" -> "Taco Bell").
                - Format every "title" in concise, clean Title Case without prices or stray punctuation.
                - Set "cleanedTranscript" to a crisp comma-separated list like "$6.50 Iced Matcha, $14.25 Burrito".
             3. Splitting & categorization:
@@ -405,6 +412,7 @@ class KindBudgetAiService {
         bitmapFallback: Bitmap?,
         bucketNames: List<String>
     ): ParsedReceiptDraft {
+        require(CanadianDocumentRecognition.detect(onDeviceOcrText).isEmpty()) { "Sensitive Canadian document: use the local document check." }
         val bucketsText = if (bucketNames.isEmpty()) "General" else bucketNames.joinToString(", ")
         val needsImageFallback = onDeviceOcrText.trim().length < 24
 
@@ -467,7 +475,7 @@ class KindBudgetAiService {
         val prompt = """
             The user paused an unplanned purchase in their ADHD Impulse Shield and wrote 3 reasons they want it.
             Item: "$itemName" ($${"%.2f".format(price)})
-            Safe-to-spend today: $${"%.2f".format(safeToSpendToday)}
+            Daily budget estimate: ${if (safeToSpendToday.isFinite()) "CAD %.2f".format(safeToSpendToday) else "Unavailable; do not infer affordability."}
             $jarContext
             Their 3 reasons:
             1. ${reasons.getOrElse(0) { "" }}
@@ -526,7 +534,7 @@ class KindBudgetAiService {
             - Logged entries: ${weekTx.size} (total $${"%.2f".format(weekTotal)})
             - Top spending buckets: $topBuckets
             - Mood/intention mix: $moodSummary
-            - Monthly budget remaining: $${"%.2f".format(state.remainingThisMonth)} (${state.daysLeftInMonth} days left)
+            - Monthly budget remaining: ${if (state.confirmedEstimate) "CAD %.2f".format(state.remainingThisMonth) else "Unavailable or unconfirmed; do not infer available funds."}
             - Total saved in jars: $${"%.2f".format(state.totalSavedAcrossJars)} across ${state.savingsGoals.size} jars
             - Impulse Shield pauses resisted: $resistedCount ($${"%.2f".format(state.profile.totalImpulseSaved)} saved)
 
@@ -567,6 +575,11 @@ class KindBudgetAiService {
         screenSnapshot: ScreenGlanceSnapshot? = null,
         onPartialText: (String) -> Unit
     ): CoachReplyResult {
+        require(attachedPayload?.detectedCanadianDocuments().orEmpty().isEmpty() &&
+            CanadianDocumentRecognition.detect(screenSnapshot?.ocrText.orEmpty()).isEmpty() &&
+            !CanadianDocumentRecognition.looksLikePrivateDocumentPaste(userMessage)) {
+            "Sensitive Canadian document: use the local document check, not the coach attachment."
+        }
         val visualBitmaps = buildList {
             screenSnapshot?.bitmap?.takeIf { !it.isRecycled }?.let { add(it) }
             attachedPayload?.visualBitmaps?.forEach { bmp ->
@@ -754,7 +767,7 @@ class KindBudgetAiService {
             state.adhdPatterns.joinToString("; ") { "${it.title}: ${it.headlineMetric}" }
         }
         val taxLine = if (state.profile.taxAwareEnabled) {
-            "- Tax-Aware Mode: ON (${"%.0f".format(state.profile.taxSetAsidePercent)}% reserve on pre-tax income; $${"%.2f".format(state.taxSetAsideThisMonth)} set aside this month; $${"%.2f".format(state.ytdTaxDeductibleTotal)} YTD tax-deductible logged)"
+            "- Tax-Aware Mode: ON (${"%.0f".format(state.profile.taxSetAsidePercent)}% reserve on pre-tax income; $${"%.2f".format(state.taxSetAsideThisMonth)} set aside this month; $${"%.2f".format(state.ytdTaxDeductibleTotal)} YTD transactions flagged for tax review)"
         } else {
             "- Tax-Aware Mode: OFF (can be enabled anytime in Settings)"
         }
@@ -763,8 +776,24 @@ class KindBudgetAiService {
             appendLine("[Live KindBudget Snapshot — use naturally only when relevant, never dump all numbers unless asked]")
             appendLine("- Name: ${state.profile.displayName.substringBefore(" ").ifBlank { "Friend" }}")
             appendLine("- AI Engine: $aiEngineNote")
-            appendLine("- Safe to spend today: $${"%.2f".format(state.safeToSpendToday)} (${state.daysLeftInMonth} days left in month)")
-            appendLine("- Monthly plan: $${"%.2f".format(state.totalSpentThisMonth)} net spent of $${"%.2f".format(state.totalMonthlyBudget)} ($${"%.2f".format(state.remainingThisMonth)} remaining; extra income $${"%.2f".format(state.thisMonthIncome)}, refunds $${"%.2f".format(state.thisMonthRefunds)}, reserved bills $${"%.2f".format(state.reservedUpcomingBills)})")
+            appendLine("- Base currency: CAD; selected Canadian province/territory (not verified tax residence): ${CanadianProvince.fromCode(state.profile.canadianProvinceCode)?.englishName ?: "Not set"}")
+            val ruleDate = LocalDate.now()
+            val province = CanadianProvince.fromCode(state.profile.canadianProvinceCode)
+            CanadianSalesTax.standardRate(province, ruleDate)?.let { rate ->
+                appendLine("- Verified standard purchase sales-tax reference only (not tax residency or actual purchase liability): GST/HST ${rate.gstOrHstPercent}%, provincial ${rate.provincialPercent}%; verified ${rate.source.verifiedOn}; ${rate.source.officialUrl}")
+            }
+            listOf(CanadianAccountType.TFSA, CanadianAccountType.FHSA, CanadianAccountType.RRSP).forEach { type ->
+                CanadianRegisteredPlanRules.limitFor(type, ruleDate)?.let { limit ->
+                    appendLine("- ${type.name} reference: CAD ${limit.amountCad} for ${limit.source.validFrom.year}; ${limit.description}. This is NOT the user's personal room. Source: ${limit.source.officialUrl}")
+                }
+            }
+            appendLine("- If no verified rule exists for the relevant date, do not use old limits as current. Direct the user to the official source.")
+
+            appendLine("- Record sync status: ${state.syncStatus}; do not treat cached or pending records as confirmed.")
+            if (state.confirmedEstimate) {
+                appendLine("- Daily budget estimate (not a bank balance): CAD ${"%.2f".format(state.safeToSpendToday)}")
+                appendLine("- Monthly plan: CAD ${"%.2f".format(state.totalSpentThisMonth)} net spent of CAD ${"%.2f".format(state.totalMonthlyBudget)} (CAD ${"%.2f".format(state.remainingThisMonth)} remaining; recorded income is separate, not added to plan).")
+            } else appendLine("- Budget estimate unavailable or unconfirmed; do NOT infer affordability or available cash.")
             appendLine(taxLine)
             appendLine("- Flexible buckets: $bucketSnapshot")
             appendLine("- Bucket pacing cues: $limitCuesSnapshot")

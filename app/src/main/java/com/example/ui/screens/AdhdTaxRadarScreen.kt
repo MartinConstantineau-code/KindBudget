@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.parseCanadianAmount
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.example.ui.components.BillReviewDialog
+import com.example.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -122,7 +126,7 @@ fun AdhdTaxRadarScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "ADHD Tax Radar",
+                            text = stringResource(R.string.personal_review_bills),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -270,6 +274,7 @@ private fun RadarAlertCard(
     onOpenDebtTab: () -> Unit,
     onTrackDetected: () -> Unit
 ) {
+    var reviewBill by remember { mutableStateOf(false) }
     val extended = LocalKindBudgetColors.current
 
     val badgeContainer = when {
@@ -359,71 +364,13 @@ private fun RadarAlertCard(
             ) {
                 when (alert.kind) {
                     RadarKind.TRACKED_BILL -> {
-                        if (alert.amount > 0.0) {
-                            FilledTonalButton(
-                                onClick = { onMarkHandled(true) },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .weight(1.25f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("radar_paid_and_log_button")
-                            ) {
-                                Icon(
-                                    Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Paid & Log (+25)",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { onMarkHandled(false) },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .weight(0.85f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("radar_just_handled_button")
-                            ) {
-                                Text(
-                                    text = "Handled",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else {
-                            FilledTonalButton(
-                                onClick = { onMarkHandled(false) },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Handled (+20 Sparks)",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        FilledTonalButton(
+                            onClick = { reviewBill = true },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("radar_paid_and_log_button")
+                        ) { Text(stringResource(R.string.payday_review_bill)) }
                         IconButton(onClick = onDelete) {
-                            Icon(
-                                Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete ${alert.title}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete ${alert.title}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     RadarKind.FREE_TRIAL -> {
@@ -483,6 +430,13 @@ private fun RadarAlertCard(
             }
         }
     }
+    if (reviewBill) alert.sourceReminder?.let { reminder ->
+        BillReviewDialog(reminder, onDismiss = { reviewBill = false }, onConfirm = { log ->
+            reviewBill = false
+            onMarkHandled(log)
+        })
+    }
+
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -505,7 +459,7 @@ private fun AddRadarReminderDialog(
     var trialDays by remember { mutableIntStateOf(7) }
     var dueDayText by remember { mutableStateOf("15") }
 
-    val parsedAmount = amountText.toDoubleOrNull() ?: 0.0
+    val parsedAmount = parseCanadianAmount(amountText) ?: 0.0
     val parsedDueDay = (dueDayText.toLongOrNull() ?: 15L).coerceIn(1L, 31L)
 
     AlertDialog(

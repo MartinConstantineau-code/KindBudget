@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedContent
+import com.example.ui.components.parseCanadianAmount
+import androidx.compose.runtime.key
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -104,10 +108,13 @@ fun CalmOnboardingWizard(
     var dyslexiaSpacing by remember { mutableStateOf(profile.dyslexiaSpacing) }
     var lowStimMode by remember { mutableStateOf(profile.lowStimMode) }
     var cadence by remember { mutableStateOf(profile.currentPaydayCadence()) }
-    var incomeText by remember { mutableStateOf(profile.monthlyIncome.toInt().toString()) }
-    var loadStarterBuckets by remember { mutableStateOf(true) }
+    var incomeText by remember { mutableStateOf(if (profile.monthlyIncome > 0) java.math.BigDecimal.valueOf(profile.monthlyIncome).stripTrailingZeros().toPlainString().replace('.', java.text.DecimalFormatSymbols.getInstance().decimalSeparator) else "") }
+    var loadStarterBuckets by remember { mutableStateOf(false) }
     var coolingHours by remember { mutableLongStateOf(profile.defaultCoolingHours) }
-    var selectedJar by remember { mutableStateOf<StarterJarPreset?>(starterJars.first()) }
+    var selectedJar by remember { mutableStateOf<StarterJarPreset?>(null) }
+
+    val parsedIncome = if (incomeText.isBlank()) 0.0 else parseCanadianAmount(incomeText)
+    val validIncome = parsedIncome != null && parsedIncome.isFinite() && parsedIncome in 0.0..10_000_000.0
 
     val firstName = profile.displayName.trim().substringBefore(" ").ifEmpty { "Friend" }
 
@@ -119,7 +126,7 @@ fun CalmOnboardingWizard(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding().imePadding(),
             contentAlignment = Alignment.TopCenter
         ) {
             Column(
@@ -158,18 +165,15 @@ fun CalmOnboardingWizard(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                AnimatedContent(
-                    targetState = step,
-                    modifier = Modifier.weight(1f),
-                    label = "onboardingStep"
-                ) { currentStep ->
+                key(step) {
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .weight(1f)
+                            .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        when (currentStep) {
+                        when (step) {
                             0 -> {
                                 WizardHeader(
                                     icon = Icons.Rounded.Palette,
@@ -308,7 +312,9 @@ fun CalmOnboardingWizard(
                                 OutlinedTextField(
                                     value = incomeText,
                                     onValueChange = { incomeText = it },
-                                    label = { Text("Rough monthly spend baseline ($)") },
+                                    label = { Text(stringResource(R.string.personal_optional_budget)) },
+                                    isError = !validIncome,
+                                    supportingText = { Text(stringResource(if (validIncome) R.string.personal_optional_budget_hint else R.string.personal_invalid_budget)) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     shape = RoundedCornerShape(16.dp),
@@ -422,22 +428,21 @@ fun CalmOnboardingWizard(
                                 .weight(1f)
                                 .heightIn(min = 52.dp)
                         ) {
-                            Text("Back", maxLines = 1, softWrap = false)
+                            Text("Back")
                         }
                     }
 
                     Button(
+                        enabled = step == 0 || validIncome,
                         onClick = {
                             if (step < 2) {
                                 step += 1
                             } else {
-                                val parsedIncome = (incomeText.toDoubleOrNull() ?: profile.monthlyIncome)
-                                    .coerceIn(0.0, 10_000_000.0)
                                 onComplete(
                                     selectedPalette,
                                     dyslexiaSpacing,
                                     lowStimMode,
-                                    parsedIncome,
+                                    parsedIncome ?: 0.0,
                                     cadence,
                                     coolingHours,
                                     loadStarterBuckets,
@@ -454,16 +459,9 @@ fun CalmOnboardingWizard(
                             .testTag("onboarding_next_button")
                     ) {
                         if (step == 2) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Finish (+25 Sparks)",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Text(stringResource(R.string.personal_finish_setup))
                         } else {
-                            Text("Continue", maxLines = 1, softWrap = false)
+                            Text("Continue")
                         }
                     }
                 }

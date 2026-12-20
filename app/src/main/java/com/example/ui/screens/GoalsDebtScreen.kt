@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.parseCanadianAmount
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +57,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.stringResource
+import com.example.ui.components.PersonalSectionTabs
+import com.example.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -108,12 +114,23 @@ fun GoalsDebtScreen(
     onOpenActionHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Savings Jars, 1 = Debt Payoff
+    var selectedSegment by rememberSaveable { mutableIntStateOf(0) } // 0 = Savings Jars, 1 = Debt Payoff
     var showAddGoalDialog by remember { mutableStateOf(false) }
     var customDepositGoal by remember { mutableStateOf<SavingsGoal?>(null) }
     var showAddDebtDialog by remember { mutableStateOf(false) }
     var payingDebt by remember { mutableStateOf<DebtItem?>(null) }
 
+    var registeredOpen by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
+    var planningOpen by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
+    BackHandler(registeredOpen || planningOpen) { registeredOpen = false; planningOpen = false }
+    if (planningOpen) {
+        CanadianPlanningScreen(onBack = { planningOpen = false }, modifier = modifier)
+        return
+    }
+    if (registeredOpen) {
+        RegisteredAccountsScreen(state.profile.userId, onBack = { registeredOpen = false }, modifier = modifier)
+        return
+    }
     val extended = LocalKindBudgetColors.current
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -122,28 +139,16 @@ fun GoalsDebtScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = selectedSegment == 0,
-                        onClick = { selectedSegment = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        modifier = Modifier.testTag("segment_savings_jars")
-                    ) {
-                        Text("Savings Jars")
-                    }
-                    SegmentedButton(
-                        selected = selectedSegment == 1,
-                        onClick = { selectedSegment = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        modifier = Modifier.testTag("segment_debt_payoff")
-                    ) {
-                        Text("Debt Payoff")
-                    }
-                }
+                PersonalSectionTabs(
+                    labels = listOf(stringResource(R.string.personal_savings), stringResource(R.string.personal_debt)),
+                    tags = listOf("segment_savings_jars", "segment_debt_payoff"),
+                    selectedIndex = selectedSegment,
+                    onSelect = { selectedSegment = it }
+                )
             }
 
             if (undoStack.isNotEmpty() || redoStack.isNotEmpty()) {
@@ -160,6 +165,16 @@ fun GoalsDebtScreen(
             }
 
             if (selectedSegment == 0) {
+                item {
+                    OutlinedButton(onClick = { registeredOpen = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open_registered_accounts")) {
+                        Text(stringResource(R.string.reg_title))
+                    }
+                    OutlinedButton(onClick = { planningOpen = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open_canadian_planning")) {
+                        Text(stringResource(R.string.plan_title))
+                    }
+                }
                 // Visual Savings Garden Hero Card with Ring/Liquid Visualizer + Daily Affirmation
                 item {
                     SavingsGardenHeroCard(
@@ -575,8 +590,8 @@ private fun AddSavingsGoalDialog(
     var targetText by remember { mutableStateOf("") }
     var initialText by remember { mutableStateOf("0") }
     var selectedDatePreset by remember { mutableIntStateOf(0) } // 0=None, 1=3m, 2=6m, 3=1y, 4=Tax Day
-    val target = targetText.toDoubleOrNull()
-    val initial = initialText.toDoubleOrNull() ?: 0.0
+    val target = parseCanadianAmount(targetText)
+    val initial = parseCanadianAmount(initialText) ?: 0.0
     val valid = name.trim().isNotEmpty() && target != null && target > 0.0
     val extended = LocalKindBudgetColors.current
 
@@ -823,9 +838,9 @@ private fun AddDebtDialog(
     var minPayText by remember { mutableStateOf("35") }
     var dueDayText by remember { mutableStateOf("15") }
 
-    val balance = balanceText.toDoubleOrNull()
-    val apr = aprText.toDoubleOrNull() ?: 0.0
-    val minPay = minPayText.toDoubleOrNull() ?: 0.0
+    val balance = parseCanadianAmount(balanceText)
+    val apr = parseCanadianAmount(aprText) ?: 0.0
+    val minPay = parseCanadianAmount(minPayText) ?: 0.0
     val dueDay = (dueDayText.toLongOrNull() ?: 15L).coerceIn(1L, 31L)
     val valid = name.trim().isNotEmpty() && balance != null && balance > 0.0
 
@@ -906,7 +921,7 @@ private fun AmountInputDialog(
     onConfirm: (Double) -> Unit
 ) {
     var text by remember { mutableStateOf(initialAmount) }
-    val amount = text.toDoubleOrNull()
+    val amount = parseCanadianAmount(text)
 
     AlertDialog(
         onDismissRequest = onDismiss,
