@@ -9,6 +9,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
@@ -21,6 +23,12 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+
+data class CoachHistorySnapshot(
+    val entries: List<CoachChatEntry>,
+    val fromCache: Boolean,
+    val pendingIds: Set<String>
+)
 
 class KindBudgetRepository(
     private val db: FirebaseFirestore,
@@ -40,6 +48,8 @@ class KindBudgetRepository(
             context.applicationContext.getString(R.string.firestore_database_id)
         )
     )
+
+    fun isSignedInAs(expectedUserId: String): Boolean = auth.currentUser?.uid == expectedUserId
 
     private fun requireUserId(expectedUserId: String? = null): String {
         val uid = auth.currentUser?.uid
@@ -219,14 +229,15 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeCoachMessages(userId: String): Flow<List<CoachChatEntry>> = flow {
+    fun observeCoachMessages(userId: String, limit: Long = 80): Flow<CoachHistorySnapshot> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/coachMessages"
         emitAll(
             userDoc(uid).collection("coachMessages")
-                .snapshots()
+                .orderBy("sentAtMillis", Query.Direction.DESCENDING).limit(limit)
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
-                    snapshot.documents.mapNotNull { doc ->
+                    val entries = snapshot.documents.mapNotNull { doc ->
                         val parsed = doc.toObject(
                             CoachChatEntry::class.java,
                             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -236,6 +247,8 @@ class KindBudgetRepository(
                             ?: parsed.isUser
                         parsed.copy(isUser = fromUser)
                     }.sortedBy { it.sentAtMillis }
+                    CoachHistorySnapshot(entries, snapshot.metadata.isFromCache,
+                        snapshot.documents.filter { it.metadata.hasPendingWrites() }.map { it.id }.toSet())
                 }
                 .catch { error ->
                     handleStreamError(error, OperationType.LIST, path, uid)
@@ -673,7 +686,8 @@ class KindBudgetRepository(
             require(cleanTitle.isNotEmpty()) { "Title cannot be empty" }
             require(amount > 0.0 && amount <= 1_000_000.0) { "Amount must be positive" }
             val safeOccurredAt = occurredAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
-            val docRef = userDoc(uid).collection("transactions").document()
+            val transactions = userDoc(uid).collection("transactions")
+            val docRef = transactions.document()
             path = docRef.path
             val cleanNote = note?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
             val cleanTaxCat = if (isTaxDeductible) taxCategory?.trim()?.take(40)?.takeIf { it.isNotEmpty() } else null
@@ -695,7 +709,9 @@ class KindBudgetRepository(
             )
             @Suppress("UNCHECKED_CAST")
             val payload = rawMap.filterValues { it != null } as Map<String, Any>
-            withTimeout(FIRESTORE_TIMEOUT_MS) { docRef.set(payload).await() }
+            withTimeout(FIRESTORE_TIMEOUT_MS) {
+                docRef.set(payload).await()
+            }
             Result.success(docRef.id)
         } catch (e: TimeoutCancellationException) {
             Result.failure(IllegalStateException("Logging entry timed out — check your connection."))
@@ -1319,14 +1335,19 @@ class KindBudgetRepository(
         actionTitle: String? = null,
         actionAmount: Double? = null,
         actionCategory: String? = null,
-        sentAtMillis: Long = System.currentTimeMillis()
+        sentAtMillis: Long = System.currentTimeMillis(),
+        messageId: String? = null
     ): Result<String> {
         val cleanText = text.trim().take(4000)
         var path = "users/$userId/coachMessages"
         return try {
             val uid = requireUserId(userId)
             require(cleanText.isNotEmpty()) { "Chat message cannot be empty" }
-            val docRef = userDoc(uid).collection("coachMessages").document()
+            val messages = userDoc(uid).collection("coachMessages")
+            val docRef = if (messageId == null) messages.document() else {
+                require(messageId.isNotBlank() && '/' !in messageId) { "Invalid Coach message ID" }
+                messages.document(messageId)
+            }
             path = docRef.path
             val rawMap = mutableMapOf<String, Any?>(
                 "userId" to uid,
@@ -1337,15 +1358,33 @@ class KindBudgetRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (actionType != null && actionAmount != null && actionAmount > 0.0 && !actionTitle.isNullOrBlank()) {
+            if (!isUser && actionType != null && actionAmount != null &&
+                exactCoachCents(actionAmount) != null && !actionTitle.isNullOrBlank() &&
+                actionTitle.length <= 80 && !actionCategory.isNullOrBlank() && actionCategory.length <= 40) {
                 rawMap["actionType"] = actionType.name
-                rawMap["actionTitle"] = actionTitle.trim().take(80)
-                rawMap["actionAmount"] = actionAmount.coerceIn(0.01, 1_000_000.0)
-                rawMap["actionCategory"] = actionCategory?.trim()?.take(40)?.ifEmpty { "General" } ?: "General"
+                rawMap["actionTitle"] = actionTitle.trim()
+                rawMap["actionAmount"] = actionAmount
+                rawMap["actionCategory"] = actionCategory.trim()
             }
             @Suppress("UNCHECKED_CAST")
             val payload = rawMap.filterValues { it != null } as Map<String, Any>
-            withTimeout(FIRESTORE_TIMEOUT_MS) { docRef.set(payload).await() }
+            // A timed-out transaction may already have committed. Reusing the same
+            // message ID must not overwrite text or reopen a consumed action.
+            withTimeout(FIRESTORE_TIMEOUT_MS) {
+                db.runTransaction { tx ->
+                    val existing = tx.get(docRef)
+                    if (existing.exists()) {
+                        require(payload.filterKeys { it !in setOf("createdAt", "updatedAt", "actionExecuted") }.all { (key, value) ->
+                            val stored = existing.get(key)
+                            if (stored is Number && value is Number) stored.toDouble() == value.toDouble()
+                            else stored == value
+                        } && existing.data?.keys?.filter { it.startsWith("action") && it != "actionExecuted" }?.toSet() ==
+                            payload.keys.filter { it.startsWith("action") && it != "actionExecuted" }.toSet()) {
+                            "Coach message ID is already in use."
+                        }
+                    } else tx.set(docRef, payload)
+                }.await()
+            }
             Result.success(docRef.id)
         } catch (e: TimeoutCancellationException) {
             Result.failure(IllegalStateException("Saving chat message timed out."))
@@ -1357,20 +1396,126 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun markCoachActionExecuted(userId: String, messageId: String): Result<Unit> {
-        val path = "users/$userId/coachMessages/$messageId"
+    /**
+     * One Firestore commit for the reviewed mutation and the consumed Coach card.
+     * The model cannot choose a fallback destination or silently make a new bucket/jar.
+     */
+    suspend fun confirmCoachAction(userId: String, confirmation: CoachConfirmation): Result<CoachActionReceipt> {
+        val path = "users/$userId/coachMessages/${confirmation.messageId}"
         return try {
             val uid = requireUserId(userId)
-            require(messageId.isNotBlank()) { "Message ID is required" }
+            val draft = confirmation.validate()
+            val user = userDoc(uid)
+            val messageRef = user.collection("coachMessages").document(draft.messageId)
+            val actionId = "coach_${draft.messageId}"
+            val now = System.currentTimeMillis()
+            val timestamp = FieldValue.serverTimestamp()
             withTimeout(FIRESTORE_TIMEOUT_MS) {
-                userDoc(uid).collection("coachMessages").document(messageId).update(
-                    mapOf(
-                        "actionExecuted" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(Unit)
+                db.runTransaction { tx ->
+                    val message = tx.get(messageRef)
+                    require(message.exists() && message.getBoolean("isUser") == false &&
+                        message.getString("actionType") == draft.type.name &&
+                        message.getString("actionTitle") == draft.title &&
+                        message.getString("actionCategory") == draft.proposedCategory &&
+                        message.getDouble("actionAmount")?.let(::exactCoachCents) == draft.amountCents) { "This Coach action is no longer available." }
+                    check(message.getBoolean("actionExecuted") == false) { "This Coach action was already confirmed." }
+
+                    var savingsMajor = 0L
+                    var savingsGoalCents: Long? = null
+                    var reward = when (draft.type) {
+                        CoachActionType.LOG_SPEND -> 15L
+                        CoachActionType.SAVINGS_DEPOSIT -> 20L
+                        CoachActionType.IMPULSE_PAUSE -> 30L
+                        else -> 0L
+                    }
+                    val rewardProfile = if (reward > 0) tx.get(user) else null
+                    val target = draft.target
+                    val category = if (draft.type in listOf(CoachActionType.LOG_SPEND, CoachActionType.IMPULSE_PAUSE)) {
+                        if (target.id == "general") {
+                            require(target.name == "General")
+                            "General"
+                        } else {
+                            val snapshot = tx.get(user.collection("budgets").document(target.id))
+                            require(snapshot.exists() && snapshot.getString("name") == target.name) {
+                                "The category changed. Please review again."
+                            }
+                            target.name
+                        }
+                    } else target.name
+
+                    when (draft.type) {
+                        CoachActionType.LOG_SPEND, CoachActionType.IMPULSE_PAUSE -> {
+                            val collection = if (draft.type == CoachActionType.LOG_SPEND) "transactions" else "impulseItems"
+                            val ref = user.collection(collection).document(actionId)
+                            require(!tx.get(ref).exists()) { "This Coach record already exists." }
+                            if (draft.type == CoachActionType.IMPULSE_PAUSE) {
+                                require(rewardProfile?.exists() == true &&
+                                    rewardProfile?.getLong("defaultCoolingHours") == draft.coolingHours) {
+                                    "The pause duration changed. Review again."
+                                }
+                            }
+                            tx.set(ref, coachCreatedRecord(uid, draft, category, now))
+                        }
+                        CoachActionType.SAVINGS_DEPOSIT -> {
+                            val ref = user.collection("savingsGoals").document(target.id)
+                            val latest = tx.get(ref)
+                            require(latest.exists() && latest.getString("name") == target.name) { "The goal changed. Review again." }
+                            val prior = requireNotNull(exactStoredCoachCents(requireNotNull(latest.getDouble("currentAmount"))))
+                            val goal = requireNotNull(exactStoredCoachCents(requireNotNull(latest.getDouble("targetAmount"))))
+                            require(prior == target.expectedCents) { "The savings amount changed. Review again." }
+                            require(prior <= 1_000_000_000L - draft.amountCents) { "Deposit would exceed the savings limit." }
+                            val next = prior + draft.amountCents
+                            val previousMilestone = latest.getLong("highestMilestonePct") ?: 0L
+                            val nextMilestone = maxOf(previousMilestone, milestone(next, goal))
+                            savingsMajor = nextMilestone.takeIf { it > previousMilestone } ?: 0L
+                            savingsGoalCents = goal
+                            val micro = SavingsMilestones.newlyCrossed(
+                                (prior.toDouble() / goal).toFloat().coerceIn(0f, 1f),
+                                (next.toDouble() / goal).toFloat().coerceIn(0f, 1f))
+                            reward += when (savingsMajor) {
+                                100L -> 100L
+                                25L, 50L, 75L -> 50L
+                                else -> micro?.bonusTokens ?: 0L
+                            }
+                            tx.update(ref, mapOf("currentAmount" to BudgetMoney.dollars(next),
+                                "highestMilestonePct" to nextMilestone,
+                                "updatedAt" to timestamp))
+                        }
+                        CoachActionType.UPDATE_BUCKET_LIMIT -> {
+                            val ref = user.collection("budgets").document(target.id)
+                            val latest = tx.get(ref)
+                            require(latest.exists() && latest.getString("name") == target.name &&
+                                requireNotNull(exactStoredCoachCents(requireNotNull(latest.getDouble("monthlyLimit")))) == target.expectedCents) {
+                                "The budget limit changed. Review again."
+                            }
+                            tx.update(ref, mapOf("monthlyLimit" to draft.amount, "updatedAt" to timestamp))
+                        }
+                        CoachActionType.UPDATE_MONTHLY_BUDGET -> {
+                            require(target.id == "monthlyIncome")
+                            val latest = tx.get(user)
+                            require(latest.exists() &&
+                                requireNotNull(exactStoredCoachCents(requireNotNull(latest.getDouble("monthlyIncome")))) == target.expectedCents) {
+                                "The monthly income baseline changed. Review again."
+                            }
+                            tx.update(user, mapOf("monthlyIncome" to draft.amount, "updatedAt" to timestamp))
+                        }
+                    }
+
+                    // Couple the existing reward to the same commit; no duplicate or lost
+                    // reward on a delayed acknowledgement. The reward cap must not block money writes.
+                    val spark = rewardProfile?.getLong("sparkTokens")
+                    val total = rewardProfile?.getLong("totalTokensEarned")
+                    if (spark != null && total != null && spark in 0L..10_000_000L && total in 0L..10_000_000L) {
+                        val earned = minOf(reward, 10_000_000L - spark, 10_000_000L - total)
+                        if (earned > 0L) tx.update(user, mapOf("sparkTokens" to spark + earned,
+                            "totalTokensEarned" to total + earned, "updatedAt" to timestamp))
+                    }
+                    tx.update(messageRef, mapOf("actionExecuted" to true, "updatedAt" to timestamp))
+                    CoachActionReceipt(actionId, now, savingsMajor, savingsGoalCents)
+                }.await()
+            }.let { Result.success(it) }
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Confirmation timed out. Check the saved action before trying again."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1379,21 +1524,128 @@ class KindBudgetRepository(
         }
     }
 
+    private fun coachCreatedRecord(uid: String, draft: CoachConfirmation, category: String, now: Long): Map<String, Any> {
+        val timestamp = FieldValue.serverTimestamp()
+        return when (draft.type) {
+            CoachActionType.LOG_SPEND -> mapOf(
+                "userId" to uid, "title" to draft.title.trim(), "amount" to draft.amount,
+                "categoryId" to draft.target.id, "categoryName" to category,
+                "moodTag" to MoodTag.PLANNED.name, "note" to "Logged from Calm Coach",
+                "occurredAtMillis" to now, "entryType" to TransactionEntryType.EXPENSE.name,
+                "isPreTaxIncome" to false, "isTaxDeductible" to false,
+                "createdAt" to timestamp, "updatedAt" to timestamp
+            )
+            CoachActionType.IMPULSE_PAUSE -> mapOf(
+                "userId" to uid, "itemName" to draft.title.trim(), "estimatedPrice" to draft.amount,
+                "categoryName" to category, "reasonOne" to "Paused from Calm Coach",
+                "reasonTwo" to "Time to consider the purchase", "reasonThree" to "Review after the timer",
+                "coolingHours" to draft.coolingHours, "startedAtMillis" to now,
+                "unlockAtMillis" to now + draft.coolingHours * 3_600_000L,
+                "status" to ImpulseStatus.COOLING.name, "createdAt" to timestamp, "updatedAt" to timestamp
+            )
+            else -> error("Only new Coach records have a creation payload.")
+        }
+    }
+
+    /**
+     * Undo/redo the reviewed ledger change, never reopen the original AI card.
+     * Compare the live record before writing so later user edits are not overwritten.
+     */
+    suspend fun reverseCoachAction(
+        userId: String, confirmation: CoachConfirmation, receipt: CoachActionReceipt, undo: Boolean
+    ): Result<Unit> = try {
+        val uid = requireUserId(userId)
+        val draft = confirmation.validate()
+        val target = draft.target
+        require(receipt.id == "coach_${draft.messageId}")
+        val user = userDoc(uid)
+        withTimeout(FIRESTORE_TIMEOUT_MS) {
+            db.runTransaction { tx ->
+                val changed = "This record changed since confirmation. Review it in KindBudget instead."
+                when (draft.type) {
+                    CoachActionType.LOG_SPEND, CoachActionType.IMPULSE_PAUSE -> {
+                        val collection = if (draft.type == CoachActionType.LOG_SPEND) "transactions" else "impulseItems"
+                        val ref = user.collection(collection).document(receipt.id)
+                        val existing = tx.get(ref)
+                        val expected = coachCreatedRecord(uid, draft, target.name, receipt.occurredAtMillis)
+                        if (undo) {
+                            require(existing.exists() && expected.filterKeys { it != "createdAt" && it != "updatedAt" }
+                                .all { (key, value) ->
+                                    val actual = existing.get(key)
+                                    if (value is Number && actual is Number) actual.toDouble() == value.toDouble()
+                                    else actual == value
+                                } && existing.data?.keys == expected.keys) { changed }
+                            tx.delete(ref)
+                        } else {
+                            require(!existing.exists()) { changed }
+                            if (target.id != "general") {
+                                val category = tx.get(user.collection("budgets").document(target.id))
+                                require(category.exists() && category.getString("name") == target.name) { changed }
+                            }
+                            tx.set(ref, expected)
+                        }
+                    }
+                    CoachActionType.SAVINGS_DEPOSIT, CoachActionType.UPDATE_BUCKET_LIMIT, CoachActionType.UPDATE_MONTHLY_BUDGET -> {
+                        val before = requireNotNull(target.expectedCents)
+                        val after = if (draft.type == CoachActionType.SAVINGS_DEPOSIT) before + draft.amountCents else draft.amountCents
+                        val ref = when (draft.type) {
+                            CoachActionType.SAVINGS_DEPOSIT -> user.collection("savingsGoals").document(target.id)
+                            CoachActionType.UPDATE_BUCKET_LIMIT -> user.collection("budgets").document(target.id)
+                            else -> user
+                        }
+                        val key = when (draft.type) {
+                            CoachActionType.SAVINGS_DEPOSIT -> "currentAmount"
+                            CoachActionType.UPDATE_BUCKET_LIMIT -> "monthlyLimit"
+                            else -> "monthlyIncome"
+                        }
+                        val latest = tx.get(ref)
+                        require(latest.exists() && (draft.type == CoachActionType.UPDATE_MONTHLY_BUDGET ||
+                            latest.getString("name") == target.name) &&
+                            exactStoredCoachCents(requireNotNull(latest.getDouble(key))) == (if (undo) after else before)) { changed }
+                        val amount = if (undo) before else after
+                        val updates = mutableMapOf<String, Any>(key to BudgetMoney.dollars(amount),
+                            "updatedAt" to FieldValue.serverTimestamp())
+                        if (draft.type == CoachActionType.SAVINGS_DEPOSIT) {
+                            val goal = requireNotNull(exactStoredCoachCents(requireNotNull(latest.getDouble("targetAmount"))))
+                            updates["highestMilestonePct"] = maxOf(latest.getLong("highestMilestonePct") ?: 0L, milestone(amount, goal))
+                        }
+                        tx.update(ref, updates)
+                    }
+                }
+                Unit
+            }.await()
+        }
+        Result.success(Unit)
+    } catch (e: TimeoutCancellationException) {
+        Result.failure(IllegalStateException("Undo or redo timed out. Check your saved records before trying again."))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     suspend fun clearCoachMessages(userId: String): Result<Unit> {
         val path = "users/$userId/coachMessages"
         return try {
             val uid = requireUserId(userId)
-            val snap = withTimeout(FIRESTORE_TIMEOUT_MS) {
-                userDoc(uid).collection("coachMessages").get().await()
-            }
-            if (!snap.isEmpty) {
-                snap.documents.chunked(400).forEach { chunk ->
-                    val batch = db.batch()
-                    chunk.forEach { batch.delete(it.reference) }
-                    withTimeout(FIRESTORE_TIMEOUT_MS) { batch.commit().await() }
-                }
+            // Wait for locally queued writes and require a server view: a cached empty list is
+            // never evidence that cloud history has been erased.
+            withTimeout(FIRESTORE_TIMEOUT_MS) { db.waitForPendingWrites().await() }
+            val messages = userDoc(uid).collection("coachMessages")
+            // Page deletions, including messages outside the current visible history window.
+            var pages = 0
+            while (true) {
+                require(pages++ < 100) { "History is still changing. Retry clearing after other devices stop sending." }
+                requireUserId(uid)
+                val page = withTimeout(FIRESTORE_TIMEOUT_MS) { messages.limit(400).get(Source.SERVER).await() }
+                if (page.isEmpty) break
+                val batch = db.batch()
+                page.documents.forEach { batch.delete(it.reference) }
+                withTimeout(FIRESTORE_TIMEOUT_MS) { batch.commit().await() }
             }
             Result.success(Unit)
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Could not confirm that every message was cleared. Reconnect and retry."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

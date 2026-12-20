@@ -1,39 +1,41 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import com.example.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.ScreenShare
-import androidx.compose.material.icons.rounded.StopScreenShare
+import androidx.compose.material.icons.automirrored.rounded.ScreenShare
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -45,6 +47,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,24 +61,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.coach.ScreenGlanceSnapshot
 import com.example.ui.KindBudgetUiState
-import com.example.ui.theme.LocalKindBudgetColors
 
 private val SCREEN_GLANCE_QUICK_PROMPTS = listOf(
-    "Can I afford what's on my screen?",
-    "Should I pause this in Impulse Shield?",
-    "Log this purchase for me"
+    R.string.coach_quick_afford, R.string.coach_quick_pause, R.string.coach_quick_log
 )
 
 /**
  * Compact, expandable awareness strip showing what Calm Coach currently remembers
  * (live budget, debts, bills, patterns, remembered turns, and Live Screen Glance status).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CoachContextMemoryBanner(
     state: KindBudgetUiState.Ready,
     rememberedTurnCount: Int,
     screenGlanceActive: Boolean,
+    screenGlanceCapturing: Boolean,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     onStartScreenGlance: () -> Unit,
@@ -81,183 +83,111 @@ fun CoachContextMemoryBanner(
     onStopScreenGlance: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val extended = LocalKindBudgetColors.current
-    val summaryText = buildString {
-        if (rememberedTurnCount > 0) {
-            append("Memory: $rememberedTurnCount msgs")
-        } else {
-            append("Continuous memory ready")
-        }
-        append(" • Live budget")
-        if (screenGlanceActive) {
-            append(" • Screen Glance ON")
-        }
-    }
-
+    val memoryText = pluralStringResource(R.plurals.coach_remembered_messages, rememberedTurnCount, rememberedTurnCount)
     Surface(
-        color = if (screenGlanceActive) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        },
-        modifier = modifier.fillMaxWidth()
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp)
     ) {
         Column {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
+                modifier = Modifier.fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clickable(onClick = onToggleExpanded)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .testTag("coach_context_memory_toggle")
+                    .clickable(role = Role.Button, onClick = onToggleExpanded)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("coach_context_memory_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (screenGlanceActive) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                        )
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Rounded.Memory,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = summaryText,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "Hide coach context" else "Show coach context",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(),
-                exit = shrinkVertically()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        ContextPill("${state.budgets.size} buckets")
-                        ContextPill("${state.transactions.size} entries")
-                        if (state.savingsGoals.isNotEmpty()) {
-                            ContextPill("${state.savingsGoals.size} savings jars")
-                        }
-                        val activeDebts = state.debts.count { !it.paidOff && it.currentBalance > 0.0 }
-                        if (activeDebts > 0) {
-                            ContextPill("$activeDebts debts (${state.debtStrategy.label})")
-                        }
-                        if (state.radarSummary.alerts.isNotEmpty()) {
-                            ContextPill("${state.radarSummary.alerts.size} radar alerts")
-                        }
-                        if (state.adhdPatterns.isNotEmpty()) {
-                            ContextPill("${state.adhdPatterns.size} ADHD patterns")
-                        }
-                        ContextPill(
-                            if (rememberedTurnCount > 0) "$rememberedTurnCount remembered turns"
-                            else "Cloud memory synced"
-                        )
-                    }
-
+                Icon(Icons.Rounded.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.coach_context), style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = if (screenGlanceActive) {
-                            "Screen Glance is active. Use other apps as usual, then pull down your notification shade and tap \"Glance & Ask Coach\" anytime."
+                        if (state.confirmedEstimate) {
+                            stringResource(R.string.coach_estimate_today, formatCurrency(state.safeToSpendToday))
                         } else {
-                            "Want Coach to see a shopping cart, checkout, or bill on your phone? Turn on Live Screen Glance, or tap Share -> Ask Calm Coach from any app."
+                            stringResource(R.string.coach_estimate_unconfirmed)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (screenGlanceActive) {
-                            FilledTonalButton(
-                                onClick = onCaptureScreenNow,
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("coach_capture_screen_now_button")
-                            ) {
-                                Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Snap Now", maxLines = 1, softWrap = false)
-                            }
-                            OutlinedButton(
-                                onClick = onStopScreenGlance,
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("coach_stop_screen_glance_button")
-                            ) {
-                                Icon(Icons.Rounded.StopScreenShare, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Stop Sharing", maxLines = 1, softWrap = false)
-                            }
-                        } else {
-                            FilledTonalButton(
-                                onClick = onStartScreenGlance,
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("coach_start_screen_glance_button")
-                            ) {
-                                Icon(Icons.Rounded.ScreenShare, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("See My Screen (Live Glance)", maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
+                }
+                Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (screenGlanceActive) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ScreenShare, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.coach_screen_active), style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+                    TextButton(
+                        onClick = onStopScreenGlance,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("coach_screen_glance_toggle")
+                    ) { Text(stringResource(R.string.coach_stop_sharing)) }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun ContextPill(label: String) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+    if (expanded) {
+        AlertDialog(
+            onDismissRequest = onToggleExpanded,
+            title = { Text(stringResource(R.string.coach_context)) },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(memoryText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        listOf(
+                            pluralStringResource(R.plurals.coach_buckets, state.budgets.size, state.budgets.size),
+                            pluralStringResource(R.plurals.coach_entries, state.transactions.size, state.transactions.size),
+                            pluralStringResource(R.plurals.coach_savings_jars, state.savingsGoals.size, state.savingsGoals.size),
+                            pluralStringResource(R.plurals.coach_active_debts,
+                                state.debts.count { !it.paidOff && it.currentBalance > 0.0 },
+                                state.debts.count { !it.paidOff && it.currentBalance > 0.0 })
+                        ).joinToString("\n"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(stringResource(R.string.coach_context_memory_explainer),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(if (screenGlanceActive) R.string.coach_screen_active_hint else R.string.coach_screen_hint),
+                        style = MaterialTheme.typography.bodyMedium)
+                    if (screenGlanceActive) {
+                        FilledTonalButton(
+                            onClick = { onToggleExpanded(); onCaptureScreenNow() },
+                            enabled = !screenGlanceCapturing,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coach_capture_screen_now_button")
+                        ) {
+                            Icon(Icons.Rounded.CameraAlt, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.coach_capture_screen))
+                        }
+                        OutlinedButton(
+                            onClick = { onToggleExpanded(); onStopScreenGlance() },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coach_stop_screen_glance_button")
+                        ) { Text(stringResource(R.string.coach_stop_sharing)) }
+                    } else {
+                        FilledTonalButton(
+                            onClick = { onToggleExpanded(); onStartScreenGlance() },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coach_start_screen_glance_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ScreenShare, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.coach_start_sharing))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onToggleExpanded) { Text(stringResource(R.string.coach_close_context)) }
+            }
         )
     }
 }
@@ -273,20 +203,43 @@ fun ScreenGlanceAttachedCard(
     isResponding: Boolean,
     onAskQuickPrompt: (String) -> Unit,
     onClearSnapshot: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showQuickPrompts: Boolean = true
 ) {
     if (!isCapturing && snapshot == null) return
+    var showFullPreview by remember(snapshot?.id) { mutableStateOf(false) }
+    if (showFullPreview && snapshot != null) {
+        AlertDialog(
+            onDismissRequest = { showFullPreview = false },
+            title = { Text(stringResource(R.string.coach_screen_preview)) },
+            text = {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    snapshot.bitmap?.takeUnless { it.isRecycled }?.let { bitmap ->
+                        Image(bitmap.asImageBitmap(), contentDescription = stringResource(R.string.coach_screen_preview),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp), contentScale = ContentScale.Fit)
+                    }
+                    if (snapshot.ocrText.isNotBlank()) {
+                        Text(stringResource(R.string.coach_screen_ocr), style = MaterialTheme.typography.labelLarge)
+                        Text(snapshot.ocrText.take(3500), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(stringResource(R.string.coach_screen_consent), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showFullPreview = false }) { Text(stringResource(R.string.coach_close_context)) } }
+        )
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .testTag("coach_screen_glance_preview_card")
     ) {
-        if (isCapturing && snapshot == null) {
+        if (isCapturing) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -298,7 +251,7 @@ fun ScreenGlanceAttachedCard(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Reading your screen privately on-device...",
+                    text = stringResource(R.string.coach_screen_reading),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -320,11 +273,12 @@ fun ScreenGlanceAttachedCard(
                     if (imageBitmap != null) {
                         Image(
                             bitmap = imageBitmap,
-                            contentDescription = "Captured screen preview",
-                            contentScale = ContentScale.Crop,
+                            contentDescription = stringResource(R.string.coach_screen_preview),
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .size(width = 44.dp, height = 62.dp)
+                                .size(width = 56.dp, height = 80.dp)
                                 .clip(RoundedCornerShape(10.dp))
+                                .clickable(role = Role.Button) { showFullPreview = true }
                         )
                     } else {
                         Box(
@@ -342,9 +296,9 @@ fun ScreenGlanceAttachedCard(
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).clickable(role = Role.Button) { showFullPreview = true }) {
                         Text(
-                            text = "${snapshot.sourceLabel} ready",
+                            text = stringResource(R.string.coach_screen_preview),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -354,7 +308,7 @@ fun ScreenGlanceAttachedCard(
                         val previewSnippet = snapshot.ocrText
                             .replace(Regex("\\s+"), " ")
                             .trim()
-                            .ifBlank { "Image attached — ask anything about what's on screen." }
+                            .ifBlank { stringResource(R.string.coach_screen_attached) }
                         Text(
                             text = previewSnippet,
                             style = MaterialTheme.typography.bodySmall,
@@ -369,19 +323,26 @@ fun ScreenGlanceAttachedCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Remove screen snapshot",
+                            contentDescription = stringResource(R.string.coach_screen_remove),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                if (!isResponding) {
+                Text(
+                    stringResource(R.string.coach_screen_cloud_hint),
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!isResponding && showQuickPrompts) {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(SCREEN_GLANCE_QUICK_PROMPTS) { prompt ->
+                        items(SCREEN_GLANCE_QUICK_PROMPTS) { promptId ->
+                            val prompt = stringResource(promptId)
                             SuggestionChip(
                                 onClick = { onAskQuickPrompt(prompt) },
                                 label = {

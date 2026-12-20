@@ -1,6 +1,8 @@
 package com.example.ui
 
 import com.example.data.BudgetCategory
+import com.example.data.CoachActionReceipt
+import com.example.data.CoachConfirmation
 import com.example.data.DebtItem
 import com.example.data.ImpulseItem
 import com.example.data.MoodTag
@@ -37,6 +39,8 @@ data class UndoRecord(
 )
 
 sealed interface UndoAction {
+    data class CoachConfirmed(val confirmation: CoachConfirmation, val receipt: CoachActionReceipt) : UndoAction
+
     data class TransactionCreated(
         val transactionId: String,
         val snapshot: SpendTransaction
