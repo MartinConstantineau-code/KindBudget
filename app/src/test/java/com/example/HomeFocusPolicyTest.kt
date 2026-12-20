@@ -33,6 +33,14 @@ class HomeFocusPolicyTest {
         assertEquals(HomeNextAction.REVIEW_SPENDING, HomeFocusPolicy.nextAction(true, 0, -1.0, true))
     }
 
+    @Test fun forecastReviewDoesNotReplaceMoreUrgentActions() {
+        assertEquals(HomeNextAction.REVIEW_FORECAST, HomeFocusPolicy.nextAction(true, 0, 10.0, false, true))
+        assertEquals(HomeNextAction.REVIEW_PAYDAY_PLAN, HomeFocusPolicy.nextAction(true, 0, 10.0, true, true))
+        assertEquals(HomeNextAction.REVIEW_BILLS, HomeFocusPolicy.nextAction(true, 1, 10.0, false, true))
+        assertEquals(HomeNextAction.REVIEW_SPENDING, HomeFocusPolicy.nextAction(true, 0, -1.0, false, true))
+        assertEquals(HomeNextAction.SET_PLAN, HomeFocusPolicy.nextAction(false, 0, 0.0, false, true))
+    }
+
     @Test fun positiveFinitePlanIsRequired() {
         listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY).forEach {
             assertFalse(HomeFocusPolicy.hasPlan(it))

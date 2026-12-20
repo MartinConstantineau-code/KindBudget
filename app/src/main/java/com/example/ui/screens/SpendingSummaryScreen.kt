@@ -83,6 +83,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
+import androidx.compose.ui.res.stringResource
 import com.example.ai.AdhdPatternKind
 import com.example.ai.AdhdSpendingPattern
 import com.example.data.CsvExportUtils
@@ -132,7 +134,8 @@ fun SpendingSummaryScreen(
     onOpenQuickLog: () -> Unit,
     onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
-    showBackButton: Boolean = true
+    showBackButton: Boolean = true,
+    onOpenForecast: (() -> Unit)? = null
 ) {
     BackHandler(enabled = showBackButton, onBack = onBack)
 
@@ -300,21 +303,12 @@ fun SpendingSummaryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "Gentle Insights",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                Text(
-                                    text = "Shame-free patterns, calm charts & your weekly story",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = stringResource(R.string.personal_nav_insights),
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
                             OutlinedButton(
                                 onClick = { showExportDialog = true },
@@ -333,6 +327,14 @@ fun SpendingSummaryScreen(
                                 Text("CSV", maxLines = 1, softWrap = false)
                             }
                         }
+                    }
+                }
+
+                // Forecasts stay out of the retrospective charts and open on demand.
+                if (onOpenForecast != null) item(key = "plan_ahead") {
+                    OutlinedButton(onClick = onOpenForecast,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("insights_forecast")) {
+                        Text(stringResource(R.string.forecast_title))
                     }
                 }
 

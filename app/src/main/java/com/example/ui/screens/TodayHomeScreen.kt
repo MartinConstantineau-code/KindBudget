@@ -65,12 +65,15 @@ fun TodayHomeScreen(
     onNavigateToTransactions: () -> Unit = onNavigateToSpend,
     modifier: Modifier = Modifier,
     paydayReviewDue: Boolean = false,
-    onRetrySync: () -> Unit = {}
+    onRetrySync: () -> Unit = {},
+    forecastReviewDue: Boolean = false,
+    onOpenForecast: () -> Unit = {},
+    onReviewForecast: () -> Unit = onOpenForecast
 ) {
     val focus = HomeFocusPolicy.isFocusHome(state.profile.personalHomeMode)
     val hasPlan = HomeFocusPolicy.hasPlan(state.totalMonthlyBudget)
     val urgentCount = state.radarSummary.urgentCount
-    val next = HomeFocusPolicy.nextAction(hasPlan, urgentCount, state.remainingThisMonth, paydayReviewDue)
+    val next = HomeFocusPolicy.nextAction(hasPlan, urgentCount, state.remainingThisMonth, paydayReviewDue, forecastReviewDue)
     var toolsExpanded by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
     var planDetails by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
     var repeatFavorite by remember { mutableStateOf<FavoriteSpendTemplate?>(null) }
@@ -103,7 +106,7 @@ fun TodayHomeScreen(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
-                    Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (state.syncStatus != FinancialSyncStatus.CONFIRMED) {
                             Text(stringResource(if (state.syncStatus == FinancialSyncStatus.PENDING) R.string.reliability_pending else R.string.reliability_cached),
                                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -113,9 +116,9 @@ fun TodayHomeScreen(
                             Text(stringResource(R.string.personal_daily_budget), style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.semantics { heading() })
                             // Keep the full amount visible; no ellipsis or forced shrink-to-fit.
-                            Text(formatCurrency(state.safeToSpendToday), style = MaterialTheme.typography.displayMedium,
+                            Text(formatCurrency(state.safeToSpendToday), style = MaterialTheme.typography.displayLarge,
                                 modifier = Modifier.testTag("home_daily_budget_amount"))
-                            Text(stringResource(R.string.personal_budget_estimate), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.personal_budget_estimate), style = MaterialTheme.typography.bodySmall)
                         } else {
                             Text(stringResource(if (hasPlan || !state.totalMonthlyBudget.isFinite()) R.string.reliability_unavailable else R.string.personal_no_plan), style = MaterialTheme.typography.headlineMedium,
                                 modifier = Modifier.semantics { heading() })
@@ -152,6 +155,7 @@ fun TodayHomeScreen(
                     HomeNextAction.SET_PLAN -> R.string.personal_set_plan
                     HomeNextAction.REVIEW_SPENDING -> R.string.personal_review_spending
                     HomeNextAction.REVIEW_PAYDAY_PLAN -> R.string.payday_review_due
+                    HomeNextAction.REVIEW_FORECAST -> R.string.forecast_review_due
                     HomeNextAction.LOG_ACTIVITY -> R.string.personal_log_activity
                 }
                 val detail = when (next) {
@@ -159,30 +163,28 @@ fun TodayHomeScreen(
                     HomeNextAction.SET_PLAN -> stringResource(R.string.personal_set_plan_hint)
                     HomeNextAction.REVIEW_SPENDING -> stringResource(R.string.personal_review_spending_hint)
                     HomeNextAction.REVIEW_PAYDAY_PLAN -> stringResource(R.string.payday_review_due_hint)
+                    HomeNextAction.REVIEW_FORECAST -> stringResource(R.string.forecast_review_hint)
                     HomeNextAction.LOG_ACTIVITY -> stringResource(R.string.personal_log_hint)
                 }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(stringResource(R.string.personal_next_action), style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.semantics { heading() })
-                        Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(
-                            onClick = {
-                                when (next) {
-                                    HomeNextAction.REVIEW_BILLS -> onOpenTaxRadar()
-                                    HomeNextAction.SET_PLAN -> onOpenBudgetSetup()
-                                    HomeNextAction.REVIEW_SPENDING -> onNavigateToTransactions()
-                                    HomeNextAction.REVIEW_PAYDAY_PLAN -> onOpenFreshStart()
-                                    HomeNextAction.LOG_ACTIVITY -> onOpenQuickLog(null)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
-                                .testTag(if (next == HomeNextAction.LOG_ACTIVITY) "home_quick_log_button" else "home_next_action")
-                        ) { Text(stringResource(title)) }
-                    }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.personal_next_action), style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() })
+                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(
+                        onClick = {
+                            when (next) {
+                                HomeNextAction.REVIEW_BILLS -> onOpenTaxRadar()
+                                HomeNextAction.SET_PLAN -> onOpenBudgetSetup()
+                                HomeNextAction.REVIEW_SPENDING -> onNavigateToTransactions()
+                                HomeNextAction.REVIEW_PAYDAY_PLAN -> onOpenFreshStart()
+                                HomeNextAction.REVIEW_FORECAST -> onReviewForecast()
+                                HomeNextAction.LOG_ACTIVITY -> onOpenQuickLog(null)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
+                            .testTag(if (next == HomeNextAction.LOG_ACTIVITY) "home_quick_log_button" else "home_next_action")
+                    ) { Text(stringResource(title)) }
                 }
             }
             if (undoStack.isNotEmpty() || redoStack.isNotEmpty()) {
@@ -217,6 +219,7 @@ fun TodayHomeScreen(
                             HomeTool(R.string.personal_paused_purchases, onNavigateToShield, "home_impulse_shield")
                             HomeTool(if (state.checkedInToday) R.string.personal_check_in_done else R.string.personal_check_in, onOpenDailyCheckIn, "home_daily_checkin_chip")
                             if (next != HomeNextAction.REVIEW_PAYDAY_PLAN) HomeTool(R.string.payday_title, onOpenFreshStart, "home_fresh_start")
+                            HomeTool(R.string.forecast_title, onOpenForecast, "home_forecast")
                             HomeTool(R.string.personal_action_history, onOpenActionHistory, "home_action_history")
                             if (state.profile.showLoggingStrip) {
                                 if (state.favoriteSpends.isNotEmpty()) {

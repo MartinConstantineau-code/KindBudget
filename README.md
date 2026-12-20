@@ -1,0 +1,71 @@
+# KindBudget
+
+KindBudget is a personal Android budgeting and financial-planning app designed around a calm,
+low-stimulation experience. It uses Jetpack Compose, Kotlin and Firebase, and is intentionally
+not a bank, broker, tax-filing service or automated financial adviser.
+
+## Product guide
+
+- **Today** — a daily budget estimate and one contextual next action. Expand details or other
+  tools only when needed.
+- **Activity** — spending, income, refunds and budget categories.
+- **Goals** — savings, debts and contribution tracking.
+- **Insights** — retrospective spending patterns, exports and a link to **Plan ahead**.
+- **Coach** — optional assistance; plans and registered contribution records stay out of the
+  new forecast workflow's AI context.
+
+**Plan ahead** (Phase 7) is available from Today → Other tools, or Insights → Plan ahead.
+Enter a starting cash amount and dated assumptions to explore the next 7, 30 or 60 days.
+A plan is not a transaction: nothing is transferred, paid, invested or added to the recorded
+monthly budget. The preview is only as complete as the entered assumptions.
+
+## Developer documentation
+
+| Phase | Documentation |
+| --- | --- |
+| 1 | [Canadian foundation](docs/canada-phase-1.md) |
+| 2 | [Registered accounts and regional references](docs/canada-phase-2.md) |
+| 3 | [Private Canadian planning tools](docs/canada-phase-3.md) |
+| 4 | [Personal-first experience](docs/personal-first-phase-4.md) |
+| 5 | [Payday and bill workflows](docs/personal-workflows-phase-5.md) |
+| 6 | [Daily-use reliability and recovery](docs/personal-reliability-phase-6.md) |
+| 7 | [Forecasts, dated plans and goal pacing](docs/personal-forecast-phase-7.md) |
+| UI | [Calm design and accessibility guide](docs/design-guide.md) |
+
+## Project structure
+
+- `app/src/main/java/com/example/finance/`: pure financial domain calculations.
+- `app/src/main/java/com/example/data/`: owner-scoped Firebase repositories and records.
+- `app/src/main/java/com/example/ui/`: Compose screens, interaction policy and theme.
+- `app/src/main/res/values*/`: English and Canadian French strings and resources.
+- `firestore.rules` / `firebase-blueprint.json`: access rules and data schema.
+- `app/src/test/` / `firestore.test.js`: Kotlin and Firestore rules regression coverage.
+- `scripts/`: static consistency checks.
+
+## Local validation
+
+Use the repository's configured JDK, Android SDK and Firebase test project. Do not put real
+financial records or secrets in fixtures.
+
+```sh
+python scripts/check-personal-ui.py
+python scripts/check-payday-plan.py
+python scripts/check-reliability.py
+python scripts/check-forecast.py
+./gradlew testDebugUnitTest assembleDebug
+node --check firestore.test.js
+```
+
+Install the Firebase rules test dependencies and run `node --test firestore.test.js` against a
+local Firestore emulator (see the test file for its environment variables). Validate with a
+synthetic account, then test on an Android device; do not publish Phase 7 to a production
+backend before the new rules and tests have been verified.
+
+In Android Studio, open `TodayPreview.kt` or the previews in `PersonalForecastScreen.kt` to
+inspect light, dark and large-text samples without authentication or actual financial data.
+The previews are source-level aids, not proof of rendered accessibility.
+
+Phase 7 source changes have passed static validation, APK compilation, unit tests, Android
+lint and Firestore emulator rules tests in branch validation. Production Firebase behavior,
+real-device rendering and accessibility validation still require a configured test project
+and device.

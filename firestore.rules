@@ -344,6 +344,18 @@ service cloud.firestore {
                isValidPaydayCents(data.otherInvestmentsCents);
     }
 
+    function isValidForecastEvent(data, userId) {
+      return data.keys().hasAll(['userId', 'title', 'dateDay', 'kind', 'amountCents', 'reviewed', 'revision', 'editToken', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'title', 'dateDay', 'kind', 'amountCents', 'reviewed', 'revision', 'editToken', 'createdAt', 'updatedAt']) &&
+             data.userId == userId && data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.dateDay is int && data.dateDay >= 10957 && data.dateDay <= 47846 &&
+             data.kind in ['EXPENSE', 'INCOME', 'TAX_RESERVE', 'SAVINGS', 'TFSA', 'FHSA', 'RRSP'] &&
+             data.amountCents is int && data.amountCents >= 1 && data.amountCents <= 1000000000 &&
+             data.reviewed is bool && data.revision is int && data.revision >= 1 && data.revision <= 1000000000 &&
+             data.editToken is string && data.editToken.matches('^[a-f0-9]{32}$') &&
+             isValidTimestamp(data.createdAt) && isValidTimestamp(data.updatedAt);
+    }
+
     // --- USER ROOT & SUBCOLLECTIONS ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -392,6 +404,17 @@ service cloud.firestore {
         allow update: if isOwner(userId) && isValidId(userId) && planId == 'current' &&
           isValidPaydayPlan(incoming()) && incoming().revision == existing().revision + 1 && incoming().editToken != existing().editToken;
         allow delete: if isOwner(userId) && isValidId(userId) && planId == 'current';
+      }
+
+      // Date-based assumptions, never real money movements.
+      match /plannedEvents/{eventId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(eventId) &&
+          isValidForecastEvent(incoming(), userId) && incoming().revision == 1;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(eventId) &&
+          isValidForecastEvent(incoming(), userId) && incoming().createdAt == existing().createdAt &&
+          incoming().revision == existing().revision + 1 && incoming().editToken != existing().editToken;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(eventId);
       }
 
       // Budget Categories

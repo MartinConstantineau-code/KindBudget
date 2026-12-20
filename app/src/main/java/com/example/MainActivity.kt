@@ -96,6 +96,10 @@ import com.example.coach.ScreenGlanceStateHolder
 import com.example.data.CalmPalette
 import com.example.data.KindBudgetRepository
 import com.example.data.PaydayPlanRepository
+import com.example.data.ForecastEventRepository
+import com.example.data.ForecastEventsState
+import com.example.finance.PersonalForecast
+import com.example.ui.screens.PersonalForecastScreen
 import com.example.data.MoodTag
 import com.example.data.ThemeMode
 import com.example.data.TransactionEntryType
@@ -367,6 +371,29 @@ private fun KindBudgetAuthenticatedShell(
         }
     }
 
+    // Forecast writes are isolated from the financial ledger and the home estimate.
+    val forecastRepository = remember(context, currentUserId) { ForecastEventRepository(context, currentUserId) }
+    var forecastState by remember(currentUserId) { mutableStateOf<ForecastEventsState?>(null) }
+    var forecastError by remember(currentUserId) { mutableStateOf(false) }
+    var forecastRetry by remember(currentUserId) { mutableIntStateOf(0) }
+    LaunchedEffect(currentUserId, readyState != null, forecastRetry) {
+        forecastState = null
+        forecastError = false
+        if (readyState != null) {
+            try {
+                forecastRepository.observe().collect {
+                    forecastState = it
+                    forecastError = false
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                forecastState = null
+                forecastError = true
+            }
+        }
+    }
+
     var previewPalette by remember { mutableStateOf<CalmPalette?>(null) }
     var previewDyslexia by remember { mutableStateOf<Boolean?>(null) }
     var previewLowStim by remember { mutableStateOf<Boolean?>(null) }
@@ -413,6 +440,12 @@ private fun KindBudgetAuthenticatedShell(
     var showImpulsePauseSheet by remember { mutableStateOf(false) }
     var showFreshStartSheet by remember { mutableStateOf(false) }
     var showPaydayPlan by rememberSaveable { mutableStateOf(false) }
+    var showForecast by remember(currentUserId) { mutableStateOf(false) }
+    var forecastItemsFirst by remember(currentUserId) { mutableStateOf(false) }
+    fun openForecast(itemsFirst: Boolean = false) {
+        forecastItemsFirst = itemsFirst
+        showForecast = true
+    }
     var showFinanceBackup by remember { mutableStateOf(false) }
     var showDailyCheckInSheet by remember { mutableStateOf(false) }
     var showActionHistorySheet by remember { mutableStateOf(false) }
@@ -480,6 +513,7 @@ private fun KindBudgetAuthenticatedShell(
             showTaxRadar = false
             showSmartDropSheet = false
             showPaydayPlan = false
+            showForecast = false
             activeTab = MainTab.COACH
         }
     }
@@ -493,6 +527,7 @@ private fun KindBudgetAuthenticatedShell(
         if (drop.routeToCoach) {
             showSmartDropSheet = false
             showPaydayPlan = false
+            showForecast = false
             activeTab = MainTab.COACH
             viewModel.loadSharedScreenForCoach(context, drop.uris, drop.sharedText)
         } else {
@@ -702,6 +737,17 @@ private fun KindBudgetAuthenticatedShell(
                     } else if (showFinanceBackup) {
                         com.example.ui.screens.FinanceBackupScreen(currentUserId, onBack = { showFinanceBackup = false },
                             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding())
+                    } else if (showForecast) {
+                        PersonalForecastScreen(
+                            state = current,
+                            remote = forecastState,
+                            loadError = forecastError,
+                            repository = forecastRepository,
+                            onRetry = { forecastState = null; forecastRetry++ },
+                            onBack = { showForecast = false },
+                            openItemsFirst = forecastItemsFirst,
+                            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                        )
                     } else if (showPaydayPlan) {
                         PaydayPlanScreen(
                             state = current,
@@ -918,6 +964,11 @@ private fun KindBudgetAuthenticatedShell(
                                                     state = current,
                                                     onRetrySync = viewModel::retrySync,
                                                     paydayReviewDue = confirmedPaydayThrough?.isBefore(java.time.LocalDate.now()) == true,
+                                                    forecastReviewDue = current.syncStatus == com.example.data.FinancialSyncStatus.CONFIRMED && forecastState?.takeIf { it.serverConfirmed }?.let {
+                                                        PersonalForecast.reviewDue(it.records.map { row -> row.event }, java.time.LocalDate.now())
+                                                    } == true,
+                                                    onOpenForecast = { openForecast() },
+                                                    onReviewForecast = { openForecast(true) },
                                                     onToggleFocusMode = { viewModel.toggleFocusMode(it) },
                                                     onOpenDailyCheckIn = { showDailyCheckInSheet = true },
                                                     onLogNoSpendWin = { viewModel.completeDailyCheckIn(noSpendDay = true) },
@@ -1061,7 +1112,8 @@ private fun KindBudgetAuthenticatedShell(
                                                     onShowMessage = { msg ->
                                                         scope.launch { snackbarHostState.showSnackbar(msg) }
                                                     },
-                                                    showBackButton = false
+                                                    showBackButton = false,
+                                                    onOpenForecast = { openForecast() }
                                                 )
 
                                                 MainTab.COACH -> {

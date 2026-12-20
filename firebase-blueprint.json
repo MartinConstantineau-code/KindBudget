@@ -1,5 +1,24 @@
 {
   "entities": {
+    "ForecastEvent": {
+      "title": "ForecastEvent",
+      "description": "Owner-only dated planning assumption, never a ledger transaction or account operation.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "dateDay": { "type": "integer", "minimum": 10957, "maximum": 47846 },
+        "kind": { "type": "string", "enum": ["EXPENSE", "INCOME", "TAX_RESERVE", "SAVINGS", "TFSA", "FHSA", "RRSP"] },
+        "amountCents": { "type": "integer", "minimum": 1, "maximum": 1000000000 },
+        "reviewed": { "type": "boolean" },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 1000000000 },
+        "editToken": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "dateDay", "kind", "amountCents", "reviewed", "revision", "editToken", "createdAt", "updatedAt"]
+    },
     "PaydayPlan": {
       "title": "PaydayPlan",
       "description": "One owner-only planning snapshot with integer CAD cents, dates as epoch days (through inclusive), and optimistic edit version; no financial activity is recorded.",
@@ -410,6 +429,10 @@
     }
   },
   "firestore": {
+    "/users/{userId}/plannedEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ForecastEvent" },
+      "description": "Manual dated income and outflow scenarios. Never changes transactions, balances, contribution room or monthly plan."
+    },
     "/users/{userId}/paydayPlans/current": {
       "schema": { "$ref": "#/entities/PaydayPlan" },
       "description": "Single private saved cash allocation plan; does not modify any monthly budget or registered account."
