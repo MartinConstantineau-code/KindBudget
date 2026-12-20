@@ -13,6 +13,21 @@ import java.util.Date
 
 internal data class BackupPreview(val backup: FinanceBackup, val missing: Int, val existing: Int)
 
+internal fun backupRestorePayload(record: BackupRecord, uid: String): Map<String, Any?> {
+    val decoded = record.fields.mapValues { (key, value) ->
+        when (key) {
+            "createdAt", "updatedAt" -> Timestamp(Date((value as Number).toLong()))
+            "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents", "dateDay", "revision" ->
+                (value as Number).toLong()
+            else -> value
+        }
+    }
+    // Firestore forecast create rules start recreated documents at revision 1; the original
+    // edit token is harmless because a missing document has no concurrent version to protect.
+    val normalized = if (record.collection == BackupCollection.FORECAST_EVENTS) decoded + ("revision" to 1L) else decoded
+    return if (record.collection.registered) normalized else normalized + ("userId" to uid)
+}
+
 /** All restored documents must still pass the ordinary owner-only Firestore create rules. */
 internal class FinanceBackupRepository(context: Context, private val uid: String) {
     private val db = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
@@ -68,18 +83,6 @@ internal class FinanceBackupRepository(context: Context, private val uid: String
         return BackupPreview(backup, backup.records.size - existing, existing)
     }
 
-    private fun payload(record: BackupRecord): Map<String, Any?> {
-        val decoded = record.fields.mapValues { (key, value) ->
-            when (key) {
-                "createdAt", "updatedAt" -> Timestamp(Date((value as Number).toLong()))
-                "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents" ->
-                    (value as Number).toLong()
-                else -> value
-            }
-        }
-        return if (record.collection.registered) decoded else decoded + ("userId" to uid)
-    }
-
     /** Create missing IDs only; existing data wins, including changes made after preview.
      * Registered accounts are committed before entries (rules require pre-existing accounts).
      * Clear the matching room check in the same transaction as each restored entry.
@@ -106,7 +109,7 @@ internal class FinanceBackupRepository(context: Context, private val uid: String
                             tx.get(room)
                             tx.delete(room)
                         }
-                        missing.forEach { row -> tx.set(records.document(row.id), payload(row)) }
+                        missing.forEach { row -> tx.set(records.document(row.id), backupRestorePayload(row, uid)) }
                         missing.size
                     }.await()
                 }

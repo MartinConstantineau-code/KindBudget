@@ -97,10 +97,12 @@ daily budget, reminders or notifications.
 Only server-confirmed plan records can be edited; previews additionally require confirmed
 main financial data. Registered estimates require their own confirmed state. Opening cash,
 reference selections and computed scenarios are not persisted; closing the screen discards
-them. Signed-out state is keyed by owner. New planning records are deliberately excluded
-from the Phase 6 encrypted backup and CSV exports, widget and AI requests. Past planned
-items do not expire automatically; delete them when no longer wanted. There is no bank
-integration, cloud AI forecast or background notification.
+them. Signed-out state is keyed by owner. New planning records are included in the
+Phase 6 encrypted backup, but remain excluded from CSV exports, the widget and AI requests.
+Restore recreates missing item IDs only; user-facing dates, amounts, kinds and Reviewed status
+are retained while the internal revision counter restarts at 1 because the recreated document is new.
+Past planned items do not expire automatically; delete them when no longer wanted. There is
+no bank integration, cloud AI forecast or background notification.
 
 ## Deployment and test checklist
 

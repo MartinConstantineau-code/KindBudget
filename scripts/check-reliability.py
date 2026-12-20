@@ -42,8 +42,10 @@ assert "val missing = chunk.filter { !tx.get(records.document(it.id)).exists() }
 assert 'tx.delete(room)' in backup and '"room" -> continue' in backup
 codec = (java / "data/FinanceBackupCodec.kt").read_text()
 assert '"AES/GCM/NoPadding"' in codec and "600_000" in codec and 'cipher.updateAAD' in codec
+assert 'FORECAST_EVENTS("plannedEvents"' in codec and '"reviewed", "revision", "editToken"' in codec
+assert '"revision" to 1L' in backup
 assert "android:allowBackup=\"false\"" in (root / "app/src/main/AndroidManifest.xml").read_text()
 for path in ["backup_rules.xml", "data_extraction_rules.xml"]:
     ET.parse(res / "xml" / path)
 print(f"PASS: {len(keys)} bilingual reliability/backup strings, placeholders and reference parity")
-print("PASS: 7 metadata-aware streams, 5 transactional balance changes, scoped create-only backup and backup exclusion structure")
+print("PASS: 7 metadata-aware streams, 5 transactional balance changes, scoped create-only backup and backup inclusion/exclusion structure")
