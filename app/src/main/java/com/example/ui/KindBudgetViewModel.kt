@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -26,6 +27,7 @@ import com.example.ai.SmartDropHistoryStore
 import com.example.ai.SmartDropPlan
 import com.example.ai.UniversalDropPayload
 import com.example.ai.UniversalMediaExtractor
+import com.example.ai.isCompleteForCoach
 import com.example.finance.BudgetMoney
 import com.example.data.FinancialSnapshot
 import com.example.data.FinancialSyncStatus
@@ -42,6 +44,9 @@ import com.example.data.CashAccount
 import com.example.data.CashAccountRepository
 import com.example.data.CashAccountType
 import com.example.data.CoachActionType
+import com.example.data.CoachConfirmation
+import com.example.data.CoachHistorySnapshot
+import com.example.data.exactCoachCents
 import com.example.data.CoachChatEntry
 import com.example.data.DebtItem
 import com.example.data.DebtStrategy
@@ -89,6 +94,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.UUID
@@ -100,11 +106,22 @@ data class CoachChatMessage(
     val isStreaming: Boolean = false,
     val isError: Boolean = false,
     val retryPrompt: String? = null,
+    val retryUserMessageId: String? = null,
     val suggestedAction: CoachSuggestedAction? = null,
     val actionExecuted: Boolean = false,
     val isExecutingAction: Boolean = false,
-    val isPersisted: Boolean = false
+    val isPersisted: Boolean = false,
+    val saveUnconfirmed: Boolean = false,
+    val sentAtMillis: Long = 0L
 )
+
+/** Firestore may echo a write before the awaiting coroutine resumes, or much later. */
+internal fun mergeCoachMessages(
+    persisted: List<CoachChatMessage>,
+    pending: List<CoachChatMessage>
+): List<CoachChatMessage> = (persisted.filter { it.isPersisted } + pending + persisted)
+    .distinctBy { it.id }
+    .sortedWith(compareBy<CoachChatMessage> { it.sentAtMillis }.thenBy { it.id })
 
 /**
  * Single-flight execution guard for Calm Coach 1-tap action cards.
@@ -484,8 +501,12 @@ class KindBudgetViewModel(
     private val appearanceStore: AppearancePreferencesStore? = null,
     private val cashAccountRepository: CashAccountRepository? = null,
     private val recurringRuleRepository: RecurringRuleRepository? = null,
-    private val homeQuickPinStore: HomeQuickPinStore? = null
+    private val homeQuickPinStore: HomeQuickPinStore? = null,
+    coachContext: Context? = null
 ) : ViewModel() {
+
+    @SuppressLint("StaticFieldLeak")
+    private val coachAppContext = coachContext?.applicationContext
 
     private val _appearanceOverrides = MutableStateFlow(
         appearanceStore?.loadForUser(currentUserId) ?: AppearancePreferences()
@@ -508,6 +529,11 @@ class KindBudgetViewModel(
     private val _syncAttempt = MutableStateFlow(0)
     private var brainDumpJob: Job? = null
     private var coachChatJob: Job? = null
+    private var coachRequestGeneration = 0L
+    private val _isClearingCoachChat = MutableStateFlow(false)
+    val clearingCoachChat: StateFlow<Boolean> = _isClearingCoachChat.asStateFlow()
+    private val isClearingCoachChat: Boolean get() = _isClearingCoachChat.value
+    private var sharedCoachJob: Job? = null
     private var smartDropJob: Job? = null
 
     private val _debtStrategy = MutableStateFlow(DebtStrategy.SNOWBALL)
@@ -572,11 +598,46 @@ class KindBudgetViewModel(
     private var localAiDownloadJob: Job? = null
 
     private val coachActionGuard = CoachActionExecutionGuard()
+    private val coachHistoryLimit = MutableStateFlow(80L)
+    private val coachHistoryRefresh = MutableStateFlow(0)
+    private var coachHistoryResetPending = false
+    private var lastCoachHistory = CoachHistorySnapshot(emptyList(), true, emptySet())
+    private val acknowledgedCoachIds = mutableSetOf<String>()
+    private val _coachHistoryUnavailable = MutableStateFlow(true)
+    val coachHistoryUnavailable: StateFlow<Boolean> = _coachHistoryUnavailable.asStateFlow()
+    private val _coachHasEarlier = MutableStateFlow(false)
+    val coachHasEarlier: StateFlow<Boolean> = _coachHasEarlier.asStateFlow()
+
+    fun loadEarlierCoachMessages() {
+        if (_coachHasEarlier.value && !_coachHistoryUnavailable.value && !isClearingCoachChat) {
+            _coachHasEarlier.value = false
+            coachHistoryLimit.value += 80
+        }
+    }
+
+    fun retryCoachHistory() { coachHistoryRefresh.value += 1 }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val coachMessages: StateFlow<List<CoachChatMessage>> = _syncAttempt.flatMapLatest {
+    val coachMessages: StateFlow<List<CoachChatMessage>> =
+        combine(_syncAttempt, coachHistoryLimit, coachHistoryRefresh) { _, limit, refresh -> limit to refresh }
+        .flatMapLatest { (limit, refresh) ->
         combine(
-            repository.observeCoachMessages(currentUserId).catch { emit(emptyList()) },
+            repository.observeCoachMessages(currentUserId, limit).map { snapshot ->
+                if (refresh != coachHistoryRefresh.value ||
+                    !repository.isSignedInAs(currentUserId) || (coachHistoryResetPending && snapshot.fromCache)) {
+                    _coachHistoryUnavailable.value = true
+                    return@map CoachHistorySnapshot(emptyList(), true, emptySet())
+                }
+                if (!snapshot.fromCache) coachHistoryResetPending = false
+                if (!snapshot.fromCache || snapshot.entries.isNotEmpty()) lastCoachHistory = snapshot
+                _coachHistoryUnavailable.value = snapshot.fromCache
+                _coachHasEarlier.value = !snapshot.fromCache && snapshot.entries.size.toLong() >= limit
+                if (snapshot.fromCache && snapshot.entries.isEmpty()) lastCoachHistory.copy(fromCache = true) else snapshot
+            }.catch {
+                _coachHistoryUnavailable.value = true
+                _coachHasEarlier.value = false
+                emit(lastCoachHistory.copy(fromCache = true))
+            },
             _pendingCoachMessages,
             coachActionGuard.inFlightIds,
             coachActionGuard.completedIds
@@ -584,13 +645,13 @@ class KindBudgetViewModel(
             val greeting = createCoachGreeting(
                 (uiState.value as? KindBudgetUiState.Ready)?.profile?.displayName ?: initialDisplayNameValue
             )
-            val mapped = persisted.map { entry ->
+            val mapped = persisted.entries.map { entry ->
                 val actionType = entry.parsedActionType()
-                val action = if (actionType != null && !entry.actionTitle.isNullOrBlank() && (entry.actionAmount ?: 0.0) > 0.0) {
+                val action = if (!entry.isUser && actionType != null && !entry.actionTitle.isNullOrBlank() && entry.actionAmount?.let(::exactCoachCents) != null) {
                     CoachSuggestedAction(
                         type = actionType,
                         title = entry.actionTitle,
-                        amount = entry.actionAmount ?: 0.0,
+                        amount = entry.actionAmount,
                         categoryName = entry.actionCategory ?: "General"
                     )
                 } else null
@@ -601,16 +662,27 @@ class KindBudgetViewModel(
                     suggestedAction = action,
                     actionExecuted = entry.actionExecuted || entry.id in completedIds,
                     isExecutingAction = entry.id in inFlightIds,
-                    isPersisted = true
+                    isPersisted = !persisted.fromCache && entry.id !in persisted.pendingIds,
+                    sentAtMillis = entry.sentAtMillis
                 )
             }
-            val mappedPending = pending.map { msg ->
+            // Acknowledge only in the same combine emission that includes the server copy.
+            // Never remove an optimistic bubble before that copy is ready to render.
+            if (!persisted.fromCache && refresh == coachHistoryRefresh.value) {
+                val pendingIds = pending.mapTo(mutableSetOf()) { it.id }
+                acknowledgedCoachIds.retainAll(pendingIds)
+                acknowledgedCoachIds.addAll(persisted.entries.map { it.id }.filter {
+                    it in pendingIds && it !in persisted.pendingIds
+                })
+            }
+            val mappedPending = pending.filterNot { it.id in acknowledgedCoachIds }.map { msg ->
                 msg.copy(
                     actionExecuted = msg.actionExecuted || msg.id in completedIds,
                     isExecutingAction = msg.id in inFlightIds
                 )
             }
-            listOf(greeting) + mapped + mappedPending
+            if (refresh != coachHistoryRefresh.value || !repository.isSignedInAs(currentUserId)) listOf(greeting)
+            else listOf(greeting) + mergeCoachMessages(mapped, mappedPending)
         }
     }.stateIn(
         scope = viewModelScope,
@@ -2695,29 +2767,46 @@ class KindBudgetViewModel(
 
     // --- NATIVE CALM MONEY COACH CHATBOT (CLOUD PERSISTED + LIVE SCREEN GLANCE + ACTION CARDS) ---
 
+    private fun coachText(id: Int, fallback: String, vararg args: Any): String =
+        coachAppContext?.getString(id, *args) ?: fallback
+
     fun loadSharedScreenForCoach(
         context: Context,
         uris: List<Uri>,
         sharedText: String?
     ) {
         val appContext = context.applicationContext
-        ScreenGlanceStateHolder.setCapturing(true)
-        viewModelScope.launch {
+        if (!repository.isSignedInAs(currentUserId)) return
+        if (uris.size > 1) {
+            sharedCoachJob?.cancel()
+            ScreenGlanceStateHolder.clearSnapshot()
+            ScreenGlanceStateHolder.setStatusNotice(appContext.getString(com.example.R.string.coach_share_multiple))
+            return
+        }
+        sharedCoachJob?.cancel()
+        val captureGeneration = ScreenGlanceStateHolder.beginCapture()
+        sharedCoachJob = viewModelScope.launch {
             try {
                 val payload = UniversalMediaExtractor.extractFromUris(
                     context = appContext,
                     uris = uris,
                     extraSharedText = sharedText
                 )
+                if (!repository.isSignedInAs(currentUserId) || !ScreenGlanceStateHolder.isCurrentCapture(captureGeneration)) return@launch
                 if (payload.detectedCanadianDocuments().isNotEmpty()) {
                     ScreenGlanceStateHolder.clearSnapshot()
                     ScreenGlanceStateHolder.setStatusNotice(appContext.getString(com.example.R.string.plan_doc_coach_blocked))
                     return@launch
                 }
+                val expectedSources = uris.size + if (sharedText.isNullOrBlank()) 0 else 1
+                if (!payload.isCompleteForCoach(expectedSources, 1, 3500)) {
+                    ScreenGlanceStateHolder.failCapture(captureGeneration, appContext.getString(com.example.R.string.coach_attachment_incomplete))
+                    return@launch
+                }
                 val firstBitmap = payload.visualBitmaps.firstOrNull()
-                val combinedOcr = payload.combinedText.trim().take(4000)
+                val combinedOcr = payload.combinedText.trim()
                 if (firstBitmap != null || combinedOcr.isNotBlank()) {
-                    ScreenGlanceStateHolder.updateSnapshot(
+                    ScreenGlanceStateHolder.completeCapture(captureGeneration,
                         ScreenGlanceSnapshot(
                             bitmap = firstBitmap,
                             ocrText = combinedOcr,
@@ -2726,13 +2815,14 @@ class KindBudgetViewModel(
                         )
                     )
                 } else {
-                    ScreenGlanceStateHolder.setStatusNotice("Couldn't read that shared item — try attaching a screenshot directly.")
+                    ScreenGlanceStateHolder.setStatusNotice(coachText(com.example.R.string.coach_share_unreadable, "Couldn't read that shared item — try attaching a screenshot directly."))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to load shared content into Calm Coach", e)
-                ScreenGlanceStateHolder.setStatusNotice("Couldn't open that shared screen — try attaching it directly.")
+                if (ScreenGlanceStateHolder.isCurrentCapture(captureGeneration))
+                    ScreenGlanceStateHolder.setStatusNotice(coachText(com.example.R.string.coach_share_unreadable, "Couldn't open that shared screen — try attaching it directly."))
             }
         }
     }
@@ -2742,32 +2832,47 @@ class KindBudgetViewModel(
         attachmentUris: List<Uri> = emptyList(),
         context: Context? = null,
         screenSnapshot: ScreenGlanceSnapshot? = null,
-        skipUserPersistence: Boolean = false
-    ) {
+        skipUserPersistence: Boolean = false,
+        retryUserMessageId: String? = null
+    ): Boolean {
         val trimmed = rawMessage.trim()
-        if (trimmed.isEmpty() && attachmentUris.isEmpty() && screenSnapshot == null) return
-        val state = uiState.value as? KindBudgetUiState.Ready ?: return
+        if (trimmed.length > 3800) return false
+        if (screenSnapshot != null && ScreenGlanceStateHolder.latestSnapshot.value?.id != screenSnapshot.id) return false
+        if (trimmed.isEmpty() && attachmentUris.isEmpty() && screenSnapshot == null) return false
+        val state = uiState.value as? KindBudgetUiState.Ready ?: return false
+        if (_isCoachResponding.value || isClearingCoachChat || coachHistoryResetPending || coachChatJob?.isCompleted == false ||
+            !repository.isSignedInAs(currentUserId)) return false
+        if (_coachHistoryUnavailable.value) {
+            emitToast(coachText(com.example.R.string.coach_action_sync, "Records unavailable. Reconnect and retry."))
+            return false
+        }
+        if (attachmentUris.isNotEmpty() && context == null) return false
+        if (attachmentUris.size > 4 || (screenSnapshot != null && attachmentUris.isNotEmpty())) return false
+        val currentHistory = coachMessages.value.drop(1).filter { !it.isError && !it.isStreaming && it.text.isNotBlank() }
+        val retryTurn = retryUserMessageId?.let { id -> currentHistory.lastOrNull()?.takeIf { it.id == id && it.isUser } }
+        if (retryUserMessageId != null && retryTurn == null) return false
+        if (skipUserPersistence && (retryTurn == null || retryTurn.saveUnconfirmed)) return false
 
-        coachChatJob?.cancel()
+        val requestGeneration = ++coachRequestGeneration
+        val hasMedia = attachmentUris.isNotEmpty() || screenSnapshot != null
+        val canRetryText = !hasMedia
 
-        val rawHistory = coachMessages.value
-            .drop(1) // Skip welcome greeting so Gemini gets genuine turns
-            .filter { !it.isError && !it.isStreaming && it.text.isNotBlank() }
+        val rawHistory = currentHistory
+            .filter { it.isPersisted && !it.saveUnconfirmed && it.id != retryUserMessageId }
+            .takeLast(42)
             .map { CoachChatTurn(isUser = it.isUser, text = it.text) }
 
         // If retrying an unanswered prompt, drop the trailing duplicate user turn so we don't repeat it
-        val priorHistory = if (skipUserPersistence && rawHistory.lastOrNull()?.isUser == true) {
-            rawHistory.dropLast(1)
-        } else {
-            rawHistory
-        }
+        val priorHistory = rawHistory
 
         val botId = UUID.randomUUID().toString()
-        val now = System.currentTimeMillis()
+        val now = maxOf(System.currentTimeMillis(), (currentHistory.lastOrNull()?.sentAtMillis ?: 0L)
+            .coerceAtMost(Long.MAX_VALUE - 2L) + 1L)
+        val userSentAt = retryTurn?.sentAtMillis ?: now
         val effectivePrompt = when {
             trimmed.isNotEmpty() -> trimmed
-            screenSnapshot != null -> "Can you look at what's on my screen right now and give me calm, shame-free advice based on my budget?"
-            else -> "Can you look at what I attached and help me make sense of it calmly?"
+            screenSnapshot != null -> coachText(com.example.R.string.coach_default_screen_prompt, "Can you look at what's on my screen right now and give me calm, shame-free advice based on my budget?")
+            else -> coachText(com.example.R.string.coach_default_file_prompt, "Can you look at what I attached and help me make sense of it calmly?")
         }
         val persistedUserText = buildString {
             if (screenSnapshot != null) {
@@ -2780,16 +2885,21 @@ class KindBudgetViewModel(
             append(effectivePrompt)
         }
 
-        _pendingCoachMessages.value = listOf(
+        val userMessageId = retryUserMessageId ?: UUID.randomUUID().toString()
+        val persistedIds = acknowledgedCoachIds.toSet()
+        _pendingCoachMessages.value = _pendingCoachMessages.value.filterNot {
+            it.id in persistedIds || it.isError || it.isStreaming || (it.id == retryUserMessageId && !skipUserPersistence)
+        } + listOf(
             CoachChatMessage(
                 id = botId,
                 isUser = false,
                 text = when {
-                    screenSnapshot != null -> "Looking at your screen calmly..."
-                    attachmentUris.isNotEmpty() -> "Reading your attachment privately..."
+                    screenSnapshot != null -> coachText(com.example.R.string.coach_preparing_screen, "Looking at your screen calmly...")
+                    attachmentUris.isNotEmpty() -> coachText(com.example.R.string.coach_preparing_attachment, "Preparing selected attachment…")
                     else -> ""
                 },
-                isStreaming = true
+                isStreaming = true,
+                sentAtMillis = now + 1L
             )
         )
         _isCoachResponding.value = true
@@ -2809,26 +2919,56 @@ class KindBudgetViewModel(
                     )
                 } else null
 
+                if (coachRequestGeneration != requestGeneration || !repository.isSignedInAs(currentUserId)) return@launch
                 if (payload?.detectedCanadianDocuments().orEmpty().isNotEmpty() ||
                     CanadianDocumentRecognition.detect(screenSnapshot?.ocrText.orEmpty()).isNotEmpty() ||
                     CanadianDocumentRecognition.looksLikePrivateDocumentPaste(trimmed)) {
-                    ScreenGlanceStateHolder.clearSnapshot()
+                    _pendingCoachMessages.value = _pendingCoachMessages.value.filterNot { it.id == userMessageId }
+                    ScreenGlanceStateHolder.clearSnapshotIfMatches(screenSnapshot?.id)
                     val notice = appContext?.getString(com.example.R.string.plan_doc_coach_blocked)
                         ?: "This attachment may contain a private tax document. Use the local document check instead."
-                    ScreenGlanceStateHolder.setStatusNotice(notice)
                     updatePendingCoachMessage(botId) {
                         it.copy(text = notice, isStreaming = false, isError = true, retryPrompt = null)
                     }
                     return@launch
                 }
+                if (payload != null && !payload.isCompleteForCoach(attachmentUris.size, 4, 4000)) {
+                    updatePendingCoachMessage(botId) {
+                        it.copy(text = coachText(com.example.R.string.coach_attachment_incomplete, "The selected attachment could not be read completely. Use fewer or smaller files."),
+                            isStreaming = false, isError = true)
+                    }
+                    return@launch
+                }
                 if (!skipUserPersistence) {
-                    repository.addCoachMessage(userId = currentUserId, isUser = true,
-                        text = persistedUserText, sentAtMillis = now)
+                    _pendingCoachMessages.value += CoachChatMessage(
+                        id = userMessageId, isUser = true, text = persistedUserText, sentAtMillis = userSentAt,
+                        saveUnconfirmed = true
+                    )
+                    val savedUser = repository.addCoachMessage(userId = currentUserId, isUser = true,
+                        text = persistedUserText, sentAtMillis = userSentAt, messageId = userMessageId)
+                    if (savedUser.isFailure) {
+                        updatePendingCoachMessage(botId) {
+                            it.copy(text = coachText(com.example.R.string.coach_user_save_failed, "Could not confirm your message was saved."),
+                                isStreaming = false, isError = true, retryPrompt = effectivePrompt.takeIf { canRetryText },
+                                retryUserMessageId = userMessageId.takeIf { canRetryText })
+                        }
+                        return@launch
+                    }
+                    updatePendingCoachMessage(userMessageId) { it.copy(saveUnconfirmed = false, isPersisted = true) }
+                }
+                if (coachRequestGeneration != requestGeneration || !repository.isSignedInAs(currentUserId)) return@launch
+                val liveState = uiState.value as? KindBudgetUiState.Ready ?: run {
+                    updatePendingCoachMessage(botId) {
+                        it.copy(text = coachText(com.example.R.string.coach_action_sync, "Records unavailable. Reconnect and retry."),
+                            isStreaming = false, isError = true, retryPrompt = effectivePrompt.takeIf { canRetryText },
+                            retryUserMessageId = userMessageId.takeIf { canRetryText })
+                    }
+                    return@launch
                 }
                 val result = aiService.streamCoachChatReply(
                     history = priorHistory,
                     userMessage = effectivePrompt,
-                    state = state,
+                    state = liveState,
                     preferOnDevice = _preferOnDeviceAi.value,
                     localAiReady = _localAiStatus.value is LocalAiStatus.Ready,
                     attachedPayload = payload,
@@ -2841,38 +2981,35 @@ class KindBudgetViewModel(
                         }
                     }
                 )
+                if (coachRequestGeneration != requestGeneration || !repository.isSignedInAs(currentUserId)) return@launch
                 _lastCoachInferenceSource.value = result.inferenceSource
                 if (result.replyText.isNotBlank()) {
-                    val action = result.suggestedAction
-                    val saved = repository.addCoachMessage(
+                    val replyText = if (result.replyText.length > 4000) result.replyText.take(3999) + "…" else result.replyText
+                    val action = result.suggestedAction.takeIf { result.replyText.length <= 4000 }
+                    updatePendingCoachMessage(botId) {
+                        it.copy(text = replyText, isStreaming = false, isError = false, suggestedAction = action, saveUnconfirmed = true)
+                    }
+                    repository.addCoachMessage(
                         userId = currentUserId,
                         isUser = false,
-                        text = result.replyText,
+                        text = replyText,
                         actionType = action?.type,
                         actionTitle = action?.title,
                         actionAmount = action?.amount,
                         actionCategory = action?.categoryName,
-                        sentAtMillis = System.currentTimeMillis().coerceAtLeast(now + 1L)
-                    )
-                    if (saved.isSuccess) {
-                        _pendingCoachMessages.value = emptyList()
-                    } else {
-                        updatePendingCoachMessage(botId) {
-                            it.copy(
-                                text = result.replyText,
-                                isStreaming = false,
-                                isError = false,
-                                suggestedAction = action
-                            )
-                        }
-                    }
+                        sentAtMillis = now + 1L,
+                        messageId = botId
+                    ).onSuccess {
+                        updatePendingCoachMessage(botId) { it.copy(saveUnconfirmed = false, isPersisted = true) }
+                    }.onFailure { showError(it) }
                 } else {
                     updatePendingCoachMessage(botId) {
                         it.copy(
-                            text = "I didn't get a response back. Tap Try Again whenever you're ready.",
+                            text = if (hasMedia) coachText(com.example.R.string.coach_no_reply_media, "No reply arrived. Reattach the item to ask again.") else coachText(com.example.R.string.coach_no_reply, "No reply arrived. Try again whenever you are ready."),
                             isStreaming = false,
                             isError = true,
-                            retryPrompt = effectivePrompt
+                            retryPrompt = effectivePrompt.takeIf { canRetryText },
+                            retryUserMessageId = userMessageId.takeIf { canRetryText }
                         )
                     }
                 }
@@ -2880,195 +3017,147 @@ class KindBudgetViewModel(
                 Log.e(TAG, "Calm Coach reply timed out", e)
                 updatePendingCoachMessage(botId) {
                     it.copy(
-                        text = "The coach timed out waiting for a reply. Check your connection and tap Try Again.",
+                        text = if (hasMedia) coachText(com.example.R.string.coach_timeout_media, "The reply timed out. Check your connection and reattach the item to ask again.") else coachText(com.example.R.string.coach_timeout, "The reply timed out. Check your connection and try again."),
                         isStreaming = false,
                         isError = true,
-                        retryPrompt = effectivePrompt
+                        retryPrompt = effectivePrompt.takeIf { canRetryText },
+                            retryUserMessageId = userMessageId.takeIf { canRetryText }
                     )
                 }
             } catch (e: CancellationException) {
-                _pendingCoachMessages.value = emptyList()
+                if (coachRequestGeneration == requestGeneration) {
+                    _pendingCoachMessages.value = _pendingCoachMessages.value.filterNot { it.id == botId && it.isStreaming }
+                }
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Calm Coach chat failed", e)
                 updatePendingCoachMessage(botId) {
                     it.copy(
-                        text = e.localizedMessage ?: "Couldn't reach the coach right now.",
+                        text = if (hasMedia) coachText(com.example.R.string.coach_error_media, "Couldn't reach Coach. Reattach the item to try again.") else coachText(com.example.R.string.coach_error, "Couldn't reach Coach right now."),
                         isStreaming = false,
                         isError = true,
-                        retryPrompt = effectivePrompt
+                        retryPrompt = effectivePrompt.takeIf { canRetryText },
+                            retryUserMessageId = userMessageId.takeIf { canRetryText }
                     )
                 }
             } finally {
+                if (coachRequestGeneration == requestGeneration) _isCoachResponding.value = false
+            }
+        }
+        return true
+    }
+
+    fun executeCoachAction(message: CoachChatMessage, confirmation: CoachConfirmation) {
+        if (isClearingCoachChat || coachHistoryResetPending) return
+        val state = uiState.value as? KindBudgetUiState.Ready ?: return
+        val current = coachMessages.value.firstOrNull { it.id == message.id } ?: return
+        if (resolveCoachAction(current, state) != confirmation) {
+            emitToast(coachText(com.example.R.string.coach_action_changed, "Coach action changed or is not confirmed. Review the card again."))
+            return
+        }
+        if (!coachActionGuard.tryStart(current.id, current.actionExecuted)) return
+        viewModelScope.launch {
+            var succeeded = false
+            try {
+                val receipt = repository.confirmCoachAction(currentUserId, confirmation).getOrThrow()
+                succeeded = true
+                // Maintain the existing undo behavior; the original card stays consumed.
+                val label = when (confirmation.type) {
+                    CoachActionType.LOG_SPEND -> coachText(com.example.R.string.coach_expense_recorded, "Expense recorded")
+                    CoachActionType.SAVINGS_DEPOSIT -> coachText(com.example.R.string.coach_savings_recorded, "Savings deposit recorded")
+                    CoachActionType.UPDATE_BUCKET_LIMIT -> coachText(com.example.R.string.coach_bucket_recorded, "Budget limit updated")
+                    CoachActionType.IMPULSE_PAUSE -> coachText(com.example.R.string.coach_pause_recorded, "Purchase pause started.")
+                    CoachActionType.UPDATE_MONTHLY_BUDGET -> coachText(com.example.R.string.coach_income_recorded, "Monthly income baseline updated.")
+                }
+                recordUndo(label, UndoAction.CoachConfirmed(confirmation, receipt))
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { showError(e) }
+            finally { coachActionGuard.finish(current.id, succeeded = succeeded) }
+        }
+    }
+
+    fun retryCoachMessage(errorMessageId: String, prompt: String) {
+        if (_isCoachResponding.value || isClearingCoachChat) return
+        val failed = _pendingCoachMessages.value.firstOrNull {
+            it.id == errorMessageId && it.isError && it.retryPrompt == prompt
+        } ?: return
+        // Reuse the original user ID and time if the save was unconfirmed. Never
+        // silently send a new screen snapshot or substitute a missing attachment.
+        val original = coachMessages.value.firstOrNull { it.id == failed.retryUserMessageId && it.isUser }
+        if (original != null && sendCoachMessage(rawMessage = failed.retryPrompt ?: return,
+                skipUserPersistence = !original.saveUnconfirmed, retryUserMessageId = original.id)) {
+            _pendingCoachMessages.value = _pendingCoachMessages.value.filterNot { it.id == errorMessageId }
+        } else {
+            emitToast(coachText(com.example.R.string.coach_retry_original_unavailable, "The original request is no longer the latest message. Enter it again to retry."))
+        }
+    }
+
+    fun stopCoachResponse() {
+        val generation = ++coachRequestGeneration
+        val active = coachChatJob
+        active?.cancel()
+        _pendingCoachMessages.value = _pendingCoachMessages.value.filterNot { it.isStreaming }
+        viewModelScope.launch {
+            active?.join()
+            if (coachRequestGeneration == generation) {
+                coachChatJob = null
                 _isCoachResponding.value = false
             }
         }
     }
 
-    fun executeCoachAction(message: CoachChatMessage) {
-        val action = message.suggestedAction ?: return
-        val state = uiState.value as? KindBudgetUiState.Ready ?: return
-        if (!coachActionGuard.tryStart(message.id, message.actionExecuted)) return
+    fun invalidateCoachOnUserChange() {
+        if (repository.isSignedInAs(currentUserId)) return
+        ++coachRequestGeneration
+        coachChatJob?.cancel()
+        sharedCoachJob?.cancel()
+        _pendingCoachMessages.value = emptyList()
+        lastCoachHistory = CoachHistorySnapshot(emptyList(), true, emptySet())
+        acknowledgedCoachIds.clear()
+        coachHistoryRefresh.value += 1
+        _isCoachResponding.value = false
+        coachActionGuard.reset()
+    }
 
+    fun clearCoachChat() {
+        if (_isCoachResponding.value || isClearingCoachChat || coachActionGuard.inFlightIds.value.isNotEmpty()) return
+        _isClearingCoachChat.value = true
         viewModelScope.launch {
-            var succeeded = false
             try {
-                succeeded = when (action.type) {
-                    CoachActionType.LOG_SPEND -> {
-                        val matchedBucket = state.budgets.firstOrNull {
-                            it.name.equals(action.categoryName, ignoreCase = true)
-                        }
-                        logTransactionInternal(
-                            title = action.title,
-                            amount = action.amount,
-                            categoryId = matchedBucket?.id ?: "general",
-                            categoryName = matchedBucket?.name ?: action.categoryName,
-                            moodTag = MoodTag.PLANNED,
-                            note = "Logged from Calm Money Coach"
-                        )
+                repository.clearCoachMessages(currentUserId)
+                    .onSuccess {
+                        _pendingCoachMessages.value = emptyList()
+                        lastCoachHistory = CoachHistorySnapshot(emptyList(), true, emptySet())
+                        acknowledgedCoachIds.clear()
+                        coachHistoryResetPending = true
+                        _coachHistoryUnavailable.value = true
+                        ScreenGlanceStateHolder.clearSnapshot()
+                        coachHistoryLimit.value = 80
+                        coachHistoryRefresh.value += 1
+                        coachActionGuard.reset()
+                        _lastCoachInferenceSource.value = null
+                        _snackbarMessage.value = coachText(com.example.R.string.coach_fresh_chat, "Started a fresh Coach conversation.")
                     }
-                    CoachActionType.IMPULSE_PAUSE -> {
-                        startImpulsePauseInternal(
-                            itemName = action.title,
-                            estimatedPrice = action.amount,
-                            categoryName = action.categoryName,
-                            reasonOne = "Paused from Calm Money Coach chat",
-                            reasonTwo = "Giving myself gentle space before deciding",
-                            reasonThree = "Checking in after the cooling timer",
-                            coolingHours = state.profile.defaultCoolingHours
-                        )
-                    }
-                    CoachActionType.SAVINGS_DEPOSIT -> {
-                        val matchedGoal = state.savingsGoals.firstOrNull {
-                            it.name.equals(action.title, ignoreCase = true) ||
-                                it.name.equals(action.categoryName, ignoreCase = true)
-                        } ?: state.savingsGoals.firstOrNull()
-                        if (matchedGoal != null) {
-                            contributeToSavingsInternal(matchedGoal, action.amount)
-                        } else {
-                            addSavingsGoalInternal(
-                                name = action.title.ifBlank { "Calm Cushion" },
-                                iconKey = "savings",
-                                targetAmount = maxOf(action.amount * 5.0, 250.0),
-                                initialAmount = action.amount
-                            )
-                        }
-                    }
-                    CoachActionType.UPDATE_BUCKET_LIMIT -> {
-                        val matchedBucket = state.budgets.firstOrNull {
-                            it.name.equals(action.title, ignoreCase = true) ||
-                                it.name.equals(action.categoryName, ignoreCase = true)
-                        }
-                        if (matchedBucket != null) {
-                            val oldLimit = matchedBucket.monthlyLimit
-                            val newLimit = action.amount.coerceIn(1.0, 1_000_000.0)
-                            repository.updateBudgetLimit(currentUserId, matchedBucket.id, newLimit)
-                                .onSuccess {
-                                    recordUndo(
-                                        label = "Set ${matchedBucket.name} to $${"%.0f".format(newLimit)}",
-                                        action = UndoAction.BucketLimitChanged(
-                                            bucketId = matchedBucket.id,
-                                            bucketName = matchedBucket.name,
-                                            oldLimit = oldLimit,
-                                            newLimit = newLimit
-                                        )
-                                    )
-                                }
-                                .onFailure { showError(it) }
-                                .isSuccess
-                        } else {
-                            val newName = action.title.ifBlank { action.categoryName }.take(40)
-                            val newLimit = action.amount.coerceIn(1.0, 1_000_000.0)
-                            repository.addBudgetCategory(
-                                userId = currentUserId,
-                                name = newName,
-                                iconKey = "groceries",
-                                colorKey = "sage",
-                                monthlyLimit = newLimit
-                            ).onSuccess { newId ->
-                                recordUndo(
-                                    label = "Created bucket \"$newName\" ($${"%.0f".format(newLimit)})",
-                                    action = UndoAction.BucketCreated(
-                                        bucketId = newId,
-                                        snapshot = BudgetCategory(
-                                            id = newId,
-                                            userId = currentUserId,
-                                            name = newName,
-                                            iconKey = "groceries",
-                                            colorKey = "sage",
-                                            monthlyLimit = newLimit
-                                        )
-                                    )
-                                )
-                            }.onFailure { showError(it) }.isSuccess
-                        }
-                    }
-                    CoachActionType.UPDATE_MONTHLY_BUDGET -> {
-                        val newPlan = action.amount.coerceIn(1.0, 10_000_000.0)
-                        repository.updatePreferences(currentUserId, monthlyIncome = newPlan)
-                            .onSuccess {
-                                emitToast("Updated monthly budget baseline to $${"%.0f".format(newPlan)}.")
-                            }
-                            .onFailure { showError(it) }
-                            .isSuccess
-                    }
-                }
-                if (succeeded) {
-                    if (message.isPersisted) {
-                        repository.markCoachActionExecuted(currentUserId, message.id)
-                            .onFailure { showError(it) }
-                    } else {
-                        updatePendingCoachMessage(message.id) { it.copy(actionExecuted = true) }
-                    }
-                }
+                    .onFailure { showError(it) }
             } finally {
-                coachActionGuard.finish(message.id, succeeded = succeeded)
+                _isClearingCoachChat.value = false
             }
         }
     }
 
-    fun retryCoachMessage(errorMessageId: String, prompt: String) {
-        _pendingCoachMessages.value = _pendingCoachMessages.value.filterNot { it.id == errorMessageId }
-        sendCoachMessage(
-            rawMessage = prompt,
-            screenSnapshot = ScreenGlanceStateHolder.latestSnapshot.value,
-            skipUserPersistence = true
-        )
-    }
-
-    fun stopCoachResponse() {
-        coachChatJob?.cancel()
-        coachChatJob = null
-        _pendingCoachMessages.value = emptyList()
-        _isCoachResponding.value = false
-    }
-
-    fun clearCoachChat() {
-        coachChatJob?.cancel()
-        coachChatJob = null
-        _pendingCoachMessages.value = emptyList()
-        _isCoachResponding.value = false
-        coachActionGuard.reset()
-        viewModelScope.launch {
-            repository.clearCoachMessages(currentUserId)
-                .onSuccess { _snackbarMessage.value = "Started a fresh Coach conversation." }
-                .onFailure { showError(it) }
-        }
-    }
-
     private fun updatePendingCoachMessage(id: String, transform: (CoachChatMessage) -> CoachChatMessage) {
-        _pendingCoachMessages.value = _pendingCoachMessages.value.map { msg ->
-            if (msg.id == id) transform(msg) else msg
+        _pendingCoachMessages.update { pending ->
+            pending.map { msg -> if (msg.id == id) transform(msg) else msg }
         }
     }
 
     private fun createCoachGreeting(displayName: String): CoachChatMessage {
-        val first = displayName.trim().substringBefore(" ").ifEmpty { "friend" }
-        return CoachChatMessage(
-            id = "coach_welcome",
-            isUser = false,
-            text = "Hi $first — I'm your Calm Money Coach. Ask if a buy fits your Safe-to-Spend, pause an impulse urge, or say \"Log $6.50 iced matcha\" and I'll give you a 1-tap card."
-        )
+        val first = displayName.trim().substringBefore(" ").ifEmpty {
+            coachText(com.example.R.string.coach_friend, "friend")
+        }
+        return CoachChatMessage(id = "coach_welcome", isUser = false,
+            text = coachText(com.example.R.string.coach_greeting,
+                "Hi $first — ask about your budget, pause an impulse or ask to record an expense.", first))
     }
 
     // --- ADHD TAX & SUBSCRIPTION RADAR REMINDERS ---
@@ -3658,6 +3747,10 @@ class KindBudgetViewModel(
 
     private suspend fun executeUndo(action: UndoAction): UndoAction {
         return when (action) {
+            is UndoAction.CoachConfirmed -> {
+                repository.reverseCoachAction(currentUserId, action.confirmation, action.receipt, undo = true).getOrThrow()
+                action
+            }
             is UndoAction.TransactionCreated -> {
                 repository.deleteTransaction(currentUserId, action.transactionId).getOrThrow()
                 action
@@ -3789,6 +3882,10 @@ class KindBudgetViewModel(
 
     private suspend fun executeRedo(action: UndoAction): UndoAction {
         return when (action) {
+            is UndoAction.CoachConfirmed -> {
+                repository.reverseCoachAction(currentUserId, action.confirmation, action.receipt, undo = false).getOrThrow()
+                action
+            }
             is UndoAction.TransactionCreated -> {
                 val newId = restoreTransaction(action.snapshot).getOrThrow()
                 action.copy(transactionId = newId, snapshot = action.snapshot.copy(id = newId))

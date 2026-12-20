@@ -1,0 +1,38 @@
+package com.example.ui
+
+import com.example.data.*
+
+/** Resolve only exact, unique existing destinations. This object is also the data shown by the card. */
+fun resolveCoachAction(message: CoachChatMessage, state: KindBudgetUiState.Ready): CoachConfirmation? {
+    val action = message.suggestedAction ?: return null
+    if (message.isUser || !message.isPersisted || message.actionExecuted || state.syncStatus != FinancialSyncStatus.CONFIRMED) return null
+    val amount = exactCoachCents(action.amount) ?: return null
+    val target = when (action.type) {
+        CoachActionType.LOG_SPEND, CoachActionType.IMPULSE_PAUSE -> {
+            val candidates = listOf(CoachTarget("general", "General")) + state.budgets.filter { it.id != "general" }
+                .map { CoachTarget(it.id, it.name) }
+            uniqueCoachTarget(candidates, action.categoryName)
+        }
+        CoachActionType.SAVINGS_DEPOSIT -> {
+            val goals = state.savingsGoals.map { goal ->
+                CoachTarget(goal.id, goal.name, exactStoredCoachCents(goal.currentAmount)
+                    .takeIf { (exactStoredCoachCents(goal.targetAmount) ?: 0L) > 0L })
+            }
+            val named = uniqueCoachTarget(goals, action.title)
+            val categoryMatches = goals.filter { it.name.equals(action.categoryName, ignoreCase = true) }
+            named?.takeIf { goal -> categoryMatches.all { it.id == goal.id } }
+        }
+        CoachActionType.UPDATE_BUCKET_LIMIT -> uniqueCoachTarget(state.budgets.map {
+            CoachTarget(it.id, it.name, exactStoredCoachCents(it.monthlyLimit))
+        }, action.title)?.takeIf { it.name.equals(action.categoryName, ignoreCase = true) }
+        CoachActionType.UPDATE_MONTHLY_BUDGET -> {
+            // The custom category plan is not the monthly income baseline.
+            if (state.budgets.isNotEmpty()) null else
+                CoachTarget("monthlyIncome", "Monthly income", exactStoredCoachCents(state.profile.monthlyIncome))
+        }
+    } ?: return null
+    return runCatching {
+        CoachConfirmation(message.id, action.type, action.title, amount, action.categoryName, target,
+            state.profile.defaultCoolingHours).validate()
+    }.getOrNull()
+}

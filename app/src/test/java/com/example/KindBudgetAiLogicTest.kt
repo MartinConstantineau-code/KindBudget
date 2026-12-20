@@ -520,16 +520,17 @@ class KindBudgetAiLogicTest {
             state = state,
             aiEngineNote = "Cloud Firebase AI Logic",
             olderConversationDigest = "- User: Saving for Japan in October",
-            screenContextNote = "Live Screen Glance OCR:\nCheckout total $79.99"
+            screenContextNote = "Live Screen Glance OCR:\nCheckout total $79.99",
+            requestText = "Review budget category savings debt subscription tax pause spending patterns"
         )
 
-        assertTrue(block.contains("Name: Sam"))
+        assertFalse(block.contains("Name: Sam"))
         assertTrue(block.contains("Tax-Aware Mode: ON"))
         assertTrue(block.contains("Fun & Dopamine"))
-        assertTrue(block.contains("Japan Trip: $500/$2000 (25%)"))
-        assertTrue(block.contains("Blue Card $1450 @ 21.5% APR"))
+        assertTrue(block.contains("Japan Trip: $500.00/$2000.00 (25%)"))
+        assertTrue(block.contains("Blue Card $1450.00 @ 21.5% APR"))
         assertTrue(block.contains("Design Pro Trial"))
-        assertTrue(block.contains("Standing Desk ($240)"))
+        assertTrue(block.contains("Standing Desk ($240.00)"))
         assertTrue(block.contains("[Earlier Conversation Memory"))
         assertTrue(block.contains("Saving for Japan in October"))
         assertTrue(block.contains("[Live Screen Context]"))

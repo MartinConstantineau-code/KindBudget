@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -279,6 +280,8 @@ private fun KindBudgetRoot(
             if (auth.currentUser == null || auth.currentUser?.uid != currentUser?.uid) {
                 SafeToSpendWidgetStore.clear(rootContext)
                 GentleReminderManager.cancelAll(rootContext)
+                ScreenGlanceService.stop(rootContext)
+                ScreenGlanceStateHolder.resetAll()
                 androidx.core.app.NotificationManagerCompat.from(rootContext).cancelAll()
             }
             currentUser = auth.currentUser
@@ -362,7 +365,8 @@ private fun KindBudgetAuthenticatedShell(
                     appearanceStore = AppearancePreferencesStore(app.applicationContext),
                     cashAccountRepository = CashAccountRepository(db),
                     recurringRuleRepository = RecurringRuleRepository(db),
-                    homeQuickPinStore = HomeQuickPinStore(app.applicationContext)
+                    homeQuickPinStore = HomeQuickPinStore(app.applicationContext),
+                    coachContext = app.applicationContext
                 )
             }
         }
@@ -383,6 +387,12 @@ private fun KindBudgetAuthenticatedShell(
     val undoingBatchId by viewModel.undoingBatchId.collectAsStateWithLifecycle()
     val kindMirrorMap by viewModel.kindMirrorMap.collectAsStateWithLifecycle()
     val weeklyStoryState by viewModel.weeklyStoryState.collectAsStateWithLifecycle()
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.invalidateCoachOnUserChange() }
+    }
+    val coachHistoryUnavailable by viewModel.coachHistoryUnavailable.collectAsStateWithLifecycle()
+    val coachHasEarlier by viewModel.coachHasEarlier.collectAsStateWithLifecycle()
+    val clearingCoachChat by viewModel.clearingCoachChat.collectAsStateWithLifecycle()
     val coachMessages by viewModel.coachMessages.collectAsStateWithLifecycle()
     val isCoachResponding by viewModel.isCoachResponding.collectAsStateWithLifecycle()
     val localAiStatus by viewModel.localAiStatus.collectAsStateWithLifecycle()
@@ -971,13 +981,15 @@ private fun KindBudgetAuthenticatedShell(
                             val effectiveScale = LocalDensity.current.fontScale * textScale
                             val useRail = maxWidth >= 760.dp && effectiveScale <= 1.25f
                             val compactNavigation = maxWidth < 330.dp || effectiveScale > 1.45f
+                            val coachKeyboardVisible = activeTab == MainTab.COACH &&
+                                WindowInsets.ime.getBottom(LocalDensity.current) > 0
                             BackHandler(enabled = activeTab != MainTab.OVERVIEW) { activeTab = MainTab.OVERVIEW }
 
                             Scaffold(
                                 containerColor = MaterialTheme.colorScheme.background,
                                 contentWindowInsets = WindowInsets.safeDrawing,
                                 bottomBar = {
-                                    if (!useRail) {
+                                    if (!useRail && !coachKeyboardVisible) {
                                         Column {
                                             HorizontalDivider(
                                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
@@ -1265,6 +1277,11 @@ private fun KindBudgetAuthenticatedShell(
                                                         state = current,
                                                         messages = coachMessages,
                                                         isResponding = isCoachResponding,
+                                                        clearingChat = clearingCoachChat,
+                                                        historyUnavailable = coachHistoryUnavailable,
+                                                        hasEarlier = coachHasEarlier,
+                                                        onLoadEarlier = viewModel::loadEarlierCoachMessages,
+                                                        onRetryHistory = viewModel::retryCoachHistory,
                                                         localAiStatus = localAiStatus,
                                                         preferOnDeviceAi = preferOnDeviceAi,
                                                         lastInferenceSource = lastCoachInferenceSource,
@@ -1273,19 +1290,18 @@ private fun KindBudgetAuthenticatedShell(
                                                         screenGlanceSnapshot = screenGlanceSnapshot,
                                                         screenGlanceNotice = screenGlanceNotice,
                                                         onSendMessage = { text, uris, snap ->
-                                                            viewModel.sendCoachMessage(
+                                                            val accepted = viewModel.sendCoachMessage(
                                                                 rawMessage = text,
                                                                 attachmentUris = uris,
                                                                 context = context,
                                                                 screenSnapshot = snap
                                                             )
-                                                            if (snap != null) {
-                                                                ScreenGlanceStateHolder.clearSnapshot()
-                                                            }
+                                                            if (accepted) ScreenGlanceStateHolder.clearSnapshotIfMatches(snap?.id)
+                                                            accepted
                                                         },
                                                         onClearScreenSnapshot = { ScreenGlanceStateHolder.clearSnapshot() },
                                                         onDismissScreenNotice = { ScreenGlanceStateHolder.setStatusNotice(null) },
-                                                        onExecuteAction = { viewModel.executeCoachAction(it) },
+                                                        onExecuteAction = { message, confirmation -> viewModel.executeCoachAction(message, confirmation) },
                                                         onRetryMessage = { id, prompt ->
                                                             viewModel.retryCoachMessage(id, prompt)
                                                         },

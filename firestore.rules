@@ -650,13 +650,25 @@ service cloud.firestore {
 
         allow create: if isOwner(userId) &&
                          isValidId(messageId) &&
-                         isValidCoachChatEntry(incoming(), userId);
+                         isValidCoachChatEntry(incoming(), userId) &&
+                         incoming().actionExecuted == false &&
+                         (!incoming().isUser || !incoming().keys().hasAny([
+                           'actionType', 'actionTitle', 'actionAmount', 'actionCategory'
+                         ]));
 
         allow update: if isOwner(userId) &&
                          isValidId(messageId) &&
                          isValidCoachChatEntry(incoming(), userId) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
+                         existing().isUser == false &&
+                         existing().actionExecuted == false &&
+                         incoming().actionExecuted == true &&
+                         existing().keys().hasAll(['actionType', 'actionTitle', 'actionAmount', 'actionCategory']) &&
+                         existing().actionType is string &&
+                         existing().actionTitle is string && existing().actionTitle.size() > 0 &&
+                         existing().actionAmount is number && existing().actionAmount > 0 &&
+                         existing().actionCategory is string && existing().actionCategory.size() > 0 &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'actionExecuted', 'updatedAt'
                          ]);

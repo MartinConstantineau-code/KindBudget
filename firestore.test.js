@@ -564,6 +564,11 @@ test("CoachMessages: owner can save turns, confirm action card, list, and clear;
       })
   );
 
+  // Consumed actions cannot be re-opened or confirmed twice by a stale client.
+  const consumed = aliceDb.collection("users").doc(ALICE_UID).collection("coachMessages").doc("msg_1");
+  await assertFails(consumed.update({ actionExecuted: false, updatedAt: pastTimestamp(300) }));
+  await assertFails(consumed.update({ actionExecuted: true, updatedAt: pastTimestamp(300) }));
+
   // List & delete succeed for owner
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("coachMessages").get()
@@ -742,4 +747,142 @@ test("Forecast assumptions: ownership, exact cents, schema, revision and deletio
   await assertSucceeds(ref.update({reviewed: true, revision: 2, editToken: "b".repeat(32), updatedAt: pastTimestamp(500)}));
   await assertFails(path(bob).doc("planned_rent").delete());
   await assertSucceeds(ref.delete());
+});
+
+test("Coach expense: parallel confirmations consume one action and create one expense", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const user = alice.collection("users").doc(ALICE_UID);
+  const message = user.collection("coachMessages").doc("atomic_coach");
+  const expense = user.collection("transactions").doc("coach_atomic_coach");
+  const created = pastTimestamp(2000);
+  await assertSucceeds(user.set(validProfilePayload(ALICE_UID, created)));
+  await assertSucceeds(message.set({
+    userId: ALICE_UID, isUser: false, text: "Confirm this expense.",
+    actionType: "LOG_SPEND", actionTitle: "Coffee", actionAmount: 6.5,
+    actionCategory: "Food", actionExecuted: false,
+    sentAtMillis: Date.now() - 1000, createdAt: created, updatedAt: created
+  }));
+  const payload = {
+    userId: ALICE_UID, title: "Coffee", amount: 6.5, categoryId: "general",
+    categoryName: "Food", moodTag: "PLANNED", occurredAtMillis: Date.now() - 1000,
+    entryType: "EXPENSE", isPreTaxIncome: false, isTaxDeductible: false,
+    note: "Logged from Calm Money Coach", createdAt: created, updatedAt: created
+  };
+  const confirm = (amount) => alice.runTransaction(async tx => {
+    const current = await tx.get(message);
+    const profile = await tx.get(user);
+    if (current.data().actionExecuted) return false;
+    tx.set(expense, {...payload, amount});
+    tx.update(user, {sparkTokens: profile.data().sparkTokens + 15,
+      totalTokensEarned: profile.data().totalTokensEarned + 15, updatedAt: pastTimestamp(500)});
+    tx.update(message, {actionExecuted: true, updatedAt: pastTimestamp(500)});
+    return true;
+  });
+  await assertFails(confirm(-1));
+  const assert = require("node:assert/strict");
+  assert.equal((await message.get()).data().actionExecuted, false);
+  assert.equal((await expense.get()).exists, false);
+  assert.equal((await user.get()).data().sparkTokens, 25);
+  const results = await Promise.allSettled([confirm(6.5), confirm(6.5)]);
+  assert.equal(results.filter(r => r.status === "fulfilled" && r.value === true).length, 1);
+  assert.equal(results.filter(r =>
+    r.status === "rejected" && r.reason?.code !== "permission-denied"
+  ).length, 0);
+  assert.equal((await expense.get()).data().amount, 6.5);
+  assert.equal((await message.get()).data().actionExecuted, true);
+  assert.equal((await user.get()).data().sparkTokens, 40);
+  assert.equal((await user.get()).data().totalTokensEarned, 40);
+});
+
+test("Coach reviewed balance changes: one confirmation, stale review rejected, and invalid writes roll back", async () => {
+  const assert = require("node:assert/strict");
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const user = alice.collection("users").doc(ALICE_UID);
+  const created = pastTimestamp(2000);
+  const updated = pastTimestamp(500);
+  const bucket = user.collection("budgets").doc("food");
+  const savings = user.collection("savingsGoals").doc("goal");
+  await assertSucceeds(user.set(validProfilePayload(ALICE_UID, created)));
+  await assertSucceeds(bucket.set({
+    userId: ALICE_UID, name: "Food", iconKey: "food", colorKey: "green",
+    monthlyLimit: 300, createdAt: created, updatedAt: created
+  }));
+  await assertSucceeds(savings.set({
+    userId: ALICE_UID, name: "Trip", iconKey: "travel", targetAmount: 400,
+    currentAmount: 20, highestMilestonePct: 0, createdAt: created, updatedAt: created
+  }));
+  for (const {type, target, field, before, after, bad} of [
+    {type:"UPDATE_BUCKET_LIMIT", target:bucket, field:"monthlyLimit", before:300, after:350.25, bad:-1},
+    {type:"SAVINGS_DEPOSIT", target:savings, field:"currentAmount", before:20, after:30.25, bad:-2},
+    {type:"UPDATE_MONTHLY_BUDGET", target:user, field:"monthlyIncome", before:2400, after:2500.25, bad:-1}
+  ]) {
+    const card = user.collection("coachMessages").doc(type);
+    await assertSucceeds(card.set({
+      userId: ALICE_UID, isUser: false, text: "Review this amount.", actionType:type,
+      actionTitle:"Review", actionAmount:10.25, actionCategory:"Food", actionExecuted:false,
+      sentAtMillis:Date.now()-1000, createdAt:created, updatedAt:created
+    }));
+    const confirm = (expected, next) => alice.runTransaction(async tx => {
+      const current = await tx.get(card);
+      const live = await tx.get(target);
+      if (current.data().actionExecuted || live.data()[field] !== expected) return false;
+      tx.update(target, {[field]:next, updatedAt:updated});
+      tx.update(card, {actionExecuted:true, updatedAt:updated});
+      return true;
+    });
+    assert.equal(await confirm(before + 1, after), false);
+    await assertFails(confirm(before, bad));
+    assert.equal((await card.get()).data().actionExecuted, false);
+    assert.equal((await target.get()).data()[field], before);
+    const results = await Promise.allSettled([confirm(before, after), confirm(before, after)]);
+    assert.equal(results.filter(r => r.status === "fulfilled" && r.value === true).length, 1);
+    assert.equal(results.filter(r =>
+      r.status === "rejected" && r.reason?.code !== "permission-denied"
+    ).length, 0);
+    assert.equal((await target.get()).data()[field], after);
+    // Undo compares the exact reviewed after-value and doesn't reopen the original card.
+    await alice.runTransaction(async tx => {
+      const live = await tx.get(target);
+      assert.equal(live.data()[field], after);
+      tx.update(target, {[field]:before, updatedAt:updated});
+    });
+    assert.equal((await card.get()).data().actionExecuted, true);
+    assert.equal((await target.get()).data()[field], before);
+  }
+});
+
+test("Coach reviewed impulse pause: one card and one valid cooling record", async () => {
+  const assert = require("node:assert/strict");
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const user = alice.collection("users").doc(ALICE_UID);
+  const card = user.collection("coachMessages").doc("pause");
+  const ref = user.collection("impulseItems").doc("coach_pause");
+  const created = pastTimestamp(2000);
+  const now = Date.now() - 1000;
+  await assertSucceeds(card.set({
+    userId:ALICE_UID, isUser:false, text:"Review a pause.", actionType:"IMPULSE_PAUSE",
+    actionTitle:"Keyboard", actionAmount:129.99, actionCategory:"General",
+    actionExecuted:false, sentAtMillis:now, createdAt:created, updatedAt:created
+  }));
+  const payload = {
+    userId:ALICE_UID, itemName:"Keyboard", estimatedPrice:129.99, categoryName:"General",
+    reasonOne:"Paused from Calm Coach", reasonTwo:"Time to consider the purchase",
+    reasonThree:"Review after the timer", coolingHours:24, startedAtMillis:now,
+    unlockAtMillis:now+86400000, status:"COOLING", createdAt:created, updatedAt:created
+  };
+  const confirm = () => alice.runTransaction(async tx => {
+    if ((await tx.get(card)).data().actionExecuted) return false;
+    tx.set(ref, payload);
+    tx.update(card, {actionExecuted:true, updatedAt:pastTimestamp(500)});
+    return true;
+  });
+  const result = await Promise.allSettled([confirm(), confirm()]);
+  assert.equal(result.filter(r => r.status === "fulfilled" && r.value === true).length, 1);
+  assert.equal(result.filter(r =>
+    r.status === "rejected" && r.reason?.code !== "permission-denied"
+  ).length, 0);
+  assert.equal((await ref.get()).data().estimatedPrice, 129.99);
+  assert.equal((await card.get()).data().actionExecuted, true);
+  await assertSucceeds(ref.delete());
+  assert.equal((await card.get()).data().actionExecuted, true);
 });
