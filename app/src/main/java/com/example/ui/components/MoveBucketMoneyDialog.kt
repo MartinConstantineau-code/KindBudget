@@ -70,7 +70,7 @@ fun MoveBucketMoneyDialog(
     }
     var amountText by remember(suggestedStart) { mutableStateOf(suggestedStart) }
 
-    val parsedAmount = amountText.toDoubleOrNull()
+    val parsedAmount = parseCanadianAmount(amountText)
     val valid = fromBucket.id != toBucket.id &&
         parsedAmount != null &&
         parsedAmount > 0.0 &&

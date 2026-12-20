@@ -356,13 +356,15 @@ fun CalmCoachChatScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     val aiBadge = when {
-                        lastInferenceSource == AiInferenceSource.ON_DEVICE -> "On-device AI"
-                        preferOnDeviceAi && localAiStatus is LocalAiStatus.Ready -> "On-device AI"
+                        screenGlanceSnapshot != null -> "Cloud AI for screen context"
+                        lastInferenceSource == AiInferenceSource.ON_DEVICE -> "Last reply on-device"
+                        lastInferenceSource == AiInferenceSource.CLOUD -> "Last reply cloud"
+                        preferOnDeviceAi && localAiStatus is LocalAiStatus.Ready -> "On-device text AI"
                         preferOnDeviceAi && localAiStatus is LocalAiStatus.Downloading -> "Downloading AI"
                         else -> "Cloud AI"
                     }
                     Text(
-                        text = "${formatCurrency(state.safeToSpendToday)} safe • $aiBadge",
+                        text = if (state.confirmedEstimate) "${formatCurrency(state.safeToSpendToday)} estimated • $aiBadge" else aiBadge,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

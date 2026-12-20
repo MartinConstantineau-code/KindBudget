@@ -206,7 +206,7 @@ fun VoiceBrainDumpSheet(
                 value = transcript,
                 onValueChange = { transcript = it },
                 label = { Text("What did you spend on?") },
-                placeholder = { Text("e.g. 6 50 ice matcha, 44 Trader Joe's, 18 gas") },
+                placeholder = { Text("e.g. 6 50 ice matcha, 44 Loblaws, 18 gas") },
                 minLines = 3,
                 maxLines = 5,
                 shape = RoundedCornerShape(18.dp),
@@ -497,7 +497,7 @@ fun VoiceBrainDumpSheet(
                                         Spacer(Modifier.width(8.dp))
                                         Button(
                                             onClick = {
-                                                val parsedAmt = editAmount.toDoubleOrNull()
+                                                val parsedAmt = parseCanadianAmount(editAmount)
                                                 val cleanTitle = editTitle.trim()
                                                 if (parsedAmt != null && parsedAmt > 0.0 && cleanTitle.isNotEmpty()) {
                                                     editableDrafts[index] = draft.copy(
@@ -509,7 +509,7 @@ fun VoiceBrainDumpSheet(
                                                     editingIndex = null
                                                 }
                                             },
-                                            enabled = editTitle.isNotBlank() && (editAmount.toDoubleOrNull() ?: 0.0) > 0.0,
+                                            enabled = editTitle.isNotBlank() && (parseCanadianAmount(editAmount) ?: 0.0) > 0.0,
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
                                             Text("Save", maxLines = 1, softWrap = false)

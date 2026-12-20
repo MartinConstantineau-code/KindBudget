@@ -1,0 +1,240 @@
+package com.example.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.BackupPreview
+import com.example.data.FinanceBackupCodec
+import com.example.data.FinanceBackupRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+
+private enum class BackupMode { EXPORT, RESTORE }
+
+@Composable
+internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val repository = remember(context, userId) { FinanceBackupRepository(context, userId) }
+    val scope = rememberCoroutineScope()
+    var mode by remember(userId) { mutableStateOf<BackupMode?>(null) }
+    var passphrase by remember(userId) { mutableStateOf("") }
+    var repeat by remember(userId) { mutableStateOf("") }
+    var bytes by remember(userId) { mutableStateOf<ByteArray?>(null) }
+    var preview by remember(userId) { mutableStateOf<BackupPreview?>(null) }
+    var busy by remember(userId) { mutableStateOf(false) }
+    var confirm by remember(userId) { mutableStateOf(false) }
+    var message by remember(userId) { mutableStateOf<String?>(null) }
+
+    fun reset() {
+        bytes?.fill(0)
+        bytes = null
+        passphrase = ""
+        repeat = ""
+        preview = null
+        confirm = false
+        message = null
+        mode = null
+    }
+
+    fun back() { if (!busy) { if (mode == null) onBack() else reset() } }
+    BackHandler { back() }
+
+    val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+        val encrypted = bytes
+        bytes = null
+        if (uri == null) {
+            encrypted?.fill(0)
+            busy = false
+        } else scope.launch {
+            try {
+                requireNotNull(encrypted)
+                withContext(Dispatchers.IO) {
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(encrypted) }
+                }
+                reset()
+                message = resources.getString(R.string.backup_exported)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                message = resources.getString(R.string.backup_failed)
+            } finally {
+                encrypted?.fill(0)
+                busy = false
+            }
+        }
+    }
+
+    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) { busy = false }
+        else {
+            val secret = passphrase.toCharArray()
+            passphrase = ""
+            repeat = ""
+            scope.launch {
+                try {
+                    val backup = withContext(Dispatchers.IO) {
+                        val encrypted = requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                            val output = ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                require(output.size() + count <= FinanceBackupCodec.MAX_FILE_BYTES)
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray()
+                        }
+                        try { FinanceBackupCodec.decrypt(encrypted, secret) }
+                        finally { encrypted.fill(0) }
+                    }
+                    preview = repository.preview(backup)
+                    message = null
+                } catch (e: TimeoutCancellationException) {
+                    message = resources.getString(R.string.backup_failed)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    message = resources.getString(R.string.backup_open_failed)
+                } finally { secret.fill('\u0000'); busy = false }
+            }
+        }
+    }
+
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        TextButton(onClick = ::back, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.backup_back))
+        }
+        Text(stringResource(R.string.backup_title), style = MaterialTheme.typography.headlineLarge,
+            modifier = Modifier.semantics { heading() })
+        Text(stringResource(R.string.backup_scope), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.backup_excludes), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        message?.let {
+            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+                Text(it, modifier = Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            }
+        }
+        if (busy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Text(stringResource(R.string.backup_working), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        } else if (mode == null) {
+            Button(onClick = { mode = BackupMode.EXPORT; message = null },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(stringResource(R.string.backup_create))
+            }
+            OutlinedButton(onClick = { mode = BackupMode.RESTORE; message = null },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(stringResource(R.string.backup_restore))
+            }
+        } else {
+            val current = preview
+            if (current != null) {
+                Text(stringResource(R.string.backup_review), style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.semantics { heading() })
+                Text(stringResource(R.string.backup_counts, current.missing, current.existing))
+                Text(stringResource(R.string.backup_restore_note))
+                Button(onClick = { confirm = true }, enabled = current.missing > 0,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text(stringResource(R.string.backup_restore_missing))
+                }
+                TextButton(onClick = ::reset, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.backup_cancel)) }
+            } else {
+                Text(stringResource(R.string.backup_passphrase_hint))
+                OutlinedTextField(value = passphrase, onValueChange = { if (it.length <= 256) passphrase = it; message = null },
+                    label = { Text(stringResource(R.string.backup_passphrase)) }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth())
+                if (mode == BackupMode.EXPORT) {
+                    OutlinedTextField(value = repeat, onValueChange = { if (it.length <= 256) repeat = it },
+                        label = { Text(stringResource(R.string.backup_repeat)) }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth())
+                    Button(onClick = {
+                        val secret = passphrase.toCharArray()
+                        passphrase = ""
+                        repeat = ""
+                        busy = true
+                        message = null
+                        scope.launch {
+                            try {
+                                val backup = repository.collect()
+                                bytes = withContext(Dispatchers.IO) { FinanceBackupCodec.encrypt(backup, secret) }
+                                saveFile.launch("KindBudget-backup-${java.time.LocalDate.now()}.kbb")
+                            } catch (e: TimeoutCancellationException) {
+                                message = resources.getString(R.string.backup_failed)
+                                busy = false
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                bytes?.fill(0); bytes = null
+                                message = resources.getString(R.string.backup_failed)
+                                busy = false
+                            } finally { secret.fill('\u0000') }
+                        }
+                    }, enabled = passphrase.length >= 12 && passphrase == repeat,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.backup_create)) }
+                } else {
+                    Button(onClick = {
+                        busy = true
+                        try { openFile.launch(arrayOf("*/*")) }
+                        catch (_: Exception) { busy = false; message = resources.getString(R.string.backup_failed) }
+                    }, enabled = passphrase.length >= 12, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text(stringResource(R.string.backup_choose_file))
+                    }
+                }
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.backup_restore_missing)) },
+            text = { Text(stringResource(R.string.backup_restore_note)) },
+            confirmButton = {
+                Button(onClick = {
+                    val backup = preview?.backup ?: return@Button
+                    confirm = false
+                    busy = true
+                    preview = null
+                    scope.launch {
+                        try {
+                            val count = repository.restore(backup)
+                            reset()
+                            message = resources.getString(R.string.backup_restored, count)
+                        } catch (e: TimeoutCancellationException) {
+                            message = resources.getString(R.string.backup_partial)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            message = resources.getString(R.string.backup_partial)
+                        } finally { busy = false }
+                    }
+                }) { Text(stringResource(R.string.backup_restore_missing)) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.backup_cancel)) } })
+    }
+}

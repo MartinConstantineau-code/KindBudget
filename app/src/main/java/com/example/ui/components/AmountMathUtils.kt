@@ -1,22 +1,38 @@
 package com.example.ui.components
 
 import java.util.Locale
-import kotlin.math.roundToInt
+import java.math.BigDecimal
+import java.math.RoundingMode
+import com.example.finance.CanadianLocale
 
 /**
  * Evaluates simple everyday math in amount inputs (e.g. "12.50 + 4.25", "45 / 2", "18.99 * 1.13").
  * Supports +, -, *, /, parentheses-free left-to-right with standard * and / precedence.
  * Returns null if the string cannot be parsed into a valid finite number.
  */
-fun evaluateAmountExpression(raw: String): Double? {
-    val cleaned = raw
+fun evaluateAmountExpression(raw: String, locale: Locale = CanadianLocale.current()): Double? {
+    // Do not strip arbitrary commas: French 12,50 must never become 1,250 CAD.
+    var invalid = false
+    val normalized = Regex("[0-9.,]+").replace(raw) { token ->
+        val value = token.value
+        when {
+            ',' !in value -> value
+            locale.language == "fr" && value.matches(Regex("[0-9]+,[0-9]+")) -> value.replace(',', '.')
+            locale.language != "fr" && value.matches(Regex("[0-9]{1,3}(,[0-9]{3})+(\\.[0-9]+)?")) ->
+                value.replace(",", "")
+            else -> { invalid = true; value }
+        }
+    }
+    if (invalid) return null
+    val cleaned = normalized
         .replace("$", "")
-        .replace(",", "")
         .replace("x", "*")
         .replace("X", "*")
         .replace("×", "*")
         .replace("÷", "/")
         .replace(" ", "")
+        .replace("\u00a0", "")
+        .replace("\u202f", "")
         .trim()
 
     if (cleaned.isEmpty()) return null
@@ -88,6 +104,12 @@ fun evaluateAmountExpression(raw: String): Double? {
     return roundTwoDecimals(total)
 }
 
+/** Locale-aware amount field without arithmetic. */
+fun parseCanadianAmount(raw: String, locale: Locale = CanadianLocale.current()): Double? {
+    if (isMathExpression(raw)) return null
+    return evaluateAmountExpression(raw, locale)
+}
+
 /**
  * Returns true if the input contains an arithmetic operator (so UI can show "= $X.XX" preview).
  */
@@ -98,11 +120,11 @@ fun isMathExpression(raw: String): Boolean {
 }
 
 private fun roundTwoDecimals(value: Double): Double {
-    return (value * 100.0).roundToInt() / 100.0
+    return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
 }
 
 fun formatExpressionPreview(value: Double): String {
-    return "= $" + String.format(Locale.US, "%.2f", value)
+    return "= " + CanadianLocale.formatCurrency(value)
 }
 
 /**

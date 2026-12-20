@@ -141,7 +141,7 @@ object AdhdPatternDetector {
             )
         }
 
-        // 5. Tax-Deductible Win
+        // 5. Tax-review receipt tracking
         if (taxAwareEnabled) {
             val deductibles = expenses.filter { it.isTaxDeductible }
             if (deductibles.isNotEmpty()) {
@@ -151,7 +151,7 @@ object AdhdPatternDetector {
                         id = "tax_wins",
                         kind = AdhdPatternKind.TAX_READY,
                         title = "Tax-Time Peace of Mind",
-                        headlineMetric = "${deductibles.size} write-offs • $${"%.0f".format(Locale.US, dedTotal)}",
+                        headlineMetric = "${deductibles.size} flagged receipts • $${"%.0f".format(Locale.US, dedTotal)}",
                         gentleInsight = "Every tagged deduction now saves hours of receipt-hunting stress next spring.",
                         tinyIdea = "Export your Tax-Ready CSV anytime from Insights or Settings."
                     )

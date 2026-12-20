@@ -5,7 +5,11 @@ import com.example.data.SpendTransaction
 import com.example.data.SubscriptionReminder
 import com.example.data.TransactionEntryType
 import com.example.data.currentCalendarMonthKey
-import com.example.ui.components.daysUntilDayOfMonth
+import com.example.finance.PaydayObligations
+import java.time.Instant
+import java.time.ZoneId
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -57,19 +61,22 @@ object AdhdTaxRadarEngine {
     ): AdhdTaxRadarSummary {
         val alerts = mutableListOf<RadarAlert>()
         val monthKey = currentCalendarMonthKey(nowMillis)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault()).toLocalDate()
 
         // 1. User-tracked Free Trials & Recurring Bills (monthly bills auto-reset each new month)
         reminders.filter { !it.isHandledForMonth(monthKey) }.forEach { rem ->
+            val billDue = PaydayObligations.dueDate(YearMonth.from(today), rem.dueDayOfMonth.coerceIn(1L, 31L).toInt())
             val daysLeft = if (rem.isFreeTrial && rem.trialEndMillis > 0L) {
                 val diff = rem.trialEndMillis - nowMillis
                 if (diff <= 0L) 0 else TimeUnit.MILLISECONDS.toDays(diff).toInt() + 1
             } else {
-                daysUntilDayOfMonth(rem.dueDayOfMonth)
+                ChronoUnit.DAYS.between(today, billDue).toInt().coerceAtLeast(0)
             }
             val soon = daysLeft <= 5
             val label = when {
                 rem.isFreeTrial && daysLeft == 0 -> "Free trial ends today — cancel or keep mindfully"
                 rem.isFreeTrial -> "Free trial ends in ${daysLeft}d — decide before auto-charge"
+                billDue < today -> "Earlier due date this month — verify whether still unpaid"
                 daysLeft == 0 -> "Renews today — gentle heads-up"
                 else -> "Renews in ${daysLeft}d (day ${rem.dueDayOfMonth})"
             }
@@ -89,7 +96,7 @@ object AdhdTaxRadarEngine {
 
         // 2. Upcoming Debt Due Dates (within 10 days)
         debts.filter { !it.paidOff }.forEach { debt ->
-            val daysLeft = daysUntilDayOfMonth(debt.dueDayOfMonth)
+            val daysLeft = PaydayObligations.daysUntilNextDue(today, debt.dueDayOfMonth.coerceIn(1L, 31L).toInt())
             if (daysLeft <= 10) {
                 alerts.add(
                     RadarAlert(

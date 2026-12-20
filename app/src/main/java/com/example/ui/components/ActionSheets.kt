@@ -94,7 +94,7 @@ fun QuickSpendLogSheet(
     var selectedBudget by remember(budgets) { mutableStateOf(budgets.firstOrNull()) }
     var selectedMood by remember { mutableStateOf(MoodTag.PLANNED) }
     var noteText by remember { mutableStateOf("") }
-    var isPreTaxIncome by remember { mutableStateOf(taxAwareEnabled) }
+    var isPreTaxIncome by remember { mutableStateOf(false) }
     var isTaxDeductible by remember { mutableStateOf(false) }
     var selectedTaxCategory by remember { mutableStateOf(TaxCategoryOptions.presets.first()) }
     var selectedDateOption by remember { mutableStateOf(0) } // 0 = Today, 1 = Yesterday, 2 = Custom
@@ -293,7 +293,7 @@ fun QuickSpendLogSheet(
                     }
                 }
 
-                // Tax-Deductible Toggle
+                // Optional tax-review flag
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -310,7 +310,7 @@ fun QuickSpendLogSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Tax-Deductible Write-Off",
+                                    text = "Flag for tax review",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -318,7 +318,7 @@ fun QuickSpendLogSheet(
                                     text = if (isTaxDeductible) {
                                         "Included in your YTD Tax Summary & Tax CSV"
                                     } else {
-                                        "Tag work, medical, or charitable write-offs"
+                                        "Save potentially relevant business, medical, or donation receipts for review."
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -376,7 +376,7 @@ fun QuickSpendLogSheet(
                                         "Auto-reserves ${formatCurrency(reserveAmt)} (${taxSetAsidePercent.toInt()}%) from Safe-to-Spend for taxes."
                                     isPreTaxIncome && !taxAwareEnabled ->
                                         "Turn on Tax-Aware Mode in Settings to auto-reserve ${taxSetAsidePercent.toInt()}% for taxes."
-                                    else -> "Already taxed (e.g., W-2 net paycheck or gift)."
+                                    else -> "No tax reserve (for example, net pay or a gift)."
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -562,7 +562,7 @@ fun ImpulsePauseSheet(
     var reasonThree by remember { mutableStateOf("") }
 
     val coolingHours = coolingHoursFloat.roundToInt().coerceIn(1, 168).toLong()
-    val parsedPrice = priceText.toDoubleOrNull()
+    val parsedPrice = parseCanadianAmount(priceText)
     val reasonsFilled = listOf(reasonOne, reasonTwo, reasonThree).count { it.trim().isNotEmpty() }
     val valid = itemName.trim().isNotEmpty() && parsedPrice != null && parsedPrice > 0.0 && reasonsFilled == 3
 

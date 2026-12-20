@@ -1,0 +1,23 @@
+<resources>
+    <string name="backup_title">Encrypted backup</string>
+    <string name="backup_back">Back</string>
+    <string name="backup_scope">Save an encrypted copy of buckets, transactions, savings, debts, reminders, and TFSA, FHSA and RRSP account and activity records. Choose where the file is stored.</string>
+    <string name="backup_excludes">Room checks, payday plans, profile settings, impulse history, AI chats and attachments are not included. Records are fetched from the server, but not all at the exact same instant.</string>
+    <string name="backup_create">Create backup</string>
+    <string name="backup_restore">Open backup to restore</string>
+    <string name="backup_passphrase_hint">Use a unique passphrase of at least 12 characters. Keep it somewhere safe: KindBudget cannot recover it. The file is encrypted before being saved.</string>
+    <string name="backup_passphrase">Passphrase</string>
+    <string name="backup_repeat">Repeat passphrase</string>
+    <string name="backup_choose_file">Choose backup file</string>
+    <string name="backup_working">Working with your backup…</string>
+    <string name="backup_exported">Encrypted file saved. Keep the passphrase separately.</string>
+    <string name="backup_failed">Could not finish. Check your connection, file access and sync status, then try again.</string>
+    <string name="backup_open_failed">Could not open or review this backup. Check the passphrase, file, signed-in account and connection.</string>
+    <string name="backup_review">Review before restoring</string>
+    <string name="backup_counts">%1$d missing records · %2$d existing records that will be kept</string>
+    <string name="backup_restore_note">Restore adds missing record IDs only. It never replaces existing IDs. Restoring registered activity clears its room check; verify room again. Restore works in batches. If interrupted, open the same backup and review again before retrying.</string>
+    <string name="backup_restore_missing">Restore missing records</string>
+    <string name="backup_restored">%1$d records restored. Existing records were kept.</string>
+    <string name="backup_partial">Restore did not finish or could not be confirmed. Some batches may have been saved. Open the same file and review again before retrying.</string>
+    <string name="backup_cancel">Cancel</string>
+</resources>

@@ -14,7 +14,12 @@ import java.util.Locale
 object CsvExportUtils {
 
     private fun escapeCsv(raw: String?): String {
-        val value = raw.orEmpty()
+        val original = raw.orEmpty()
+        // A quoted spreadsheet cell can still be interpreted as a formula.
+        val first = original.trimStart { it.isWhitespace() || it.isISOControl() || it == '\uFEFF' }.firstOrNull()
+        val value = if (first in listOf('=', '+', '-', '@', '＝', '＋', '－', '＠') ||
+            original.startsWith('\t') || original.startsWith('\r') || original.startsWith('\n'))
+            "'$original" else original
         return if (value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')) {
             "\"${value.replace("\"", "\"\"")}\""
         } else {
@@ -30,9 +35,9 @@ object CsvExportUtils {
     ): String {
         val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
         val sb = StringBuilder()
-        sb.appendLine("KindBudget Export,$periodLabel")
+        sb.appendLine("KindBudget Export,${escapeCsv(periodLabel)}")
         sb.appendLine()
-        sb.appendLine("Section,Date,Title,Bucket,Entry Type,Amount,Mood,Tax Deductible,Tax Category,Pre-Tax Income,Note")
+        sb.appendLine("Section,Date,Title,Bucket,Entry Type,Amount (CAD),Mood,Flagged for Tax Review,Tax Category,Untaxed Income,Note")
         transactions.sortedByDescending { it.occurredAtMillis }.forEach { tx ->
             val dateStr = if (tx.occurredAtMillis > 0L) dateFmt.format(Date(tx.occurredAtMillis)) else ""
             val entryLabel = tx.parsedEntryType().label
@@ -63,21 +68,21 @@ object CsvExportUtils {
             val totalDeductible = deductibleTxs.sumOf { it.amount }
             val estReserve = preTaxIncomeTotal * (taxSetAsidePercent / 100.0)
             sb.appendLine()
-            sb.appendLine("Section,Tax Metric,Amount")
-            sb.appendLine("Tax Summary,Total Tax-Deductible Expenses,${"%.2f".format(Locale.US, totalDeductible)}")
-            sb.appendLine("Tax Summary,Total Pre-Tax Income Logged,${"%.2f".format(Locale.US, preTaxIncomeTotal)}")
-            sb.appendLine("Tax Summary,Estimated Tax Set-Aside (${"%.0f".format(Locale.US, taxSetAsidePercent)}%),${"%.2f".format(Locale.US, estReserve)}")
+            sb.appendLine("Section,Tax Metric,Amount (CAD)")
+            sb.appendLine("Tax Summary,Total Expenses Flagged for Tax Review,${"%.2f".format(Locale.US, totalDeductible)}")
+            sb.appendLine("Tax Summary,Total Untaxed Income Logged,${"%.2f".format(Locale.US, preTaxIncomeTotal)}")
+            sb.appendLine("Tax Summary,Planning Tax Reserve (${"%.0f".format(Locale.US, taxSetAsidePercent)}%),${"%.2f".format(Locale.US, estReserve)}")
             deductibleTxs.groupBy { it.taxCategory?.takeIf { c -> c.isNotBlank() } ?: "Uncategorized" }
                 .entries
                 .sortedByDescending { it.value.sumOf { tx -> tx.amount } }
                 .forEach { (cat, list) ->
-                    sb.appendLine("Tax Deductible Category,${escapeCsv(cat)},${"%.2f".format(Locale.US, list.sumOf { it.amount })}")
+                    sb.appendLine("Tax Review Category,${escapeCsv(cat)},${"%.2f".format(Locale.US, list.sumOf { it.amount })}")
                 }
         }
 
         if (savingsGoals.isNotEmpty()) {
             sb.appendLine()
-            sb.appendLine("Section,Goal Name,Saved Amount,Target Amount,Progress Percent")
+            sb.appendLine("Section,Goal Name,Saved Amount (CAD),Target Amount (CAD),Progress Percent")
             savingsGoals.forEach { goal ->
                 val pct = (goal.progressFraction() * 100f).toInt()
                 sb.appendLine(
@@ -104,7 +109,8 @@ object CsvExportUtils {
 
     fun writeCsvToUri(context: Context, uri: Uri, csvContent: String): Boolean {
         return try {
-            context.contentResolver.openOutputStream(uri)?.use { stream ->
+            val output = context.contentResolver.openOutputStream(uri, "wt") ?: return false
+            output.use { stream ->
                 stream.write(csvContent.toByteArray(Charsets.UTF_8))
                 stream.flush()
             }

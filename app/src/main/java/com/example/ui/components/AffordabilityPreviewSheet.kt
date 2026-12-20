@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,11 +49,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.BudgetCategory
+import com.example.finance.CanadianProvince
+import com.example.finance.CanadianSalesTax
+import java.math.BigDecimal
+import java.time.LocalDate
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import com.example.data.MoodTag
 import com.example.data.SavingsGoal
 import com.example.data.TaxCategoryOptions
@@ -83,7 +93,8 @@ fun AffordabilityPreviewSheet(
     val extended = LocalKindBudgetColors.current
 
     var itemName by remember { mutableStateOf("") }
-    var priceText by remember { mutableStateOf("") }
+    var priceText by rememberSaveable { mutableStateOf("") }
+    var includeStandardSalesTax by rememberSaveable { mutableStateOf(false) }
     var selectedBucket by remember(state.budgets) {
         mutableStateOf(
             state.budgets.firstOrNull { it.name.contains("Fun", true) } ?: state.budgets.firstOrNull()
@@ -94,13 +105,18 @@ fun AffordabilityPreviewSheet(
 
     val parsedPrice = evaluateAmountExpression(priceText)
     val showMathPreview = isMathExpression(priceText) && parsedPrice != null && parsedPrice > 0.0
-    val price = parsedPrice?.takeIf { it > 0.0 } ?: 0.0
-    val hasValidAmount = price > 0.0
+    val basePrice = parsedPrice?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+    val purchaseProvince = CanadianProvince.fromCode(state.profile.canadianProvinceCode)
+    val taxEstimate = CanadianSalesTax.estimate(BigDecimal.valueOf(basePrice), purchaseProvince, LocalDate.now())
+    val estimatingTax = includeStandardSalesTax && taxEstimate != null
+    val price = if (estimatingTax) requireNotNull(taxEstimate).total.toDouble() else basePrice
+    val hasValidAmount = basePrice > 0.0 && (!includeStandardSalesTax || taxEstimate != null)
     val cleanTitle = itemName.trim().ifEmpty { "Planned Purchase" }
 
+    val hasMonthlyPlan = state.confirmedEstimate
     val currentSafeToday = state.safeToSpendToday
     val projectedRemainingMonth = state.remainingThisMonth - price
-    val projectedSafeToday = (projectedRemainingMonth / state.daysLeftInMonth).coerceAtLeast(0.0)
+    val projectedSafeToday = kotlin.math.floor((projectedRemainingMonth / state.daysLeftInMonth).coerceAtLeast(0.0) * 100.0) / 100.0
 
     val activeBucket = selectedBucket
     val bucketSpentNow = activeBucket?.let { state.spentForCategory(it) } ?: 0.0
@@ -109,14 +125,14 @@ fun AffordabilityPreviewSheet(
     val bucketFracAfter = if (bucketLimit > 0.0) (bucketSpentAfter / bucketLimit).toFloat().coerceIn(0f, 1f) else 0f
 
     val topGoal = state.savingsGoals.firstOrNull { it.progressFraction() < 1f } ?: state.savingsGoals.firstOrNull()
-    val estTaxSavings = if (state.profile.taxAwareEnabled && isTaxDeductible && price > 0.0) {
-        price * (state.profile.taxSetAsidePercent / 100.0)
-    } else 0.0
+
 
     val verdictText = when {
         !hasValidAmount -> "Type any price to preview its calm impact on today's cushion."
+        state.syncStatus != com.example.data.FinancialSyncStatus.CONFIRMED -> stringResource(R.string.reliability_purchase_sync)
+        !hasMonthlyPlan -> stringResource(R.string.personal_purchase_no_plan)
         projectedRemainingMonth >= 0.0 && (bucketLimit <= 0.0 || bucketSpentAfter <= bucketLimit) ->
-            "Fits comfortably! You'll still have ${formatCurrency(projectedSafeToday)}/day left this month."
+            stringResource(R.string.personal_purchase_within_plan, formatCurrency(projectedSafeToday))
         projectedRemainingMonth >= 0.0 ->
             "Fits your monthly plan, though it nudges ${activeBucket?.name ?: "this bucket"} over — you can always rebalance."
         else ->
@@ -148,7 +164,7 @@ fun AffordabilityPreviewSheet(
                 )
                 Column {
                     Text(
-                        text = "Can I Afford This?",
+                        text = stringResource(R.string.personal_purchase_budget_only),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -180,7 +196,7 @@ fun AffordabilityPreviewSheet(
                 OutlinedTextField(
                     value = priceText,
                     onValueChange = { priceText = it },
-                    label = { Text("Price ($)") },
+                    label = { Text(stringResource(R.string.ca_price_cad)) },
                     placeholder = { Text("49.00 or 90/2") },
                     supportingText = if (showMathPreview && parsedPrice != null) {
                         {
@@ -207,6 +223,38 @@ fun AffordabilityPreviewSheet(
                         .weight(1.3f)
                         .testTag("affordability_item_input")
                 )
+            }
+
+            // No additional tax unless the user explicitly confirms a pre-tax, standard-rate price.
+            if (purchaseProvince != null && taxEstimate != null) {
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val salesTaxLabel = stringResource(R.string.ca_add_sales_tax, purchaseProvince.displayName())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(salesTaxLabel,
+                                    style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.ca_standard_tax_note), style = MaterialTheme.typography.bodySmall)
+                            }
+                            Switch(checked = includeStandardSalesTax, onCheckedChange = { includeStandardSalesTax = it },
+                                modifier = Modifier.semantics { contentDescription = salesTaxLabel }.testTag("include_standard_sales_tax"))
+                        }
+                        if (estimatingTax && basePrice > 0.0) {
+                            Text(stringResource(R.string.ca_purchase_tax_total,
+                                formatCurrency(taxEstimate.gstOrHst.plus(taxEstimate.provincialTax).toDouble()),
+                                formatCurrency(price)), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.ca_use_actual_total), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            } else {
+                if (includeStandardSalesTax) {
+                    TextButton(onClick = { includeStandardSalesTax = false }) {
+                        Text(stringResource(R.string.ca_use_entered_total))
+                    }
+                }
+                Text(stringResource(if (purchaseProvince == null) R.string.ca_choose_province else R.string.ca_tax_unavailable),
+                    style = MaterialTheme.typography.bodySmall)
             }
 
             if (state.budgets.isNotEmpty()) {
@@ -241,16 +289,12 @@ fun AffordabilityPreviewSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Tax-Deductible Expense?",
+                                    text = "Flag for tax review?",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = if (estTaxSavings > 0.0) {
-                                        "Est. ~${formatCurrency(estTaxSavings)} tax reduction (${state.profile.taxSetAsidePercent.toInt()}% rate)"
-                                    } else {
-                                        "Preview estimated write-off benefit"
-                                    },
+                                    text = "Save for later review. A tag does not establish tax deductibility or a refund.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -280,12 +324,12 @@ fun AffordabilityPreviewSheet(
 
             // Live Impact Preview Card
             val verdictBg = when {
-                !hasValidAmount -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                !hasValidAmount || !hasMonthlyPlan -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                 projectedRemainingMonth >= 0.0 -> MaterialTheme.colorScheme.primaryContainer
                 else -> extended.gentleAlertContainer
             }
             val verdictFg = when {
-                !hasValidAmount -> MaterialTheme.colorScheme.onSurface
+                !hasValidAmount || !hasMonthlyPlan -> MaterialTheme.colorScheme.onSurface
                 projectedRemainingMonth >= 0.0 -> MaterialTheme.colorScheme.onPrimaryContainer
                 else -> extended.onGentleAlertContainer
             }
@@ -307,39 +351,37 @@ fun AffordabilityPreviewSheet(
                         color = verdictFg
                     )
 
-                    if (hasValidAmount) {
-                        Row(
+                    if (hasValidAmount && hasMonthlyPlan) {
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text(
-                                        text = "SAFE TODAY",
+                                        text = stringResource(R.string.personal_daily_budget),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
                                         text = "${formatCurrency(currentSafeToday, false)} → ${formatCurrency(projectedSafeToday, false)}",
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text(
-                                        text = "MONTH LEFT",
+                                        text = stringResource(R.string.personal_remaining_plan),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -351,9 +393,7 @@ fun AffordabilityPreviewSheet(
                                             MaterialTheme.colorScheme.primary
                                         } else {
                                             extended.gentleAlert
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        }
                                     )
                                 }
                             }
@@ -404,7 +444,7 @@ fun AffordabilityPreviewSheet(
             // 3 Calm 1-Tap Actions
             Button(
                 onClick = {
-                    if (!hasValidAmount) return@Button
+                    if (!hasValidAmount || estimatingTax) return@Button
                     onLogPurchase(
                         cleanTitle,
                         price,
@@ -414,7 +454,7 @@ fun AffordabilityPreviewSheet(
                         if (isTaxDeductible) selectedTaxCategory else null
                     )
                 },
-                enabled = hasValidAmount,
+                enabled = hasValidAmount && !estimatingTax,
                 shape = RoundedCornerShape(16.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 modifier = Modifier
@@ -424,7 +464,7 @@ fun AffordabilityPreviewSheet(
             ) {
                 Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Buy & Log It (+15 Sparks)", maxLines = 1, softWrap = false)
+                Text(stringResource(R.string.ca_log_actual_purchase))
             }
 
             Row(
@@ -455,10 +495,10 @@ fun AffordabilityPreviewSheet(
                 if (topGoal != null) {
                     OutlinedButton(
                         onClick = {
-                            if (!hasValidAmount) return@OutlinedButton
+                            if (!hasValidAmount || estimatingTax) return@OutlinedButton
                             onSkipAndSave(topGoal, price)
                         },
-                        enabled = hasValidAmount,
+                        enabled = hasValidAmount && !estimatingTax,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .weight(1f)

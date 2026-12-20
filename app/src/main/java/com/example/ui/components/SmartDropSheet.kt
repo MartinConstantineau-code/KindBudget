@@ -66,6 +66,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -202,6 +204,7 @@ fun SmartDropSheet(
 
             when (smartDropState) {
                 SmartDropUiState.Idle -> {
+                    Text(stringResource(R.string.plan_doc_smartdrop_hint), style = MaterialTheme.typography.bodySmall)
                     // Hands-Free Auto-Sort Toggle
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -217,15 +220,15 @@ fun SmartDropSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Hands-free Auto-Sort",
+                                    text = stringResource(R.string.plan_drop_auto_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
                                     text = if (autoApplyEnabled) {
-                                        "Saves straight into your tabs with zero extra taps"
+                                        stringResource(R.string.plan_drop_auto_enabled)
                                     } else {
-                                        "Shows a calm 1-tap preview before saving"
+                                        stringResource(R.string.plan_drop_auto_disabled)
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -422,7 +425,7 @@ fun SmartDropSheet(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Zero storage permissions needed — text & frames are read on-device first.",
+                            text = "Zero storage permissions needed — files are read on-device first, then cloud AI sorts the extracted content.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -621,13 +624,21 @@ fun SmartDropSheet(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Sorted ${summary.totalItemsApplied} ${if (summary.totalItemsApplied == 1) "Item" else "Items"} Automatically!",
+                                        text = if (summary.failedCount > 0) {
+                                            "Sorted ${summary.totalItemsApplied} ${if (summary.totalItemsApplied == 1) "item" else "items"} — ${summary.failedCount} need${if (summary.failedCount == 1) "s" else ""} review"
+                                        } else {
+                                            "Sorted ${summary.totalItemsApplied} ${if (summary.totalItemsApplied == 1) "Item" else "Items"} Automatically!"
+                                        },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                     Text(
-                                        text = "+${summary.totalTokensEarned} Spark Tokens earned • Zero manual input",
+                                        text = if (summary.failedCount > 0) {
+                                            "Successful items were saved; nothing failed was overwritten."
+                                        } else {
+                                            "+${summary.totalTokensEarned} Spark Tokens earned • Zero manual input"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.SemiBold
@@ -639,6 +650,15 @@ fun SmartDropSheet(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
+                            if (summary.failedCount > 0) {
+                                Text(
+                                    text = summary.failureMessage?.let { "First issue: $it" }
+                                        ?: "Some selected items could not be saved. Check sync, review the batch, then try again.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
 
@@ -734,6 +754,10 @@ fun SmartDropSheet(
                             Text("Done", maxLines = 1, softWrap = false)
                         }
                     }
+                }
+
+                is SmartDropUiState.DocumentReview -> {
+                    CanadianDocumentNotice(smartDropState.documentTypes, onReset)
                 }
 
                 is SmartDropUiState.Error -> {

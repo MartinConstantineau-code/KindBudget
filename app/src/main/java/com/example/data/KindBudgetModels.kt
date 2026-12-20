@@ -142,14 +142,17 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
-    val monthlyIncome: Double = 2400.0,
+    val monthlyIncome: Double = 0.0,
     val sparkTokens: Long = 25L,
     val totalTokensEarned: Long = 25L,
     val totalImpulseSaved: Double = 0.0,
     val activeAnimation: String = RewardAnimation.STARBURST.name,
     val unlockedAnimations: List<String> = listOf(RewardAnimation.STARBURST.name),
     val lowStimMode: Boolean = false,
-    val focusMode: Boolean = false,
+    val focusMode: Boolean = true,
+    // Personal-first home upgrade: legacy profiles without this field receive Focus.
+    val personalHomeMode: String = "FOCUS",
+    val showRewardFeedback: Boolean = false,
     val defaultCoolingHours: Long = 24L,
     val calmPalette: String = CalmPalette.SAGE.name,
     val themeMode: String = ThemeMode.SYSTEM.name,
@@ -170,6 +173,8 @@ data class UserProfile(
     val gentleRemindersEnabled: Boolean = false,
     val taxAwareEnabled: Boolean = false,
     val taxSetAsidePercent: Double = 25.0,
+    // An unset province is intentionally unknown, never inferred from device location.
+    val canadianProvinceCode: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

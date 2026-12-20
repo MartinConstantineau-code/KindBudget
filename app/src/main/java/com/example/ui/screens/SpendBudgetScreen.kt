@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.parseCanadianAmount
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,6 +79,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Switch
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.ui.components.PersonalSectionTabs
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -137,7 +143,7 @@ private enum class LogTypeFilter(val label: String) {
     EXPENSES("Expenses"),
     REFUNDS("Refunds"),
     INCOME("Income"),
-    TAX_ONLY("Tax Write-Offs")
+    TAX_ONLY("Tax review")
 }
 
 @Composable
@@ -181,12 +187,22 @@ fun SpendBudgetScreen(
     onBulkDeleteTransactions: (List<SpendTransaction>) -> Unit = {},
     onBulkMoveTransactions: (List<SpendTransaction>, BudgetCategory) -> Unit = { _, _ -> },
     onBulkToggleTaxDeductible: (List<SpendTransaction>, Boolean, String?) -> Unit = { _, _, _ -> },
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    openLogRequest: Int = 0,
+    openBucketRequest: Int = 0
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Buckets, 1 = Log
-    var selectedMonthOffset by remember { mutableIntStateOf(0) } // 0 = current month, -1 = last month, etc.
+    var selectedSegment by rememberSaveable { mutableIntStateOf(1) }
+    var previousLogRequest by rememberSaveable { mutableIntStateOf(0) }
+    var previousBucketRequest by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(openLogRequest, openBucketRequest) {
+        if (openBucketRequest != previousBucketRequest) selectedSegment = 0
+        if (openLogRequest != previousLogRequest) selectedSegment = 1
+        previousLogRequest = openLogRequest
+        previousBucketRequest = openBucketRequest
+    }
+    var selectedMonthOffset by rememberSaveable { mutableIntStateOf(0) } // 0 = current month, -1 = last month, etc.
     var searchQuery by remember { mutableStateOf("") }
     var showFilters by remember { mutableStateOf(false) }
     var selectedBucketFilter by remember { mutableStateOf<String?>(null) }
@@ -359,24 +375,20 @@ fun SpendBudgetScreen(
                             Text(
                                 text = selectedMonthLabel,
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "${formatCurrency(monthTotalSpent)} across ${monthTransactions.size} entries",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                        if (selectedMonthOffset < 0) {
-                            TextButton(
-                                onClick = { selectedMonthOffset = 0 },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text("Today", maxLines = 1, softWrap = false)
+                            if (selectedMonthOffset < 0) {
+                                TextButton(
+                                    onClick = { selectedMonthOffset = 0 },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text(stringResource(R.string.personal_current_month))
+                                }
                             }
                         }
                         IconButton(
@@ -409,34 +421,12 @@ fun SpendBudgetScreen(
 
             // Clean 2-Segment Toggle: Buckets vs Spending Log (no 2.5-screen scroll!)
             item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = selectedSegment == 0,
-                        onClick = { selectedSegment = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        modifier = Modifier.testTag("segment_spend_buckets")
-                    ) {
-                        Text(
-                            text = "Buckets (${state.budgets.size})",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    SegmentedButton(
-                        selected = selectedSegment == 1,
-                        onClick = { selectedSegment = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        modifier = Modifier.testTag("segment_spend_log")
-                    ) {
-                        Text(
-                            text = "Log (${monthTransactions.size})",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                PersonalSectionTabs(
+                    labels = listOf(stringResource(R.string.personal_buckets), stringResource(R.string.personal_transactions)),
+                    tags = listOf("segment_spend_buckets", "segment_spend_log"),
+                    selectedIndex = selectedSegment,
+                    onSelect = { selectedSegment = it }
+                )
             }
 
             if (selectedSegment == 0) {
@@ -584,46 +574,20 @@ fun SpendBudgetScreen(
             } else {
                 // Spending Log Segment: immediately visible above the fold!
                 item {
-                    SectionHeader(
-                        title = "Spending Log",
-                        subtitle = "Tap any entry to edit",
-                        trailing = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    onClick = { showExportDialog = true },
-                                    shape = RoundedCornerShape(16.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("spend_export_csv_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Download,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("CSV", maxLines = 1, softWrap = false)
-                                }
-                                Button(
-                                    onClick = onOpenLogSpend,
-                                    shape = RoundedCornerShape(16.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("spend_tab_log_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Log", maxLines = 1, softWrap = false)
-                                }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(title = stringResource(R.string.personal_transactions), subtitle = stringResource(R.string.personal_edit_entry))
+                        Button(onClick = onOpenLogSpend, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("spend_tab_log_button")) {
+                            Text(stringResource(R.string.personal_log_activity))
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedButton(onClick = { onOpenVoiceDump(true) }, modifier = Modifier.heightIn(min = 48.dp).testTag("main_voice_dump_fab")) {
+                                Text(stringResource(R.string.personal_voice))
+                            }
+                            OutlinedButton(onClick = { showExportDialog = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("spend_export_csv_button")) {
+                                Text(stringResource(R.string.personal_export_csv))
                             }
                         }
-                    )
+                    }
                 }
 
                 // Native Smart Drop Auto-Import Banner (recordings, screenshots, PDFs, CSVs)
@@ -1234,7 +1198,7 @@ fun SpendBudgetScreen(
                                 appendLine("Net Spending: ${formatCurrency(monthTotalSpent)} (${monthTransactions.size} entries)")
                                 if (monthIncome > 0.0) appendLine("Extra Income: +${formatCurrency(monthIncome)}")
                                 if (monthRefunds > 0.0) appendLine("Refunds Credited: +${formatCurrency(monthRefunds)}")
-                                if (monthTaxDed > 0.0) appendLine("Tax-Deductible Expenses: ${formatCurrency(monthTaxDed)}")
+                                if (monthTaxDed > 0.0) appendLine("Expenses flagged for tax review: ${formatCurrency(monthTaxDed)}")
                                 appendLine("Safe-to-Spend Today: ${formatCurrency(state.safeToSpendToday)}")
                             }.trim()
                             clipboardManager.setText(AnnotatedString(snapshotText))
@@ -1593,7 +1557,7 @@ private fun AddBudgetBucketDialog(
     var selectedIcon by remember { mutableStateOf("groceries") }
     val iconChoices = listOf("groceries", "home", "sparkles", "coffee", "heart", "car", "umbrella")
 
-    val parsedLimit = limitText.toDoubleOrNull()
+    val parsedLimit = parseCanadianAmount(limitText)
     val valid = name.trim().isNotEmpty() && parsedLimit != null && parsedLimit > 0.0
 
     AlertDialog(
@@ -1668,7 +1632,7 @@ private fun EditBucketLimitDialog(
     onSave: (Double) -> Unit
 ) {
     var limitText by remember(bucket.id) { mutableStateOf(bucket.monthlyLimit.toInt().toString()) }
-    val parsed = limitText.toDoubleOrNull()
+    val parsed = parseCanadianAmount(limitText)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1888,7 +1852,7 @@ private fun EditTransactionDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Tax-deductible write-off",
+                                text = "Flag for tax review",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1921,12 +1885,12 @@ private fun EditTransactionDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Pre-tax / 1099 income",
+                                text = "Untaxed or self-employment income",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Auto-reserves your tax set-aside %",
+                                text = "Reserves your chosen budgeting percentage, not an assessed tax bill",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -2110,7 +2074,7 @@ private fun SweepUnspentToSavingsDialog(
 ) {
     var selectedGoalId by remember { mutableStateOf(savingsGoals.first().id) }
     var amountText by remember { mutableStateOf("%.0f".format(unspentRoom.coerceAtMost(500.0))) }
-    val amount = amountText.toDoubleOrNull()
+    val amount = parseCanadianAmount(amountText)
     val selectedGoal = savingsGoals.firstOrNull { it.id == selectedGoalId } ?: savingsGoals.first()
 
     AlertDialog(
@@ -2171,7 +2135,7 @@ private fun RolloverSurplusToBucketDialog(
 ) {
     var selectedBucketId by remember { mutableStateOf(budgets.first().id) }
     var amountText by remember { mutableStateOf("%.0f".format((unspentRoom * 0.5).coerceAtLeast(10.0))) }
-    val amount = amountText.toDoubleOrNull()
+    val amount = parseCanadianAmount(amountText)
     val selectedBucket = budgets.firstOrNull { it.id == selectedBucketId } ?: budgets.first()
 
     AlertDialog(

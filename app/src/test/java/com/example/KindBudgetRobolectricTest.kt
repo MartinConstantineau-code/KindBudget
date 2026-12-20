@@ -303,31 +303,30 @@ class KindBudgetRobolectricTest {
     // ---- SafeToSpendWidgetStore ----
 
     @Test
-    fun safeToSpendWidgetStore_readsDefaultsAndFormatsPositiveNegativeAndSingularDays() {
-        val initial = SafeToSpendWidgetStore.read(context)
-        assertEquals("$0.00", initial.safeToSpendFormatted)
-        assertEquals("Open KindBudget to sync", initial.subtitle)
+    fun safeToSpendWidgetStore_hidesUnsignedAndExpiredEstimates() {
+        SafeToSpendWidgetStore.clear(context)
+        assertEquals("—", SafeToSpendWidgetStore.read(context).safeToSpendFormatted)
+        val now = System.currentTimeMillis()
+        assertTrue(SafeToSpendWidgetStore.isFresh("a", "a", now, now))
+        assertFalse(SafeToSpendWidgetStore.isFresh("a", "b", now, now))
+        assertFalse(SafeToSpendWidgetStore.isFresh("a", null, now, now))
+        assertFalse(SafeToSpendWidgetStore.isFresh("a", "a", now - 3_600_000L, now))
+        assertFalse(SafeToSpendWidgetStore.isFresh("a", "a", now + 1L, now))
+        SafeToSpendWidgetStore.update(context, "signed-out-test", 42.5, 200.0, 10)
+        assertEquals("—", SafeToSpendWidgetStore.read(context).safeToSpendFormatted)
+    }
 
-        SafeToSpendWidgetStore.update(
-            context = context,
-            safeToSpendToday = 42.5,
-            remainingThisMonth = 425.0,
-            daysLeftInMonth = 10
+    @Test
+    fun csvExport_neutralizesSpreadsheetFormulasInTextFields() {
+        val csv = CsvExportUtils.buildExpensesAndSavingsCsv(
+            listOf(SpendTransaction(title = "=2+2", amount = 12.5, categoryName = "  +1", note = "@SUM(A1)")),
+            emptyList(), "-test"
         )
-        val normal = SafeToSpendWidgetStore.read(context)
-        assertEquals("$42.50", normal.safeToSpendFormatted)
-        assertEquals("$425.00 left • 10 days left", normal.subtitle)
-
-        // Negative remaining uses shame-free copy, negative safeToSpend clamps to $0.00, 1 day singular
-        SafeToSpendWidgetStore.update(
-            context = context,
-            safeToSpendToday = -12.0,
-            remainingThisMonth = -50.0,
-            daysLeftInMonth = 1
-        )
-        val shifted = SafeToSpendWidgetStore.read(context)
-        assertEquals("$0.00", shifted.safeToSpendFormatted)
-        assertEquals("Fresh start anytime • 1 day left", shifted.subtitle)
+        assertTrue(csv.contains("KindBudget Export,'-test"))
+        assertTrue(csv.contains("'=2+2"))
+        assertTrue(csv.contains("'  +1"))
+        assertTrue(csv.contains("'@SUM(A1)"))
+        assertTrue(csv.contains(",12.50,"))
     }
 
     // ---- CsvExportUtils ----
@@ -372,10 +371,10 @@ class KindBudgetRobolectricTest {
         assertTrue(csv.contains("\"Joe's \"\"Best\"\" Coffee, LLC\""))
         assertTrue(csv.contains("\"Line 1\nLine 2\""))
         // Tax summary & category breakdown checks
-        assertTrue(csv.contains("Tax Summary,Total Tax-Deductible Expenses,18.50"))
-        assertTrue(csv.contains("Tax Summary,Total Pre-Tax Income Logged,1000.00"))
-        assertTrue(csv.contains("Tax Summary,Estimated Tax Set-Aside (25%),250.00"))
-        assertTrue(csv.contains("Tax Deductible Category,Home Office,18.50"))
+        assertTrue(csv.contains("Tax Summary,Total Expenses Flagged for Tax Review,18.50"))
+        assertTrue(csv.contains("Tax Summary,Total Untaxed Income Logged,1000.00"))
+        assertTrue(csv.contains("Tax Summary,Planning Tax Reserve (25%),250.00"))
+        assertTrue(csv.contains("Tax Review Category,Home Office,18.50"))
         // Savings jar section checks
         assertTrue(csv.contains("Savings Jar,\"Emergency, Fund\",250.00,1000.00,25%"))
 

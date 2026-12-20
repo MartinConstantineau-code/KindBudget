@@ -39,10 +39,10 @@ data class KindBudgetExtendedColors(
 
 val LocalKindBudgetColors = staticCompositionLocalOf {
     KindBudgetExtendedColors(
-        sparkGold = HoneyAmber,
+        sparkGold = HoneyDark,
         sparkGoldContainer = HoneySoft,
         onSparkGoldContainer = HoneyDark,
-        gentleAlert = TerracottaWarm,
+        gentleAlert = TerracottaDark,
         gentleAlertContainer = TerracottaSoft,
         onGentleAlertContainer = TerracottaDark,
         shieldLavender = LavenderCalm,
@@ -113,7 +113,7 @@ private val SandLightColorScheme = lightColorScheme(
     surfaceContainerLow = SandCanvas,
     surfaceContainer = SandSurface,
     surfaceContainerHigh = SandSurfaceHigh,
-    outline = Color(0xFFD8CBBF),
+    outline = Color(0xFF887C70),
     outlineVariant = Color(0xFFEBE0D4),
     error = TerracottaWarm,
     onError = Color.White,
@@ -144,7 +144,7 @@ private val MistLightColorScheme = lightColorScheme(
     surfaceContainerLow = MistCanvas,
     surfaceContainer = MistSurface,
     surfaceContainerHigh = MistSurfaceHigh,
-    outline = Color(0xFFC8D7DC),
+    outline = Color(0xFF73858B),
     outlineVariant = Color(0xFFDCE7EB),
     error = TerracottaWarm,
     onError = Color.White,
@@ -175,9 +175,9 @@ private val LowStimLightColorScheme = lightColorScheme(
     surfaceContainerLow = LowStimCanvas,
     surfaceContainer = LowStimSurface,
     surfaceContainerHigh = Color(0xFFE3E0DA),
-    outline = Color(0xFFD0CCC4),
+    outline = Color(0xFF827E76),
     outlineVariant = Color(0xFFE4E0D9),
-    error = Color(0xFF9C6D63),
+    error = Color(0xFF805047),
     onError = Color.White,
     errorContainer = Color(0xFFEFE4E1),
     onErrorContainer = InkPrimary
@@ -237,7 +237,7 @@ private val SandDarkColorScheme = darkColorScheme(
     surfaceContainerLow = SandNightSurface,
     surfaceContainer = SandNightSurfaceHigh,
     surfaceContainerHigh = Color(0xFF3A312B),
-    outline = Color(0xFF463B33),
+    outline = Color(0xFF918174),
     outlineVariant = Color(0xFF362D27),
     error = NightTerracotta,
     onError = Color(0xFF3E180B),
@@ -268,12 +268,29 @@ private val MistDarkColorScheme = darkColorScheme(
     surfaceContainerLow = MistNightSurface,
     surfaceContainer = MistNightSurfaceHigh,
     surfaceContainerHigh = Color(0xFF2C3A41),
-    outline = Color(0xFF35474F),
+    outline = Color(0xFF73858C),
     outlineVariant = Color(0xFF28363D),
     error = NightTerracotta,
     onError = Color(0xFF3E180B),
     errorContainer = Color(0xFF4A2519),
     onErrorContainer = TerracottaSoft
+)
+
+private val LowStimDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFB5C3BA), onPrimary = Color(0xFF17241B),
+    primaryContainer = Color(0xFF35443C), onPrimaryContainer = Color(0xFFE5EDE7),
+    secondary = Color(0xFFBEC0B6), onSecondary = Color(0xFF22251F),
+    secondaryContainer = Color(0xFF384039), onSecondaryContainer = Color(0xFFE5EDE7),
+    tertiary = Color(0xFFBEC0B6), onTertiary = Color(0xFF22251F),
+    tertiaryContainer = Color(0xFF384039), onTertiaryContainer = Color(0xFFE5EDE7),
+    background = Color(0xFF171B19), onBackground = Color(0xFFEBEEE9),
+    surface = Color(0xFF202523), onSurface = Color(0xFFEBEEE9),
+    surfaceVariant = Color(0xFF2C332F), onSurfaceVariant = Color(0xFFBEC7BF),
+    surfaceContainerLowest = Color(0xFF171B19), surfaceContainerLow = Color(0xFF202523),
+    surfaceContainer = Color(0xFF2C332F), surfaceContainerHigh = Color(0xFF353C37),
+    outline = Color(0xFF8B958E), outlineVariant = Color(0xFF404A44),
+    error = Color(0xFFDCC0B7), onError = Color(0xFF40251F),
+    errorContainer = Color(0xFF47352F), onErrorContainer = Color(0xFFEDE0DC)
 )
 
 val KindBudgetShapes = Shapes(
@@ -294,6 +311,7 @@ fun KindBudgetTheme(
     content: @Composable () -> Unit
 ) {
     val colorScheme: ColorScheme = when {
+        darkTheme && lowStimMode -> LowStimDarkColorScheme
         darkTheme -> when (calmPalette) {
             CalmPalette.SAGE -> SageDarkColorScheme
             CalmPalette.SAND -> SandDarkColorScheme
@@ -308,18 +326,30 @@ fun KindBudgetTheme(
     }
 
     val extendedColors = when {
+        lowStimMode && darkTheme -> KindBudgetExtendedColors(
+            sparkGold = Color(0xFFBEC0B6), sparkGoldContainer = Color(0xFF384039),
+            onSparkGoldContainer = Color(0xFFE5EDE7),
+            gentleAlert = Color(0xFFDCC0B7), gentleAlertContainer = Color(0xFF47352F),
+            onGentleAlertContainer = Color(0xFFEDE0DC),
+            shieldLavender = Color(0xFFBEC7BF), shieldLavenderContainer = Color(0xFF35443C),
+            onShieldLavenderContainer = Color(0xFFE5EDE7),
+            heroStart = Color(0xFF35443C), heroEnd = Color(0xFF35443C),
+            onHero = Color(0xFFEBEEE9), heroButtonBg = Color(0xFFB5C3BA),
+            heroButtonText = Color(0xFF17241B), lowStimEnabled = true, isDark = true,
+            hapticsEnabled = hapticsEnabled
+        )
         lowStimMode && !darkTheme -> KindBudgetExtendedColors(
             sparkGold = LowStimAccent,
             sparkGoldContainer = Color(0xFFEAE8E2),
             onSparkGoldContainer = InkPrimary,
-            gentleAlert = Color(0xFF8F6B60),
+            gentleAlert = Color(0xFF795249),
             gentleAlertContainer = Color(0xFFEFE7E4),
             onGentleAlertContainer = InkPrimary,
             shieldLavender = Color(0xFF6B6E75),
             shieldLavenderContainer = Color(0xFFE7E8EB),
             onShieldLavenderContainer = InkPrimary,
             heroStart = LowStimPrimary,
-            heroEnd = Color(0xFF5D726A),
+            heroEnd = Color(0xFF4F665E),
             onHero = Color.White,
             heroButtonBg = Color(0xFFF7F5F0),
             heroButtonText = LowStimPrimary,
@@ -360,10 +390,10 @@ fun KindBudgetTheme(
                 CalmPalette.MIST -> Triple(MistDeep, MistMedium, MistDeep)
             }
             KindBudgetExtendedColors(
-                sparkGold = HoneyAmber,
+                sparkGold = HoneyDark,
                 sparkGoldContainer = HoneySoft,
                 onSparkGoldContainer = HoneyDark,
-                gentleAlert = TerracottaWarm,
+                gentleAlert = TerracottaDark,
                 gentleAlertContainer = TerracottaSoft,
                 onGentleAlertContainer = TerracottaDark,
                 shieldLavender = LavenderCalm,

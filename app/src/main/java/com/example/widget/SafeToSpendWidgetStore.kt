@@ -5,55 +5,64 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import androidx.core.content.edit
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.R
+import com.example.finance.CanadianLocale
+import com.google.firebase.auth.FirebaseAuth
+import java.time.Instant
+import java.time.ZoneId
 
-data class SafeToSpendWidgetSnapshot(
-    val safeToSpendFormatted: String,
-    val subtitle: String
-)
+data class SafeToSpendWidgetSnapshot(val safeToSpendFormatted: String, val subtitle: String)
 
 object SafeToSpendWidgetStore {
     private const val PREFS_NAME = "kindbudget_safe_to_spend_widget"
-    private const val KEY_SAFE_AMOUNT = "safe_amount"
-    private const val KEY_SUBTITLE = "subtitle"
+    private const val MAX_AGE_MILLIS = 60 * 60 * 1000L
 
-    fun update(
-        context: Context,
-        safeToSpendToday: Double,
-        remainingThisMonth: Double,
-        daysLeftInMonth: Int
-    ) {
-        val formatter = NumberFormat.getCurrencyInstance(Locale.US)
-        val formattedSafe = formatter.format(safeToSpendToday.coerceAtLeast(0.0))
-        val remainingLabel = if (remainingThisMonth >= 0.0) {
-            "${formatter.format(remainingThisMonth)} left"
-        } else {
-            "Fresh start anytime"
+    fun update(context: Context, userId: String, safeToSpendToday: Double,
+               remainingThisMonth: Double, daysLeftInMonth: Int,
+               nowMillis: Long = System.currentTimeMillis()) {
+        if (!safeToSpendToday.isFinite() || !remainingThisMonth.isFinite() ||
+            userId != signedInUid()) {
+            clear(context)
+            return
         }
-        val dayWord = if (daysLeftInMonth == 1) "day" else "days"
-        val subtitle = "$remainingLabel • $daysLeftInMonth $dayWord left"
-
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-            putString(KEY_SAFE_AMOUNT, formattedSafe)
-            putString(KEY_SUBTITLE, subtitle)
+            clear()
+            putString("owner", userId)
+            putLong("confirmedAt", nowMillis)
+            putString("safe_amount", CanadianLocale.formatCurrency(safeToSpendToday.coerceAtLeast(0.0)))
         }
-
         SafeToSpendWidgetProvider.refreshAll(context)
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { clear() }
+        SafeToSpendWidgetProvider.refreshAll(context)
+    }
+
+    private fun signedInUid(): String? = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+
+    internal fun isFresh(owner: String?, current: String?, at: Long, now: Long): Boolean {
+        if (owner.isNullOrBlank() || owner != current || at <= 0 || at > now || now - at >= MAX_AGE_MILLIS) return false
+        val zone = ZoneId.systemDefault()
+        return Instant.ofEpochMilli(at).atZone(zone).toLocalDate() == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     }
 
     fun read(context: Context): SafeToSpendWidgetSnapshot {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val amount = prefs.getString(KEY_SAFE_AMOUNT, "$0.00") ?: "$0.00"
-        val subtitle = prefs.getString(KEY_SUBTITLE, "Open KindBudget to sync") ?: "Open KindBudget to sync"
-        return SafeToSpendWidgetSnapshot(amount, subtitle)
+        val at = prefs.getLong("confirmedAt", 0L)
+        if (!isFresh(prefs.getString("owner", null), signedInUid(), at, System.currentTimeMillis())) {
+            return SafeToSpendWidgetSnapshot("—", context.getString(R.string.widget_default_subtitle))
+        }
+        val amount = prefs.getString("safe_amount", null)
+            ?: return SafeToSpendWidgetSnapshot("—", context.getString(R.string.widget_default_subtitle))
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at))
+        return SafeToSpendWidgetSnapshot(amount, context.getString(R.string.reliability_widget_synced_at, time))
     }
 
     fun requestPinWidget(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         val manager = AppWidgetManager.getInstance(context)
         if (!manager.isRequestPinAppWidgetSupported) return false
-        val provider = ComponentName(context, SafeToSpendWidgetProvider::class.java)
-        return manager.requestPinAppWidget(provider, null, null)
+        return manager.requestPinAppWidget(ComponentName(context, SafeToSpendWidgetProvider::class.java), null, null)
     }
 }

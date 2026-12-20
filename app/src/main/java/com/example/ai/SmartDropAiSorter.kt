@@ -2,6 +2,7 @@ package com.example.ai
 
 import android.util.Log
 import com.example.data.MoodTag
+import com.example.finance.CanadianFinancialContext
 import com.example.data.TransactionEntryType
 import com.example.ui.KindBudgetUiState
 import com.google.firebase.Firebase
@@ -41,7 +42,7 @@ class SmartDropAiSorter {
                 "Extract and sort EVERY distinct financial item from screenshots, screen recordings, " +
                 "PDF statements, spreadsheets, receipts, or pasted alerts into the right areas of KindBudget " +
                 "with zero manual input needed. Never invent amounts not present in the input. " +
-                "Deduplicate items that appear across multiple scrolling video frames or overlapping screenshots."
+                "Deduplicate items that appear across multiple scrolling video frames or overlapping screenshots." + "\n" + CanadianFinancialContext.importGuidance
         )
     }
 
@@ -53,7 +54,7 @@ class SmartDropAiSorter {
             "expenses" to Schema.array(
                 items = Schema.obj(
                     properties = mapOf(
-                        "title" to Schema.string(description = "Clean, concise Title Case merchant or item name (e.g. 'Trader Joe\\'s', 'Iced Matcha'), max 60 chars"),
+                        "title" to Schema.string(description = "Clean, concise Title Case merchant or item name (e.g. 'Loblaws', 'Iced Matcha'), max 60 chars"),
                         "amount" to Schema.double(description = "Positive dollar amount spent"),
                         "categoryName" to Schema.string(description = "Best matching bucket name from the user's existing buckets, or a clean suggested bucket name"),
                         "moodTag" to Schema.enumeration(
@@ -73,11 +74,11 @@ class SmartDropAiSorter {
                             description = "EXPENSE for purchases, REFUND for returns/credits/cashback, INCOME for side-gig/freelance/bonus payouts"
                         ),
                         "isPreTaxIncome" to Schema.boolean(
-                            description = "True only if entryType is INCOME and it looks like pre-tax freelance/1099/business income",
+                            description = "True only if entryType is INCOME and it looks like explicitly untaxed Canadian self-employment or business income",
                             nullable = true
                         ),
                         "isTaxDeductible" to Schema.boolean(
-                            description = "True if this expense looks plausibly tax-deductible (work software, home office, medical/pharmacy, business travel, charity, work supplies)",
+                            description = "True only if the source explicitly flags the expense for user tax review; not confirmation of eligibility",
                             nullable = true
                         ),
                         "taxCategory" to Schema.string(
@@ -119,12 +120,12 @@ class SmartDropAiSorter {
                     ),
                     optionalProperties = listOf("targetAmount", "note")
                 ),
-                description = "Transfers into savings, HYSA balances, or investment/savings goal deposits"
+                description = "Explicit deposits into tracked savings goals; not account balances or unrepresentable registered-account transfers"
             ),
             "debts" to Schema.array(
                 items = Schema.obj(
                     properties = mapOf(
-                        "name" to Schema.string(description = "Credit card, loan, or BNPL name (e.g. 'Chase Freedom', 'Student Loan')"),
+                        "name" to Schema.string(description = "Credit card, loan, or BNPL name (e.g. 'Canadian credit card', 'Student Loan')"),
                         "amount" to Schema.double(description = "Current total balance (if new debt) OR payment amount (if isPaymentOnExisting is true)"),
                         "aprPercent" to Schema.double(description = "APR percentage if visible (e.g. 21.99), otherwise 0"),
                         "minimumPayment" to Schema.double(description = "Minimum monthly payment if visible, otherwise 0"),
@@ -185,6 +186,7 @@ class SmartDropAiSorter {
         payload: UniversalDropPayload,
         state: KindBudgetUiState.Ready
     ): SmartDropPlan {
+        require(payload.detectedCanadianDocuments().isEmpty()) { "Sensitive Canadian document: use the local document check instead." }
         val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
         val bucketsContext = if (state.budgets.isEmpty()) {
             "None created yet (suggest up to 4 calm flexible buckets if helpful)"
@@ -221,11 +223,11 @@ class SmartDropAiSorter {
 
             Sorting & Quality Rules:
             1. DEDUPLICATE across scrolling video frames or multiple screenshots! If the same transaction/date/amount appears in Frame 1 and Frame 2, emit it ONLY ONCE.
-            2. Clean merchant titles into natural Title Case (e.g., "AMZN Mktp US*2K9" -> "Amazon", "SQ *BLUE BOTTLE" -> "Blue Bottle Coffee", "TRADER JOE S #124" -> "Trader Joe's").
+            2. Clean merchant titles into natural Title Case (e.g., "AMZN Mktp US*2K9" -> "Amazon", "SQ *BLUE BOTTLE" -> "Blue Bottle Coffee", "LOBLAWS #124" -> "Loblaws").
             3. EXPENSES, REFUNDS & ONE-OFF INCOME:
                - Match each item to the BEST existing Budget Bucket name from the user's list above whenever possible.
-               - Set entryType="REFUND" for store returns, chargebacks, or credit refunds; set entryType="INCOME" for one-off freelance/client/bonus payouts (set isPreTaxIncome=true if it appears to be untaxed freelance/1099 income); otherwise use entryType="EXPENSE".
-               - If an expense looks plausibly tax-deductible (e.g. work software, home office supplies, medical/pharmacy, charity, work travel), set isTaxDeductible=true and pick a clean taxCategory.
+               - Set entryType="REFUND" for store returns, chargebacks, or credit refunds; set entryType="INCOME" for one-off freelance/client/bonus payouts (set isPreTaxIncome=true if it appears to be explicitly untaxed Canadian self-employment income); otherwise use entryType="EXPENSE".
+               - Set isTaxDeductible=true only when the source explicitly marks the transaction for tax review; this is not a determination of deductibility.
                - Preserve exact transaction dates as YYYY-MM-DD in occurredDateIso (infer current year if only month/day like "Dec 14" is shown).
                - Ignore pending balance totals, account summary headers, or running balances — only extract actual transactions.
                - Limit to at most 40 cleanest transactions if a huge CSV is uploaded (prioritize the most recent).
@@ -233,12 +235,12 @@ class SmartDropAiSorter {
                - Any recurring subscription, utility bill, rent, phone/internet bill, streaming service, insurance, or free trial belongs in "bills" with its dueDayOfMonth (1..31).
                - If a recurring bill charge ALREADY appeared as a paid transaction in the statement, you may include the past charge in "expenses" AND add the recurring bill in "bills" (if not already in Existing Radar Bills).
             5. SAVINGS:
-               - Transfers to savings/HYSA, savings account balances, or goal contributions go in "savings". Match an existing jar name when close (isNewJar=false), otherwise set isNewJar=true with a sensible targetAmount.
+               - Only explicit savings deposits or goal contributions go in "savings"; do not import existing balances as new deposits. Match an existing jar name when close (isNewJar=false), otherwise set isNewJar=true with a sensible targetAmount.
             6. DEBTS:
                - Credit card statements showing total balance/APR/minimum payment go in "debts" with isPaymentOnExisting=false.
                - Payments toward an existing debt in the user's Debt Map go in "debts" with isPaymentOnExisting=true.
             7. INCOME:
-               - Only set "incomeUpdate" if a clear paycheck, direct deposit salary, or monthly income total is shown (if biweekly paycheck, multiply by 2 for monthlyAmount and mention biweekly in sourceLabel). Otherwise omit/null.
+               - Only set "incomeUpdate" if a clear paycheck, direct deposit salary, or monthly income total is shown (if clearly biweekly pay, multiply by 26/12 for monthlyAmount and mention biweekly in sourceLabel). Otherwise omit/null.
             8. SUGGESTED BUCKETS:
                - Only suggest new buckets if the user has 0 buckets OR if multiple expenses clearly need a new bucket not in their list (max 4).
             9. Return valid JSON matching the schema with a warm, calm, encouraging "warmSummary".

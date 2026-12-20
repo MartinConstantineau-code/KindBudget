@@ -1,10 +1,10 @@
 <resources>
     <string name="app_name">KindBudget</string>
-    <string name="widget_safe_to_spend_label">Safe-to-Spend Today</string>
-    <string name="widget_safe_to_spend_desc">Shows your calm Safe-to-Spend Today number with 1-tap Voice, Quick Log, and Smart Drop shortcuts.</string>
-    <string name="widget_safe_to_spend_eyebrow">SAFE TO SPEND TODAY</string>
-    <string name="widget_default_amount">$0.00</string>
-    <string name="widget_default_subtitle">Open KindBudget to sync</string>
+    <string name="widget_safe_to_spend_label">Daily budget estimate</string>
+    <string name="widget_safe_to_spend_desc">Shows a recently confirmed daily budget estimate and logging shortcuts.</string>
+    <string name="widget_safe_to_spend_eyebrow">Daily budget estimate</string>
+    <string name="widget_default_amount">—</string>
+    <string name="widget_default_subtitle">Open KindBudget to refresh</string>
     <string name="widget_voice_dump_label">Voice</string>
     <string name="widget_voice_dump_cd">Launch VoiceDump to speak an expense</string>
     <string name="widget_quick_log_label">Quick Log</string>

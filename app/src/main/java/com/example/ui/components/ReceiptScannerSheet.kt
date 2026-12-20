@@ -274,6 +274,9 @@ fun ReceiptScannerSheet(
                         }
                     }
                 }
+                is ReceiptScanUiState.DocumentReview -> {
+                    CanadianDocumentNotice(receiptState.documentTypes, onReset)
+                }
                 is ReceiptScanUiState.Error -> {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -346,7 +349,7 @@ fun ReceiptScannerSheet(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    val parsedAmount = amountText.toDoubleOrNull() ?: 0.0
+                    val parsedAmount = parseCanadianAmount(amountText) ?: 0.0
 
                     if (budgets.size >= 2) {
                         Row(
@@ -395,7 +398,7 @@ fun ReceiptScannerSheet(
                     }
 
                     if (splitMode && budgets.size >= 2) {
-                        val splitSum = splitRows.sumOf { it.amountText.toDoubleOrNull() ?: 0.0 }
+                        val splitSum = splitRows.sumOf { parseCanadianAmount(it.amountText) ?: 0.0 }
                         val remaining = parsedAmount - splitSum
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -569,7 +572,7 @@ fun ReceiptScannerSheet(
 
                     val validSplitEntries = remember(splitRows, budgets) {
                         splitRows.mapNotNull { row ->
-                            val amt = row.amountText.toDoubleOrNull()
+                            val amt = parseCanadianAmount(row.amountText)
                             if (amt != null && amt > 0.0) {
                                 val matched = budgets.firstOrNull {
                                     it.name.equals(row.categoryName, ignoreCase = true)

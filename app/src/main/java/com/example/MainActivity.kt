@@ -8,8 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +26,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
@@ -38,12 +35,10 @@ import androidx.compose.material.icons.outlined.Wallet
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Wallet
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,14 +67,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -94,6 +95,7 @@ import com.example.coach.ScreenGlanceService
 import com.example.coach.ScreenGlanceStateHolder
 import com.example.data.CalmPalette
 import com.example.data.KindBudgetRepository
+import com.example.data.PaydayPlanRepository
 import com.example.data.MoodTag
 import com.example.data.ThemeMode
 import com.example.data.TransactionEntryType
@@ -116,6 +118,7 @@ import com.example.ui.screens.CalmOnboardingWizard
 import com.example.ui.screens.GoalsDebtScreen
 import com.example.ui.screens.ImpulseShieldScreen
 import com.example.ui.screens.RewardsVaultScreen
+import com.example.ui.screens.PaydayPlanScreen
 import com.example.ui.screens.SpendBudgetScreen
 import com.example.ui.screens.SpendingSummaryScreen
 import com.example.ui.screens.TodayHomeScreen
@@ -130,15 +133,15 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 
 private enum class MainTab(
-    val label: String,
+    val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    OVERVIEW("Overview", Icons.Rounded.Home, Icons.Outlined.Home),
-    EXPENSES("Expenses", Icons.Rounded.Wallet, Icons.Outlined.Wallet),
-    SAVINGS("Savings", Icons.Rounded.Savings, Icons.Outlined.Savings),
-    INSIGHTS("Insights", Icons.Rounded.Insights, Icons.Outlined.Insights),
-    COACH("Coach", Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline)
+    OVERVIEW(R.string.personal_today, Icons.Rounded.Home, Icons.Outlined.Home),
+    EXPENSES(R.string.personal_nav_activity, Icons.Rounded.Wallet, Icons.Outlined.Wallet),
+    SAVINGS(R.string.personal_savings, Icons.Rounded.Savings, Icons.Outlined.Savings),
+    INSIGHTS(R.string.personal_nav_insights, Icons.Rounded.Insights, Icons.Outlined.Insights),
+    COACH(R.string.personal_nav_coach, Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline)
 }
 
 private data class PendingSharedDrop(
@@ -250,10 +253,16 @@ private fun KindBudgetRoot(
     pendingSharedDrop: PendingSharedDrop?,
     onConsumeSharedDrop: () -> Unit
 ) {
+    val rootContext = androidx.compose.ui.platform.LocalContext.current
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
+            if (auth.currentUser == null || auth.currentUser?.uid != currentUser?.uid) {
+                SafeToSpendWidgetStore.clear(rootContext)
+                GentleReminderManager.cancelAll(rootContext)
+                androidx.core.app.NotificationManagerCompat.from(rootContext).cancelAll()
+            }
             currentUser = auth.currentUser
         }
         Firebase.auth.addAuthStateListener(listener)
@@ -340,6 +349,24 @@ private fun KindBudgetAuthenticatedShell(
     val lastCoachInferenceSource by viewModel.lastCoachInferenceSource.collectAsStateWithLifecycle()
 
     val readyState = uiState as? KindBudgetUiState.Ready
+    // A review prompt appears only for an explicitly saved, server-confirmed plan whose period ended.
+    var confirmedPaydayThrough by remember(currentUserId) { mutableStateOf<java.time.LocalDate?>(null) }
+    LaunchedEffect(currentUserId, readyState != null) {
+        confirmedPaydayThrough = null
+        if (readyState != null) {
+            try {
+                PaydayPlanRepository(context, currentUserId).observe().collect {
+                    confirmedPaydayThrough = it.saved?.plan?.through?.takeIf { _ -> it.serverConfirmed }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A missing permission, stale cache or unavailable plan must never fabricate a reminder.
+                confirmedPaydayThrough = null
+            }
+        }
+    }
+
     var previewPalette by remember { mutableStateOf<CalmPalette?>(null) }
     var previewDyslexia by remember { mutableStateOf<Boolean?>(null) }
     var previewLowStim by remember { mutableStateOf<Boolean?>(null) }
@@ -365,8 +392,16 @@ private fun KindBudgetAuthenticatedShell(
     val textScale = readyState?.profile?.textScaleMultiplier() ?: 1.0f
     val hapticsEnabled = readyState?.profile?.hapticsEnabled ?: true
 
-    var activeTab by remember { mutableStateOf(MainTab.OVERVIEW) }
+    var activeTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
+    val tabStateHolder = rememberSaveableStateHolder()
+    var spendLogRequest by rememberSaveable { mutableIntStateOf(0) }
+    var spendBucketRequest by rememberSaveable { mutableIntStateOf(0) }
+    var settingsInitialSection by remember { mutableStateOf("overview") }
     var showRewardsVault by remember { mutableStateOf(false) }
+    fun openSettings(section: String = "overview") {
+        settingsInitialSection = section
+        showRewardsVault = true
+    }
     var showImpulseShield by remember { mutableStateOf(false) }
     var showTaxRadar by remember { mutableStateOf(false) }
     var showSpendLogSheet by remember { mutableStateOf(false) }
@@ -377,7 +412,8 @@ private fun KindBudgetAuthenticatedShell(
     var prefillSpendAmount by remember { mutableStateOf<Double?>(null) }
     var showImpulsePauseSheet by remember { mutableStateOf(false) }
     var showFreshStartSheet by remember { mutableStateOf(false) }
-    var freshStartInitialTab by remember { mutableIntStateOf(0) }
+    var showPaydayPlan by rememberSaveable { mutableStateOf(false) }
+    var showFinanceBackup by remember { mutableStateOf(false) }
     var showDailyCheckInSheet by remember { mutableStateOf(false) }
     var showActionHistorySheet by remember { mutableStateOf(false) }
     var localOnboardingDismissed by remember { mutableStateOf(false) }
@@ -443,6 +479,7 @@ private fun KindBudgetAuthenticatedShell(
             showImpulseShield = false
             showTaxRadar = false
             showSmartDropSheet = false
+            showPaydayPlan = false
             activeTab = MainTab.COACH
         }
     }
@@ -455,6 +492,7 @@ private fun KindBudgetAuthenticatedShell(
         showTaxRadar = false
         if (drop.routeToCoach) {
             showSmartDropSheet = false
+            showPaydayPlan = false
             activeTab = MainTab.COACH
             viewModel.loadSharedScreenForCoach(context, drop.uris, drop.sharedText)
         } else {
@@ -467,11 +505,19 @@ private fun KindBudgetAuthenticatedShell(
     LaunchedEffect(
         readyState?.safeToSpendToday,
         readyState?.remainingThisMonth,
-        readyState?.daysLeftInMonth
+        readyState?.daysLeftInMonth,
+        readyState?.syncStatus,
+        readyState?.asOfMillis,
+        currentUserId
     ) {
-        val ready = readyState ?: return@LaunchedEffect
+        val ready = readyState
+        if (ready == null || !ready.confirmedEstimate) {
+            SafeToSpendWidgetStore.clear(context)
+            return@LaunchedEffect
+        }
         SafeToSpendWidgetStore.update(
             context = context,
+            userId = currentUserId,
             safeToSpendToday = ready.safeToSpendToday,
             remainingThisMonth = ready.remainingThisMonth,
             daysLeftInMonth = ready.daysLeftInMonth
@@ -482,9 +528,14 @@ private fun KindBudgetAuthenticatedShell(
         readyState?.profile?.gentleRemindersEnabled,
         readyState?.activeCoolingItems,
         readyState?.radarSummary,
-        readyState?.savingsGoals
+        readyState?.savingsGoals,
+        readyState?.syncStatus
     ) {
-        val ready = readyState ?: return@LaunchedEffect
+        val ready = readyState
+        if (ready == null || ready.syncStatus != com.example.data.FinancialSyncStatus.CONFIRMED) {
+            GentleReminderManager.cancelAll(context)
+            return@LaunchedEffect
+        }
         GentleReminderManager.syncReminders(
             context = context,
             enabled = ready.profile.gentleRemindersEnabled,
@@ -496,12 +547,13 @@ private fun KindBudgetAuthenticatedShell(
 
     LaunchedEffect(
         readyState?.profile?.gentleRemindersEnabled,
-        readyState?.budgetLimitCues
+        readyState?.budgetLimitCues,
+        readyState?.syncStatus
     ) {
         val ready = readyState ?: return@LaunchedEffect
         GentleReminderManager.notifyApproachingBudgetLimits(
             context = context,
-            enabled = ready.profile.gentleRemindersEnabled,
+            enabled = ready.profile.gentleRemindersEnabled && ready.confirmedEstimate,
             cues = ready.budgetLimitCues
         )
     }
@@ -647,6 +699,15 @@ private fun KindBudgetAuthenticatedShell(
                                 )
                             }
                         )
+                    } else if (showFinanceBackup) {
+                        com.example.ui.screens.FinanceBackupScreen(currentUserId, onBack = { showFinanceBackup = false },
+                            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding())
+                    } else if (showPaydayPlan) {
+                        PaydayPlanScreen(
+                            state = current,
+                            onBack = { showPaydayPlan = false },
+                            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                        )
                     } else if (showRewardsVault) {
                         RewardsVaultScreen(
                             state = current,
@@ -655,9 +716,12 @@ private fun KindBudgetAuthenticatedShell(
                             onPreviewAnimation = { viewModel.previewAnimation(it) },
                             onToggleLowStimMode = { viewModel.toggleLowStimMode(it) },
                             onToggleFocusMode = { viewModel.toggleFocusMode(it) },
+                            onToggleRewardFeedback = viewModel::updateRewardFeedback,
+                            initialSection = settingsInitialSection,
                             onSelectCalmPalette = { viewModel.updateCalmPalette(it) },
                             onSelectThemeMode = { viewModel.updateThemeMode(it) },
                             onUpdateTaxSettings = { enabled, pct -> viewModel.updateTaxSettings(enabled, pct) },
+                            onCanadianProvinceSelected = viewModel::updateCanadianProvince,
                             onToggleDyslexiaSpacing = { viewModel.updateDyslexiaSpacing(it) },
                             onSelectTextScaleLevel = { viewModel.updateTextScaleLevel(it) },
                             onToggleHaptics = { viewModel.updateHapticsEnabled(it) },
@@ -699,10 +763,9 @@ private fun KindBudgetAuthenticatedShell(
                                     )
                                 }
                             },
-                            onOpenFreshStartPayday = {
-                                freshStartInitialTab = 0
-                                showFreshStartSheet = true
-                            },
+                            onOpenFreshStartPayday = { showPaydayPlan = true },
+                            onOpenFinanceBackup = { showFinanceBackup = true },
+                            onResetMonthlyEstimate = { showFreshStartSheet = true },
                             onReopenSetupWizard = {
                                 showRewardsVault = false
                                 localOnboardingDismissed = false
@@ -751,46 +814,23 @@ private fun KindBudgetAuthenticatedShell(
                         )
                     } else {
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                            val useRail = maxWidth >= 600.dp
+                            val effectiveScale = LocalDensity.current.fontScale * textScale
+                            val useRail = maxWidth >= 760.dp && effectiveScale <= 1.25f
+                            val compactNavigation = maxWidth < 400.dp || effectiveScale > 1.25f
+                            BackHandler(enabled = activeTab != MainTab.OVERVIEW) { activeTab = MainTab.OVERVIEW }
 
                             Scaffold(
                                 containerColor = MaterialTheme.colorScheme.background,
                                 contentWindowInsets = WindowInsets.safeDrawing,
-                                floatingActionButton = {
-                                    if (activeTab == MainTab.EXPENSES) {
-                                        ExtendedFloatingActionButton(
-                                            onClick = {
-                                                autoLaunchVoiceDump = true
-                                                showVoiceDumpSheet = true
-                                            },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Mic,
-                                                    contentDescription = null
-                                                )
-                                            },
-                                            text = {
-                                                Text(
-                                                    text = "VoiceDump",
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            },
-                                            shape = RoundedCornerShape(20.dp),
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.testTag("main_voice_dump_fab")
-                                        )
-                                    }
-                                },
                                 bottomBar = {
                                     if (!useRail) {
                                         Column {
                                             HorizontalDivider(
                                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                                             )
-                                            NavigationBar(
+                                            if (compactNavigation) {
+                                                CompactSectionNavigation(activeTab) { activeTab = it }
+                                            } else NavigationBar(
                                                 containerColor = MaterialTheme.colorScheme.surface,
                                                 tonalElevation = 0.dp,
                                                 windowInsets = WindowInsets.navigationBars
@@ -803,15 +843,13 @@ private fun KindBudgetAuthenticatedShell(
                                                         icon = {
                                                             Icon(
                                                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                                contentDescription = tab.label
+                                                                contentDescription = null
                                                             )
                                                         },
                                                         label = {
                                                             Text(
-                                                                text = tab.label,
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                                overflow = TextOverflow.Ellipsis
+                                                                text = stringResource(tab.labelRes),
+                                                                textAlign = TextAlign.Center
                                                             )
                                                         },
                                                         colors = NavigationBarItemDefaults.colors(
@@ -851,15 +889,13 @@ private fun KindBudgetAuthenticatedShell(
                                                     icon = {
                                                         Icon(
                                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                            contentDescription = tab.label
+                                                            contentDescription = null
                                                         )
                                                     },
                                                     label = {
                                                         Text(
-                                                            text = tab.label,
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                            overflow = TextOverflow.Ellipsis
+                                                            text = stringResource(tab.labelRes),
+                                                                textAlign = TextAlign.Center
                                                         )
                                                     },
                                                     colors = NavigationRailItemDefaults.colors(
@@ -876,14 +912,12 @@ private fun KindBudgetAuthenticatedShell(
                                     }
 
                                     Box(modifier = Modifier.weight(1f)) {
-                                        Crossfade(
-                                            targetState = activeTab,
-                                            animationSpec = tween(durationMillis = if (lowStimMode) 0 else 180),
-                                            label = "mainTabCrossfade"
-                                        ) { tab ->
-                                            when (tab) {
+                                        tabStateHolder.SaveableStateProvider("${current.profile.userId}:${activeTab.name}") {
+                                            when (activeTab) {
                                                 MainTab.OVERVIEW -> TodayHomeScreen(
                                                     state = current,
+                                                    onRetrySync = viewModel::retrySync,
+                                                    paydayReviewDue = confirmedPaydayThrough?.isBefore(java.time.LocalDate.now()) == true,
                                                     onToggleFocusMode = { viewModel.toggleFocusMode(it) },
                                                     onOpenDailyCheckIn = { showDailyCheckInSheet = true },
                                                     onLogNoSpendWin = { viewModel.completeDailyCheckIn(noSpendDay = true) },
@@ -899,16 +933,15 @@ private fun KindBudgetAuthenticatedShell(
                                                     onOpenSmartDrop = { showSmartDropSheet = true },
                                                     onOpenAffordabilityCheck = { showAffordabilitySheet = true },
                                                     onOpenTaxRadar = { showTaxRadar = true },
-                                                    onOpenFreshStart = {
-                                                        freshStartInitialTab = 0
-                                                        showFreshStartSheet = true
-                                                    },
+                                                    onOpenFreshStart = { showPaydayPlan = true },
                                                     onOpenImpulsePause = { showImpulsePauseSheet = true },
-                                                    onOpenRewardsVault = { showRewardsVault = true },
+                                                    onOpenRewardsVault = { openSettings() },
+                                                    onOpenBudgetSetup = { openSettings("budget") },
+                                                    onNavigateToTransactions = { spendLogRequest++; activeTab = MainTab.EXPENSES },
                                                     onQuickBoostSavings = { goal, amt ->
                                                         viewModel.contributeToSavings(goal, amt)
                                                     },
-                                                    onNavigateToSpend = { activeTab = MainTab.EXPENSES },
+                                                    onNavigateToSpend = { spendBucketRequest++; activeTab = MainTab.EXPENSES },
                                                     onNavigateToGoals = { activeTab = MainTab.SAVINGS },
                                                     onNavigateToShield = { showImpulseShield = true },
                                                     undoStack = undoStack,
@@ -921,6 +954,8 @@ private fun KindBudgetAuthenticatedShell(
 
                                                 MainTab.EXPENSES -> SpendBudgetScreen(
                                                     state = current,
+                                                    openLogRequest = spendLogRequest,
+                                                    openBucketRequest = spendBucketRequest,
                                                     onLoadStarterBuckets = { viewModel.loadStarterBuckets() },
                                                     onAddBucket = { name, icon, color, limit ->
                                                         viewModel.addBudgetBucket(name, icon, color, limit)
@@ -941,7 +976,7 @@ private fun KindBudgetAuthenticatedShell(
                                                         showVoiceDumpSheet = true
                                                     },
                                                     onOpenSmartDrop = { showSmartDropSheet = true },
-                                                    onOpenCalmSettings = { showRewardsVault = true },
+                                                    onOpenCalmSettings = { openSettings() },
                                                     onUpdateTransaction = { txId, title, amt, catId, catName, mood, note, entryType, isPreTax, isTaxDed, taxCat, occurredAt ->
                                                         viewModel.updateTransaction(
                                                             transactionId = txId,
@@ -997,7 +1032,7 @@ private fun KindBudgetAuthenticatedShell(
                                                         viewModel.celebrateSavingsMilestone(goal, milestone)
                                                     },
                                                     onDeleteSavingsGoal = { viewModel.deleteSavingsGoal(it) },
-                                                    onOpenCalmSettings = { showRewardsVault = true },
+                                                    onOpenCalmSettings = { openSettings() },
                                                     onSelectDebtStrategy = { viewModel.setDebtStrategy(it) },
                                                     onAddDebt = { name, orig, curr, apr, minPay, due ->
                                                         viewModel.addDebt(name, orig, curr, apr, minPay, due)
@@ -1196,14 +1231,9 @@ private fun KindBudgetAuthenticatedShell(
                     if (showFreshStartSheet) {
                         FreshStartPaydaySheet(
                             currentMonthlyIncome = current.profile.monthlyIncome,
-                            currentCadence = current.profile.currentPaydayCadence(),
-                            initialModeIndex = freshStartInitialTab,
+                            hasCategoryBudget = current.budgets.any { it.monthlyLimit > 0.0 },
                             onFreshStart = { newBaseline ->
                                 viewModel.triggerFreshStartReset(newBaseline)
-                                showFreshStartSheet = false
-                            },
-                            onPaydayCheckIn = { amount, cadence, resetFromToday ->
-                                viewModel.logPaydayCheckIn(amount, cadence, resetFromToday)
                                 showFreshStartSheet = false
                             },
                             onDismiss = { showFreshStartSheet = false }
@@ -1222,10 +1252,10 @@ private fun KindBudgetAuthenticatedShell(
                             onMarkBillHandled = { rem, logExpense ->
                                 viewModel.markReminderHandled(rem, handled = true, logAsExpense = logExpense)
                             },
-                            onOpenBucketsTab = { activeTab = MainTab.EXPENSES },
+                            onOpenBucketsTab = { spendBucketRequest++; activeTab = MainTab.EXPENSES },
                             onOpenPaydayRitual = {
-                                freshStartInitialTab = 1
-                                showFreshStartSheet = true
+                                showDailyCheckInSheet = false
+                                showPaydayPlan = true
                             },
                             onBoostSavings = { goal, amt ->
                                 viewModel.contributeToSavings(goal, amt)
@@ -1261,10 +1291,30 @@ private fun KindBudgetAuthenticatedShell(
 
             // Full-screen non-blocking ADHD dopamine celebration overlay
             DopamineRewardOverlay(
-                celebration = celebration,
+                celebration = celebration.takeIf { readyState?.profile?.showRewardFeedback == true && !lowStimMode },
                 lowStimMode = lowStimMode,
                 onDismiss = { viewModel.dismissCelebration() }
             )
+        }
+    }
+}
+
+@Composable
+private fun CompactSectionNavigation(activeTab: MainTab, onSelect: (MainTab) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.personal_current_section, stringResource(activeTab.labelRes)))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            MainTab.entries.forEach { tab ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (tab == activeTab) R.string.personal_selected_section else R.string.personal_section_name, stringResource(tab.labelRes))) },
+                    leadingIcon = { Icon(if (tab == activeTab) tab.selectedIcon else tab.unselectedIcon, contentDescription = null) },
+                    onClick = { expanded = false; onSelect(tab) },
+                    modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                )
+            }
         }
     }
 }

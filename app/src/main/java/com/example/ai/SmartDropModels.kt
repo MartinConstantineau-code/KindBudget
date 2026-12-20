@@ -112,7 +112,9 @@ data class SmartDropApplySummary(
     val debtsUpdated: Int,
     val bucketsCreated: Int,
     val incomeUpdated: Boolean,
-    val totalTokensEarned: Long
+    val totalTokensEarned: Long,
+    val failedCount: Int = 0,
+    val failureMessage: String? = null
 ) {
     val totalItemsApplied: Int
         get() = expensesAdded + billsAdded + savingsUpdated + debtsUpdated + bucketsCreated +

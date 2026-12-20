@@ -79,7 +79,7 @@ service cloud.firestore {
                'showLoggingStrip', 'showImpulseCard', 'showSnapshotTrio',
                'showRecentMoments', 'showSavingsReminderCard', 'showStreakCalendar',
                'reserveBillsInSafeToSpend', 'recentCheckInDays',
-               'gentleRemindersEnabled', 'taxAwareEnabled', 'taxSetAsidePercent',
+               'gentleRemindersEnabled', 'taxAwareEnabled', 'taxSetAsidePercent', 'canadianProvinceCode', 'personalHomeMode', 'showRewardFeedback',
                'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && data.userId == userId &&
@@ -109,11 +109,15 @@ service cloud.firestore {
              (!('showRecentMoments' in data) || data.showRecentMoments is bool) &&
              (!('showSavingsReminderCard' in data) || data.showSavingsReminderCard is bool) &&
              (!('showStreakCalendar' in data) || data.showStreakCalendar is bool) &&
+             (!('personalHomeMode' in data) || (data.personalHomeMode is string && data.personalHomeMode in ['FOCUS', 'DETAIL'])) &&
+             (!('showRewardFeedback' in data) || data.showRewardFeedback is bool) &&
              (!('reserveBillsInSafeToSpend' in data) || data.reserveBillsInSafeToSpend is bool) &&
              (!('recentCheckInDays' in data) || (data.recentCheckInDays is list && data.recentCheckInDays.size() <= 35)) &&
              (!('gentleRemindersEnabled' in data) || data.gentleRemindersEnabled is bool) &&
              (!('taxAwareEnabled' in data) || data.taxAwareEnabled is bool) &&
              (!('taxSetAsidePercent' in data) || (data.taxSetAsidePercent is number && data.taxSetAsidePercent >= 0 && data.taxSetAsidePercent <= 60)) &&
+             (!('canadianProvinceCode' in data) || (data.canadianProvinceCode is string &&
+               data.canadianProvinceCode in ['', 'AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT'])) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -277,6 +281,69 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function validRegisteredType(value) {
+      return value is string && value in ['TFSA', 'FHSA', 'RRSP'];
+    }
+
+    function validRegisteredDate(value) {
+      return value is string && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function validRegisteredCents(value, min) {
+      return value is int && value >= min && value <= 100000000000;
+    }
+
+    function validRegisteredAccount(data, id) {
+      return data.keys().hasOnly(['recordType', 'name', 'type']) &&
+        data.recordType == 'account' && !id.matches('^room_.*') &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 60 &&
+        validRegisteredType(data.type);
+    }
+
+    function validRegisteredRoom(data, id) {
+      return data.keys().hasOnly(['recordType', 'type', 'amountCents', 'asOf']) &&
+        data.recordType == 'room' && validRegisteredType(data.type) &&
+        id == 'room_' + data.type && validRegisteredDate(data.asOf) &&
+        validRegisteredCents(data.amountCents, 0);
+    }
+
+    function validRegisteredEntry(data, id, userId) {
+      let accountPath = /databases/$(database)/documents/users/$(userId)/registeredFinance/$(data.accountId);
+      return data.keys().hasOnly(['recordType', 'accountId', 'type', 'kind', 'amountCents', 'date']) &&
+        data.recordType == 'entry' && !id.matches('^room_.*') &&
+        validRegisteredType(data.type) && isValidId(data.accountId) &&
+        data.kind in ['CONTRIBUTION', 'WITHDRAWAL', 'DIRECT_SAME_TYPE_TRANSFER', 'RRSP_TO_FHSA_TRANSFER', 'NEEDS_REVIEW'] &&
+        (data.kind != 'RRSP_TO_FHSA_TRANSFER' || data.type == 'FHSA') &&
+        validRegisteredCents(data.amountCents, 1) && validRegisteredDate(data.date) &&
+        exists(accountPath) && get(accountPath).data.recordType == 'account' && get(accountPath).data.type == data.type;
+    }
+
+
+    function isValidPaydayCents(value) {
+      return value is int && value >= 0 && value <= 1000000000;
+    }
+
+    function isValidPaydayPlan(data) {
+      return data.keys().hasAll(['startDay', 'throughDay', 'cashCents', 'revision', 'editToken', 'billsCents', 'debtCents', 'essentialsCents', 'taxCents', 'bufferCents', 'savingsCents', 'tfsaCents', 'fhsaCents', 'rrspCents', 'otherInvestmentsCents']) &&
+             data.keys().hasOnly(['startDay', 'throughDay', 'cashCents', 'revision', 'editToken', 'billsCents', 'debtCents', 'essentialsCents', 'taxCents', 'bufferCents', 'savingsCents', 'tfsaCents', 'fhsaCents', 'rrspCents', 'otherInvestmentsCents']) &&
+             data.startDay is int && data.startDay >= 10957 && data.startDay <= 47846 &&
+             data.throughDay is int && data.throughDay >= data.startDay &&
+             data.throughDay <= 47846 && data.throughDay - data.startDay <= 62 &&
+             data.revision is int && data.revision >= 1 && data.revision <= 1000000000 &&
+             data.editToken is string && data.editToken.matches('^[a-f0-9]{32}$') &&
+               isValidPaydayCents(data.cashCents) &&
+               isValidPaydayCents(data.billsCents) &&
+               isValidPaydayCents(data.debtCents) &&
+               isValidPaydayCents(data.essentialsCents) &&
+               isValidPaydayCents(data.taxCents) &&
+               isValidPaydayCents(data.bufferCents) &&
+               isValidPaydayCents(data.savingsCents) &&
+               isValidPaydayCents(data.tfsaCents) &&
+               isValidPaydayCents(data.fhsaCents) &&
+               isValidPaydayCents(data.rrspCents) &&
+               isValidPaydayCents(data.otherInvestmentsCents);
+    }
+
     // --- USER ROOT & SUBCOLLECTIONS ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -301,7 +368,7 @@ service cloud.firestore {
                            'showLoggingStrip', 'showImpulseCard', 'showSnapshotTrio',
                            'showRecentMoments', 'showSavingsReminderCard', 'showStreakCalendar',
                            'reserveBillsInSafeToSpend', 'recentCheckInDays',
-                           'gentleRemindersEnabled', 'taxAwareEnabled', 'taxSetAsidePercent',
+                           'gentleRemindersEnabled', 'taxAwareEnabled', 'taxSetAsidePercent', 'canadianProvinceCode', 'personalHomeMode', 'showRewardFeedback',
                            'updatedAt'
                          ]) ||
                          // Action: Reward tokens & impulse savings credit
@@ -316,7 +383,31 @@ service cloud.firestore {
 
       allow delete: if isOwner(userId) && isValidId(userId);
 
+      // A planning-only snapshot; no transaction writes, account identifiers or credentials.
+      match /paydayPlans/{planId} {
+        allow get: if isOwner(userId) && isValidId(userId) && planId == 'current';
+        allow list: if false;
+        allow create: if isOwner(userId) && isValidId(userId) && planId == 'current' &&
+          isValidPaydayPlan(incoming()) && incoming().revision == 1;
+        allow update: if isOwner(userId) && isValidId(userId) && planId == 'current' &&
+          isValidPaydayPlan(incoming()) && incoming().revision == existing().revision + 1 && incoming().editToken != existing().editToken;
+        allow delete: if isOwner(userId) && isValidId(userId) && planId == 'current';
+      }
+
       // Budget Categories
+      // No bank identifiers, credentials, diagnoses, extra fields, or cross-user references.
+      match /registeredFinance/{recordId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(recordId) &&
+          ((incoming().recordType == 'account' && validRegisteredAccount(incoming(), recordId)) ||
+           (incoming().recordType == 'room' && validRegisteredRoom(incoming(), recordId)) ||
+           (incoming().recordType == 'entry' && validRegisteredEntry(incoming(), recordId, userId)));
+        // Records are immutable except an explicitly refreshed room check.
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(recordId) &&
+          existing().recordType == 'room' && validRegisteredRoom(incoming(), recordId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(recordId);
+      }
+
       match /budgets/{budgetId} {
         allow get: if isOwner(userId) && isValidId(budgetId);
         allow list: if isOwner(userId);

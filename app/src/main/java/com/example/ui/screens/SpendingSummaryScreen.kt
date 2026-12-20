@@ -396,7 +396,7 @@ fun SpendingSummaryScreen(
                     item {
                         SectionHeader(
                             title = "Tax-Aware Summary (YTD)",
-                            subtitle = "Deductions & estimated reserve ready whenever tax season arrives"
+                            subtitle = "Flagged receipts and planning reserve, not a calculated tax return"
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         TaxAwareSummaryCard(
@@ -1502,7 +1502,7 @@ private fun TaxAwareSummaryCard(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "YTD Write-Offs",
+                            text = "YTD flagged receipts",
                             style = MaterialTheme.typography.labelSmall,
                             color = extended.onSparkGoldContainer
                         )
@@ -1554,7 +1554,7 @@ private fun TaxAwareSummaryCard(
             if (state.ytdDeductibleByCategory.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Top Deductible Categories",
+                        text = "Top tax-review categories",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
