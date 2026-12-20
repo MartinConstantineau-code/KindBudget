@@ -11,7 +11,9 @@ import com.example.ai.SmartDropAiSorter
 import com.example.ai.SmartDropBatchRecord
 import com.example.ai.SmartDropDeltaRecord
 import com.example.ai.SmartDropHistoryStore
+import com.example.data.AppearancePreferencesStore
 import com.example.data.BudgetCategory
+import com.example.data.CalmPalette
 import com.example.data.CsvExportUtils
 import com.example.data.DebtItem
 import com.example.data.DebtStrategy
@@ -19,6 +21,7 @@ import com.example.data.MoodTag
 import com.example.data.SavingsGoal
 import com.example.data.SpendTransaction
 import com.example.data.SubscriptionReminder
+import com.example.data.ThemeMode
 import com.example.data.TransactionEntryType
 import com.example.data.UserProfile
 import com.example.notifications.GentleReminderManager
@@ -439,5 +442,33 @@ class KindBudgetRobolectricTest {
         )
         GentleReminderManager.notifyApproachingBudgetLimits(context, enabled = true, cues = batchCues)
         assertEquals(2, shadowNm.allNotifications.size)
+    }
+
+    @Test
+    fun appearancePreferencesStore_persistsPerUserAndLastUsedPaletteAcrossRestarts() {
+        val store = AppearancePreferencesStore(context)
+        assertNull(store.loadForUser("user_alpha").calmPalette)
+
+        store.saveForUser(
+            userId = "user_alpha",
+            calmPalette = CalmPalette.LAVENDER,
+            themeMode = ThemeMode.DARK,
+            lowStimMode = false,
+            textScaleLevel = 1L
+        )
+
+        val alpha = store.loadForUser("user_alpha")
+        assertEquals(CalmPalette.LAVENDER, alpha.calmPalette)
+        assertEquals(ThemeMode.DARK, alpha.themeMode)
+        assertEquals(false, alpha.lowStimMode)
+        assertEquals(1L, alpha.textScaleLevel)
+
+        // Different user stays isolated
+        assertNull(store.loadForUser("user_beta").calmPalette)
+
+        // Last-used cache reflects most recent choice for Auth/Loading screens
+        val lastUsed = store.loadLastUsed()
+        assertEquals(CalmPalette.LAVENDER, lastUsed.calmPalette)
+        assertEquals(ThemeMode.DARK, lastUsed.themeMode)
     }
 }

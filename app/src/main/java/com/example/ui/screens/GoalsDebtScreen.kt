@@ -26,14 +26,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -70,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.AccountSummary
 import com.example.data.DebtItem
 import com.example.data.DebtStrategy
 import com.example.data.PaydayCadence
@@ -112,6 +121,8 @@ fun GoalsDebtScreen(
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
     onOpenActionHistory: () -> Unit = {},
+    accountsSummary: AccountSummary? = null,
+    onOpenAccounts: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedSegment by rememberSaveable { mutableIntStateOf(0) } // 0 = Savings Jars, 1 = Debt Payoff
@@ -119,6 +130,7 @@ fun GoalsDebtScreen(
     var customDepositGoal by remember { mutableStateOf<SavingsGoal?>(null) }
     var showAddDebtDialog by remember { mutableStateOf(false) }
     var payingDebt by remember { mutableStateOf<DebtItem?>(null) }
+    var showSavingsSimulator by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
 
     var registeredOpen by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
     var planningOpen by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
@@ -165,16 +177,6 @@ fun GoalsDebtScreen(
             }
 
             if (selectedSegment == 0) {
-                item {
-                    OutlinedButton(onClick = { registeredOpen = true },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open_registered_accounts")) {
-                        Text(stringResource(R.string.reg_title))
-                    }
-                    OutlinedButton(onClick = { planningOpen = true },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open_canadian_planning")) {
-                        Text(stringResource(R.string.plan_title))
-                    }
-                }
                 // Visual Savings Garden Hero Card with Ring/Liquid Visualizer + Daily Affirmation
                 item {
                     SavingsGardenHeroCard(
@@ -183,6 +185,171 @@ fun GoalsDebtScreen(
                         goals = state.savingsGoals,
                         lowStimMode = state.profile.lowStimMode
                     )
+                }
+
+                // Built-in Canadian Registered Accounts & Planning Tools (polished 2-tile strip)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(22.dp))
+                                .clickable { registeredOpen = true }
+                                .testTag("open_registered_accounts")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 96.dp)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountBalance,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.reg_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "TFSA · FHSA · RRSP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(22.dp))
+                                .clickable { planningOpen = true }
+                                .testTag("open_canadian_planning")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 96.dp)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(extended.sparkGoldContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Calculate,
+                                        contentDescription = null,
+                                        tint = extended.onSparkGoldContainer,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.plan_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Docs · Home · Retire",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Sleek 1-row Real Balances & Auto-Log entry
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onOpenAccounts)
+                            .testTag("goals_open_accounts_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountBalanceWallet,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Real Balances & Auto-Log",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (accountsSummary != null && (accountsSummary.totalLiquidCash > 0.0 || accountsSummary.totalSavingsCash > 0.0 || accountsSummary.totalCreditCardOwed > 0.0)) {
+                                        "Net spendable ${formatCurrency(accountsSummary.netSpendableCash, false)} · Savings ${formatCurrency(accountsSummary.totalSavingsCash, false)}"
+                                    } else {
+                                        "Track chequing, credit card reserve & recurring bills"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
                 // Gentle ADHD Visual Reminders & Closest Win Spotlight
@@ -197,9 +364,44 @@ fun GoalsDebtScreen(
                     }
                 }
 
+                // Tucked Timeline Simulator so Savings Jars stay high and clutter-free
                 if (state.savingsGoals.any { it.targetAmount > it.currentAmount }) {
                     item {
-                        SavingsTimelineSimulatorCard(goals = state.savingsGoals)
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable { showSavingsSimulator = !showSavingsSimulator }
+                                    .testTag("toggle_savings_simulator")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = if (showSavingsSimulator) "Hide Payday Savings Simulator" else "Payday Savings Simulator",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Icon(
+                                        imageVector = if (showSavingsSimulator) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = showSavingsSimulator) {
+                                SavingsTimelineSimulatorCard(goals = state.savingsGoals)
+                            }
+                        }
                     }
                 }
 

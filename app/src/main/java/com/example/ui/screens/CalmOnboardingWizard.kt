@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -67,12 +68,8 @@ import com.example.data.CalmPalette
 import com.example.data.PaydayCadence
 import com.example.data.UserProfile
 import com.example.ui.components.CalmProgressBar
-import com.example.ui.theme.MistDeep
-import com.example.ui.theme.MistSoft
-import com.example.ui.theme.SageDeep
-import com.example.ui.theme.SageSoft
-import com.example.ui.theme.SandDeep
-import com.example.ui.theme.SandSoft
+import com.example.ui.theme.LocalKindBudgetColors
+import com.example.ui.theme.swatchSpec
 
 private data class StarterJarPreset(val name: String, val target: Double)
 
@@ -181,67 +178,99 @@ fun CalmOnboardingWizard(
                                     subtitle = "Pick a calm look that feels easiest on your eyes. You can switch anytime."
                                 )
 
-                                CalmPalette.entries.forEach { palette ->
-                                    val isSelected = selectedPalette == palette
-                                    val (swatchPrimary, swatchBg) = when (palette) {
-                                        CalmPalette.SAGE -> SageDeep to SageSoft
-                                        CalmPalette.SAND -> SandDeep to SandSoft
-                                        CalmPalette.MIST -> MistDeep to MistSoft
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(22.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(
-                                            width = if (isSelected) 2.dp else 1.dp,
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(22.dp))
-                                            .clickable {
-                                                selectedPalette = palette
-                                                onPreviewPalette(palette)
-                                            }
-                                            .testTag("wizard_palette_${palette.name.lowercase()}")
+                                val isDarkPreview = LocalKindBudgetColors.current.isDark
+                                CalmPalette.entries.chunked(2).forEach { rowPalettes ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(16.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                        ) {
-                                            Box(
+                                        rowPalettes.forEach { palette ->
+                                            val isSelected = selectedPalette == palette
+                                            val spec = palette.swatchSpec(darkTheme = isDarkPreview)
+                                            Surface(
+                                                shape = RoundedCornerShape(20.dp),
+                                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(
+                                                    width = if (isSelected) 2.dp else 1.dp,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                                ),
                                                 modifier = Modifier
-                                                    .size(44.dp)
-                                                    .clip(CircleShape)
-                                                    .background(swatchBg),
-                                                contentAlignment = Alignment.Center
+                                                    .weight(1f)
+                                                    .heightIn(min = 96.dp)
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .clickable {
+                                                        selectedPalette = palette
+                                                        onPreviewPalette(palette)
+                                                    }
+                                                    .testTag("wizard_palette_${palette.name.lowercase()}")
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(22.dp)
-                                                        .clip(CircleShape)
-                                                        .background(swatchPrimary)
-                                                )
+                                                Column(
+                                                    modifier = Modifier.padding(14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Row(
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(34.dp)
+                                                                    .height(16.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(
+                                                                        Brush.horizontalGradient(
+                                                                            listOf(spec.heroStart, spec.heroEnd)
+                                                                        )
+                                                                    )
+                                                            )
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(14.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(spec.softBg)
+                                                            )
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(11.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(spec.accent)
+                                                            )
+                                                        }
+                                                        if (isSelected) {
+                                                            Icon(
+                                                                Icons.Rounded.Check,
+                                                                contentDescription = "Selected",
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Text(
+                                                            text = palette.label,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = palette.moodTag,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
                                             }
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = palette.label,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Text(
-                                                    text = palette.description,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            if (isSelected) {
-                                                Icon(
-                                                    Icons.Rounded.Check,
-                                                    contentDescription = "Selected",
-                                                    tint = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
+                                        }
+                                        if (rowPalettes.size == 1) {
+                                            Spacer(Modifier.weight(1f))
                                         }
                                     }
                                 }

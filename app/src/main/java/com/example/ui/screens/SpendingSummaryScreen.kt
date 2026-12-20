@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LocalCafe
@@ -65,6 +67,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -146,6 +149,7 @@ fun SpendingSummaryScreen(
     var highlightedCategory by remember { mutableStateOf<String?>(null) }
     var showExportDialog by remember { mutableStateOf(false) }
     var pendingCsvContent by remember { mutableStateOf<String?>(null) }
+    var showDeepDiveCharts by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
 
     val createCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -381,24 +385,51 @@ fun SpendingSummaryScreen(
                     )
                 }
 
-                // Gentle ADHD Pattern Detector (100% On-Device)
-                if (state.adhdPatterns.isNotEmpty()) {
+                if (windowTransactions.isEmpty()) {
+                    item {
+                        EmptyCalmCard(
+                            icon = Icons.Rounded.Spa,
+                            title = "A Fresh, Peaceful Canvas",
+                            message = "Nothing logged in this timeframe yet — whenever you track a purchase, your charts will bloom here.",
+                            action = {
+                                Button(
+                                    onClick = onOpenQuickLog,
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("summary_empty_log_button")
+                                ) {
+                                    Text("Log a Moment (+15 Sparks)")
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    // Gentle Ring Chart: Where Your Energy Went (immediately visible above the fold)
                     item {
                         SectionHeader(
-                            title = "Gentle ADHD Patterns",
-                            subtitle = "On-device observations — curiosity, never guilt"
+                            title = "Where Your Energy Went",
+                            subtitle = "Tap any bucket for a gentle breakdown"
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        AdhdPatternsCard(patterns = state.adhdPatterns)
+                        GentleCategoryDonutCard(
+                            slices = categorySlices,
+                            totalAmount = windowTotal,
+                            sweepProgress = sweepProgress,
+                            highlightedName = highlightedCategory,
+                            onSelectCategory = { name ->
+                                highlightedCategory = if (highlightedCategory == name) null else name
+                            }
+                        )
                     }
                 }
 
-                // Tax-Aware Year-to-Date Summary Card
+                // Tax-Aware Year-to-Date Summary Card (kept directly accessible when active)
                 if (state.profile.taxAwareEnabled || state.ytdTaxDeductibleTotal > 0.0 || state.ytdPreTaxIncomeTotal > 0.0) {
                     item {
                         SectionHeader(
                             title = "Tax-Aware Summary (YTD)",
-                            subtitle = "Flagged receipts and planning reserve, not a calculated tax return"
+                            subtitle = "Flagged receipts and planning reserve"
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         TaxAwareSummaryCard(
@@ -417,92 +448,107 @@ fun SpendingSummaryScreen(
                     }
                 }
 
-                // Monthly Spending Trend Chart (6M / 12M Interactive Area & Line)
+                // Decluttered expandable drawer for deeper trends, 7-day rhythm, mood mix & patterns
                 item {
-                    SectionHeader(
-                        title = "Monthly Spending Trend",
-                        subtitle = "See how your spending flows across months with zero judgment"
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    MonthlySpendingTrendCard(
-                        transactions = state.transactions,
-                        monthlyBudget = state.totalMonthlyBudget,
-                        lowStimMode = lowStim
-                    )
-                }
-
-                if (windowTransactions.isEmpty()) {
-                    item {
-                        EmptyCalmCard(
-                            icon = Icons.Rounded.Spa,
-                            title = "A Fresh, Peaceful Canvas",
-                            message = "Nothing logged in this timeframe yet — and that's completely okay. Whenever you track a purchase, your gentle charts will bloom here with zero judgment.",
-                            action = {
-                                Button(
-                                    onClick = onOpenQuickLog,
-                                    shape = RoundedCornerShape(18.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("summary_empty_log_button")
-                                ) {
-                                    Text("Log a Moment (+15 Sparks)")
-                                }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { showDeepDiveCharts = !showDeepDiveCharts }
+                            .testTag("insights_toggle_deep_dive")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 54.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (showDeepDiveCharts) "Hide More Charts & Patterns" else "More Charts & Patterns",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Monthly trend · 7-day rhythm · Mood mix · ADHD patterns",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                        )
-                    }
-                } else {
-                    // Gentle Ring Chart: Where Your Energy Went
-                    item {
-                        SectionHeader(
-                            title = "Where Your Energy Went",
-                            subtitle = "Tap any bucket below for a gentle breakdown"
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        GentleCategoryDonutCard(
-                            slices = categorySlices,
-                            totalAmount = windowTotal,
-                            sweepProgress = sweepProgress,
-                            highlightedName = highlightedCategory,
-                            onSelectCategory = { name ->
-                                highlightedCategory = if (highlightedCategory == name) null else name
-                            }
-                        )
-                    }
-
-                    // Gentle 7-Day Spending Rhythm
-                    item {
-                        SectionHeader(
-                            title = "Your 7-Day Rhythm",
-                            subtitle = "Natural ups and downs are normal — awareness is the win"
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        CalmWeeklyRhythmCard(
-                            points = dailyBars,
-                            gentleDailyPace = state.safeToSpendToday,
-                            revealProgress = sweepProgress
-                        )
-                    }
-
-                    // Shame-Free Mood & Intention Mix
-                    item {
-                        SectionHeader(
-                            title = "How Spending Felt",
-                            subtitle = "Curiosity beats guilt every single time"
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        MoodBalanceCard(
-                            moodTotals = moodTotals,
-                            windowTotal = windowTotal
-                        )
+                            Icon(
+                                imageVector = if (showDeepDiveCharts) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
-                // Always finish on Gentle Wins & Affirmations
-                item {
-                    GentleWinsCard(
-                        state = state,
-                        windowCount = windowTransactions.size
-                    )
+                if (showDeepDiveCharts) {
+                    if (state.adhdPatterns.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = "Gentle ADHD Patterns",
+                                subtitle = "On-device observations — curiosity, never guilt"
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            AdhdPatternsCard(patterns = state.adhdPatterns)
+                        }
+                    }
+
+                    item {
+                        SectionHeader(
+                            title = "Monthly Spending Trend",
+                            subtitle = "6M / 12M spending flow"
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        MonthlySpendingTrendCard(
+                            transactions = state.transactions,
+                            monthlyBudget = state.totalMonthlyBudget,
+                            lowStimMode = lowStim
+                        )
+                    }
+
+                    if (windowTransactions.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = "Your 7-Day Rhythm",
+                                subtitle = "Natural ups and downs are normal"
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            CalmWeeklyRhythmCard(
+                                points = dailyBars,
+                                gentleDailyPace = state.safeToSpendToday,
+                                revealProgress = sweepProgress
+                            )
+                        }
+
+                        item {
+                            SectionHeader(
+                                title = "How Spending Felt",
+                                subtitle = "Curiosity beats guilt"
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            MoodBalanceCard(
+                                moodTotals = moodTotals,
+                                windowTotal = windowTotal
+                            )
+                        }
+                    }
+
+                    item {
+                        GentleWinsCard(
+                            state = state,
+                            windowCount = windowTransactions.size
+                        )
+                    }
                 }
             }
         }

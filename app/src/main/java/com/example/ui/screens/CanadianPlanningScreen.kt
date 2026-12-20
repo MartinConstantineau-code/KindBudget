@@ -3,15 +3,29 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -20,6 +34,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -33,11 +48,11 @@ import kotlinx.coroutines.withTimeout
 import java.math.BigDecimal
 import java.time.LocalDate
 
-private enum class PlanningTopic(val label: Int, val detail: Int) {
-    DOCUMENTS(R.string.plan_docs, R.string.plan_docs_intro),
-    HOME(R.string.plan_home, R.string.plan_home_intro),
-    RETIREMENT(R.string.plan_retirement, R.string.plan_retirement_intro),
-    INVESTING(R.string.plan_investing, R.string.plan_investing_intro)
+private enum class PlanningTopic(val label: Int, val detail: Int, val icon: ImageVector) {
+    DOCUMENTS(R.string.plan_docs, R.string.plan_docs_intro, Icons.Rounded.Description),
+    HOME(R.string.plan_home, R.string.plan_home_intro, Icons.Rounded.Home),
+    RETIREMENT(R.string.plan_retirement, R.string.plan_retirement_intro, Icons.Rounded.Spa),
+    INVESTING(R.string.plan_investing, R.string.plan_investing_intro, Icons.AutoMirrored.Rounded.TrendingUp)
 }
 
 /** One optional topic at a time. Inputs use remember, not rememberSaveable or Firestore. */
@@ -48,25 +63,108 @@ fun CanadianPlanningScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     BackHandler(topic != null) { topicName = "" }
     val scroll = rememberScrollState()
     LaunchedEffect(topicName) { scroll.scrollTo(0) }
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter
+    ) {
         Column(
-            Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(scroll)
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 104.dp).testTag("canadian_planning_screen"),
+            Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(scroll)
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 104.dp)
+                .testTag("canadian_planning_screen"),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            TextButton(onClick = { if (topic == null) onBack() else topicName = "" },
-                modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(if (topic == null) R.string.reg_back else R.string.plan_back))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    IconButton(
+                        onClick = { if (topic == null) onBack() else topicName = "" },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(if (topic == null) R.string.reg_back else R.string.plan_back)
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(topic?.label ?: R.string.plan_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() }
+                )
             }
-            Text(stringResource(topic?.label ?: R.string.plan_title),
-                style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             if (topic == null) {
-                Text(stringResource(R.string.plan_intro))
+                Text(
+                    text = stringResource(R.string.plan_intro),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 PlanningTopic.entries.forEach { section ->
-                    OutlinedButton(onClick = { topicName = section.name }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(stringResource(section.label), style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(section.detail), style = MaterialTheme.typography.bodyMedium)
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable { topicName = section.name }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = section.icon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(section.label),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = stringResource(section.detail),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

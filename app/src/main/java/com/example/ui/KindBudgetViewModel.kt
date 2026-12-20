@@ -33,18 +33,30 @@ import com.example.finance.CanadianDocumentRecognition
 import com.example.finance.CanadianDocumentType
 import com.example.coach.ScreenGlanceSnapshot
 import com.example.coach.ScreenGlanceStateHolder
+import com.example.data.AccountSummary
+import com.example.data.AppearancePreferences
+import com.example.data.AppearancePreferencesStore
 import com.example.data.BudgetCategory
 import com.example.data.CalmPalette
+import com.example.data.CashAccount
+import com.example.data.CashAccountRepository
+import com.example.data.CashAccountType
 import com.example.data.CoachActionType
 import com.example.data.CoachChatEntry
 import com.example.data.DebtItem
 import com.example.data.DebtStrategy
 import com.example.data.DopamineCelebration
+import com.example.data.HomeQuickPin
+import com.example.data.HomeQuickPinStore
 import com.example.data.ImpulseItem
 import com.example.data.ImpulseStatus
 import com.example.data.KindBudgetRepository
 import com.example.data.MoodTag
+import com.example.data.ParsedInteracEntry
 import com.example.data.PaydayCadence
+import com.example.data.RecurringCadence
+import com.example.data.RecurringRule
+import com.example.data.RecurringRuleRepository
 import com.example.data.RewardAnimation
 import com.example.data.SavingsGoal
 import com.example.data.SavingsMicroMilestone
@@ -54,7 +66,10 @@ import com.example.data.SubscriptionReminder
 import com.example.data.ThemeMode
 import com.example.data.TransactionEntryType
 import com.example.data.UserProfile
+import com.example.data.advanceNextDueMillis
 import com.example.data.currentCalendarMonthKey
+import com.example.data.findDueAutoLogRules
+import com.example.data.recurringPeriodKey
 import com.example.ui.components.BudgetLimitCue
 import com.example.ui.components.computeBudgetLimitCues
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -87,8 +102,42 @@ data class CoachChatMessage(
     val retryPrompt: String? = null,
     val suggestedAction: CoachSuggestedAction? = null,
     val actionExecuted: Boolean = false,
+    val isExecutingAction: Boolean = false,
     val isPersisted: Boolean = false
 )
+
+/**
+ * Single-flight execution guard for Calm Coach 1-tap action cards.
+ * Prevents rapid repeated taps from launching duplicate nested Firestore writes
+ * while awaiting persistence and before the Firestore listener echoes `actionExecuted = true`.
+ */
+internal class CoachActionExecutionGuard {
+    private val lock = Any()
+    private val _inFlightIds = MutableStateFlow<Set<String>>(emptySet())
+    val inFlightIds: StateFlow<Set<String>> = _inFlightIds.asStateFlow()
+
+    private val _completedIds = MutableStateFlow<Set<String>>(emptySet())
+    val completedIds: StateFlow<Set<String>> = _completedIds.asStateFlow()
+
+    fun tryStart(messageId: String, alreadyExecuted: Boolean): Boolean = synchronized(lock) {
+        if (messageId.isBlank() || alreadyExecuted) return false
+        if (messageId in _inFlightIds.value || messageId in _completedIds.value) return false
+        _inFlightIds.value = _inFlightIds.value + messageId
+        true
+    }
+
+    fun finish(messageId: String, succeeded: Boolean) = synchronized(lock) {
+        _inFlightIds.value = _inFlightIds.value - messageId
+        if (succeeded) {
+            _completedIds.value = _completedIds.value + messageId
+        }
+    }
+
+    fun reset() = synchronized(lock) {
+        _inFlightIds.value = emptySet()
+        _completedIds.value = emptySet()
+    }
+}
 
 data class ReceiptSplitEntry(
     val categoryId: String,
@@ -431,8 +480,29 @@ class KindBudgetViewModel(
     initialDisplayName: String,
     private val aiService: KindBudgetAiService = KindBudgetAiService(),
     private val smartDropSorter: SmartDropAiSorter = SmartDropAiSorter(),
-    private val smartDropHistoryStore: SmartDropHistoryStore? = null
+    private val smartDropHistoryStore: SmartDropHistoryStore? = null,
+    private val appearanceStore: AppearancePreferencesStore? = null,
+    private val cashAccountRepository: CashAccountRepository? = null,
+    private val recurringRuleRepository: RecurringRuleRepository? = null,
+    private val homeQuickPinStore: HomeQuickPinStore? = null
 ) : ViewModel() {
+
+    private val _appearanceOverrides = MutableStateFlow(
+        appearanceStore?.loadForUser(currentUserId) ?: AppearancePreferences()
+    )
+    val appearanceOverrides: StateFlow<AppearancePreferences> = _appearanceOverrides.asStateFlow()
+
+    private val _homeQuickPins = MutableStateFlow(
+        homeQuickPinStore?.loadPins(currentUserId) ?: HomeQuickPin.defaultPins
+    )
+    val homeQuickPins: StateFlow<List<HomeQuickPin>> = _homeQuickPins.asStateFlow()
+
+    private val _defaultAccountId = MutableStateFlow(
+        homeQuickPinStore?.loadDefaultAccountId(currentUserId)
+    )
+    val defaultAccountId: StateFlow<String?> = _defaultAccountId.asStateFlow()
+
+    private val processedRecurringKeys = mutableSetOf<String>()
 
     private val initialDisplayNameValue = initialDisplayName
     private val _syncAttempt = MutableStateFlow(0)
@@ -501,12 +571,16 @@ class KindBudgetViewModel(
 
     private var localAiDownloadJob: Job? = null
 
+    private val coachActionGuard = CoachActionExecutionGuard()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val coachMessages: StateFlow<List<CoachChatMessage>> = _syncAttempt.flatMapLatest {
         combine(
             repository.observeCoachMessages(currentUserId).catch { emit(emptyList()) },
-            _pendingCoachMessages
-        ) { persisted, pending ->
+            _pendingCoachMessages,
+            coachActionGuard.inFlightIds,
+            coachActionGuard.completedIds
+        ) { persisted, pending, inFlightIds, completedIds ->
             val greeting = createCoachGreeting(
                 (uiState.value as? KindBudgetUiState.Ready)?.profile?.displayName ?: initialDisplayNameValue
             )
@@ -525,11 +599,18 @@ class KindBudgetViewModel(
                     isUser = entry.isUser,
                     text = entry.text,
                     suggestedAction = action,
-                    actionExecuted = entry.actionExecuted,
+                    actionExecuted = entry.actionExecuted || entry.id in completedIds,
+                    isExecutingAction = entry.id in inFlightIds,
                     isPersisted = true
                 )
             }
-            listOf(greeting) + mapped + pending
+            val mappedPending = pending.map { msg ->
+                msg.copy(
+                    actionExecuted = msg.actionExecuted || msg.id in completedIds,
+                    isExecutingAction = msg.id in inFlightIds
+                )
+            }
+            listOf(greeting) + mapped + mappedPending
         }
     }.stateIn(
         scope = viewModelScope,
@@ -537,9 +618,324 @@ class KindBudgetViewModel(
         initialValue = listOf(createCoachGreeting(initialDisplayName))
     )
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val cashAccounts: StateFlow<List<CashAccount>> = _syncAttempt.flatMapLatest {
+        cashAccountRepository?.observeAccounts(currentUserId) ?: flow { emit(emptyList()) }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList()
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val recurringRules: StateFlow<List<RecurringRule>> = _syncAttempt.flatMapLatest {
+        recurringRuleRepository?.observeRules(currentUserId) ?: flow { emit(emptyList()) }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList()
+    )
+
     init {
         ensureProfileSynced()
         refreshLocalAiStatus()
+        observeAutoLogRecurringRules()
+    }
+
+    private fun observeAutoLogRecurringRules() {
+        if (recurringRuleRepository == null) return
+        viewModelScope.launch {
+            recurringRules.collect { rules ->
+                val dueRules = findDueAutoLogRules(rules)
+                if (dueRules.isEmpty()) return@collect
+                var loggedCount = 0
+                for (rule in dueRules) {
+                    val periodKey = recurringPeriodKey(rule.nextDueAtMillis)
+                    val dedupeKey = "${rule.id}:$periodKey"
+                    if (!processedRecurringKeys.add(dedupeKey)) continue
+                    val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence())
+                    try {
+                        val claimed = recurringRuleRepository.claimAndAdvanceOccurrence(
+                            ruleId = rule.id,
+                            expectedPeriodKey = periodKey,
+                            nextDueAtMillis = nextDue
+                        )
+                        if (claimed) {
+                            val ok = logTransactionInternal(
+                                title = rule.title,
+                                amount = rule.amount,
+                                categoryId = rule.categoryId.ifBlank { "general" },
+                                categoryName = rule.categoryName.ifBlank { "General" },
+                                moodTag = MoodTag.ESSENTIAL,
+                                note = "Auto-logged on schedule (${rule.parsedCadence().shortLabel})",
+                                entryType = rule.parsedEntryType(),
+                                occurredAtMillis = System.currentTimeMillis(),
+                                accountId = rule.accountId.takeIf { it.isNotBlank() }
+                            )
+                            if (ok) loggedCount += 1
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        processedRecurringKeys.remove(dedupeKey)
+                        Log.w(TAG, "Auto-log deferred for rule ${rule.id}", e)
+                    }
+                }
+                if (loggedCount > 1) {
+                    emitToast("Auto-logged $loggedCount scheduled items on time.")
+                }
+            }
+        }
+    }
+
+    fun updateHomeQuickPins(pins: List<HomeQuickPin>) {
+        val normalized = (pins.distinct() + HomeQuickPin.defaultPins).distinct().take(4)
+        _homeQuickPins.value = normalized
+        homeQuickPinStore?.savePins(currentUserId, normalized)
+        emitToast("Updated your Home quick pins.")
+    }
+
+    fun setDefaultAccountId(accountId: String?) {
+        _defaultAccountId.value = accountId
+        homeQuickPinStore?.saveDefaultAccountId(currentUserId, accountId)
+    }
+
+    fun addCashAccount(
+        name: String,
+        type: CashAccountType,
+        balance: Double,
+        creditLimit: Double = 0.0
+    ) {
+        val repo = cashAccountRepository ?: return
+        viewModelScope.launch {
+            try {
+                val isFirst = cashAccounts.value.isEmpty()
+                val newId = repo.addAccount(
+                    name = name,
+                    type = type,
+                    balance = balance,
+                    creditLimit = creditLimit,
+                    defaultAccount = isFirst
+                )
+                if (isFirst || _defaultAccountId.value.isNullOrBlank()) {
+                    setDefaultAccountId(newId)
+                }
+                emitToast("Added ${name.trim()} (${type.shortLabel}).")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+            }
+        }
+    }
+
+    fun reconcileCashAccount(
+        account: CashAccount,
+        actualBalance: Double,
+        logAdjustment: Boolean
+    ) {
+        val repo = cashAccountRepository ?: return
+        viewModelScope.launch {
+            try {
+                val delta = repo.reconcileBalance(account.id, actualBalance)
+                val absDelta = kotlin.math.abs(delta)
+                if (logAdjustment && absDelta >= 0.01) {
+                    val isExpense = if (account.parsedType().isLiability) delta > 0.0 else delta < 0.0
+                    logTransactionInternal(
+                        title = "${account.name} Balance Check-In",
+                        amount = absDelta,
+                        categoryId = "general",
+                        categoryName = "General",
+                        moodTag = MoodTag.PLANNED,
+                        note = "1-tap balance reconciliation adjustment",
+                        entryType = if (isExpense) TransactionEntryType.EXPENSE else TransactionEntryType.INCOME,
+                        occurredAtMillis = System.currentTimeMillis(),
+                        accountId = null // Balance already reconciled to exact figure
+                    )
+                } else {
+                    emitToast("Matched ${account.name} to $${"%.2f".format(actualBalance)}.")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+            }
+        }
+    }
+
+    fun recordCreditCardPayment(
+        fromLiquidAccount: CashAccount,
+        toCreditCard: CashAccount,
+        amount: Double
+    ) {
+        val repo = cashAccountRepository ?: return
+        if (amount <= 0.0) return
+        viewModelScope.launch {
+            try {
+                repo.recordCreditCardPayment(fromLiquidAccount.id, toCreditCard.id, amount)
+                repository.awardTokens(currentUserId, TOKENS_DEBT_PAYMENT)
+                triggerCelebration(
+                    title = "Card Payment Recorded!",
+                    subtitle = "Moved $${"%.2f".format(amount)} from ${fromLiquidAccount.name} to ${toCreditCard.name}.",
+                    tokens = TOKENS_DEBT_PAYMENT
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+            }
+        }
+    }
+
+    fun deleteCashAccount(accountId: String) {
+        val repo = cashAccountRepository ?: return
+        viewModelScope.launch {
+            try {
+                repo.deleteAccount(accountId)
+                if (_defaultAccountId.value == accountId) {
+                    setDefaultAccountId(cashAccounts.value.firstOrNull { it.id != accountId }?.id)
+                }
+                emitToast("Account removed.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+            }
+        }
+    }
+
+    fun addRecurringRule(
+        title: String,
+        amount: Double,
+        entryType: TransactionEntryType,
+        categoryId: String,
+        categoryName: String,
+        accountId: String,
+        cadence: RecurringCadence,
+        nextDueAtMillis: Long,
+        autoLogEnabled: Boolean = true
+    ) {
+        val repo = recurringRuleRepository ?: return
+        viewModelScope.launch {
+            try {
+                repo.addRule(
+                    title = title,
+                    amount = amount,
+                    entryType = entryType,
+                    categoryId = categoryId,
+                    categoryName = categoryName,
+                    accountId = accountId,
+                    cadence = cadence,
+                    nextDueAtMillis = nextDueAtMillis,
+                    autoLogEnabled = autoLogEnabled
+                )
+                emitToast("Scheduled ${title.trim()} (${cadence.shortLabel}).")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+            }
+        }
+    }
+
+    fun logRecurringRuleNow(rule: RecurringRule) {
+        val repo = recurringRuleRepository ?: return
+        viewModelScope.launch {
+            try {
+                val periodKey = recurringPeriodKey(rule.nextDueAtMillis)
+                val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence())
+                val claimed = repo.claimAndAdvanceOccurrence(rule.id, periodKey, nextDue)
+                if (claimed) {
+                    logTransactionInternal(
+                        title = rule.title,
+                        amount = rule.amount,
+                        categoryId = rule.categoryId.ifBlank { "general" },
+                        categoryName = rule.categoryName.ifBlank { "General" },
+                        moodTag = MoodTag.ESSENTIAL,
+                        note = "Logged from recurring schedule",
+                        entryType = rule.parsedEntryType(),
+                        occurredAtMillis = System.currentTimeMillis(),
+                        accountId = rule.accountId.takeIf { it.isNotBlank() }
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+            }
+        }
+    }
+
+    fun skipRecurringRule(rule: RecurringRule) {
+        val repo = recurringRuleRepository ?: return
+        viewModelScope.launch {
+            try {
+                val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence())
+                repo.skipNextOccurrence(rule.id, nextDue)
+                emitToast("Skipped this occurrence of ${rule.title}.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+            }
+        }
+    }
+
+    fun toggleRecurringAutoLog(rule: RecurringRule, enabled: Boolean) {
+        val repo = recurringRuleRepository ?: return
+        viewModelScope.launch {
+            try {
+                repo.setAutoLogEnabled(rule.id, enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+            }
+        }
+    }
+
+    fun deleteRecurringRule(ruleId: String) {
+        val repo = recurringRuleRepository ?: return
+        viewModelScope.launch {
+            try {
+                repo.deleteRule(ruleId)
+                emitToast("Recurring schedule removed.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+            }
+        }
+    }
+
+    fun logParsedInteracEntry(
+        entry: ParsedInteracEntry,
+        overrideTitle: String = entry.title,
+        overrideAmount: Double = entry.amount,
+        overrideEntryType: TransactionEntryType = entry.entryType,
+        overrideCategoryId: String? = null,
+        overrideCategoryName: String? = null,
+        accountId: String? = null
+    ) {
+        val ready = uiState.value as? KindBudgetUiState.Ready
+        val matchedBucket = ready?.budgets?.firstOrNull {
+            it.id == overrideCategoryId ||
+                it.name.equals(overrideCategoryName ?: entry.suggestedCategory, ignoreCase = true)
+        }
+        val resolvedAccountId = accountId ?: cashAccounts.value.firstOrNull {
+            it.parsedType() == entry.suggestedAccountType
+        }?.id ?: _defaultAccountId.value
+        logTransaction(
+            title = overrideTitle.trim().ifBlank { entry.title },
+            amount = overrideAmount,
+            categoryId = matchedBucket?.id ?: overrideCategoryId ?: "general",
+            categoryName = matchedBucket?.name ?: overrideCategoryName ?: entry.suggestedCategory,
+            moodTag = entry.moodTag,
+            note = "Logged via ${entry.sourceLabel}",
+            entryType = overrideEntryType,
+            occurredAtMillis = System.currentTimeMillis(),
+            accountId = resolvedAccountId
+        )
     }
 
     fun refreshLocalAiStatus() {
@@ -622,6 +1018,21 @@ class KindBudgetViewModel(
                 debtStrategy = strategy,
                 syncStatus = FinancialSnapshot.status(q.profile, q.budgets, q.transactions, q.savings, q.debts, impulses, reminders)
             ) as KindBudgetUiState
+        }.combine(_appearanceOverrides) { state, overrides ->
+            if (state is KindBudgetUiState.Ready) {
+                val p = state.profile
+                val mergedProfile = p.copy(
+                    calmPalette = overrides.calmPalette?.name ?: p.calmPalette,
+                    themeMode = overrides.themeMode?.name ?: p.themeMode,
+                    lowStimMode = overrides.lowStimMode ?: p.lowStimMode,
+                    dyslexiaSpacing = overrides.dyslexiaSpacing ?: p.dyslexiaSpacing,
+                    textScaleLevel = overrides.textScaleLevel ?: p.textScaleLevel,
+                    hapticsEnabled = overrides.hapticsEnabled ?: p.hapticsEnabled
+                )
+                state.copy(profile = mergedProfile)
+            } else {
+                state
+            }
         }.combine(flow {
             while (true) {
                 emit(System.currentTimeMillis())
@@ -700,9 +1111,11 @@ class KindBudgetViewModel(
     }
 
     fun toggleLowStimMode(enabled: Boolean) {
+        _appearanceOverrides.value = _appearanceOverrides.value.copy(lowStimMode = enabled)
+        appearanceStore?.saveForUser(currentUserId, lowStimMode = enabled)
         viewModelScope.launch {
             repository.updatePreferences(currentUserId, lowStimMode = enabled)
-                .onFailure { showError(it) }
+                .onFailure { Log.w(TAG, "Low-stim preference saved locally; cloud sync deferred", it) }
         }
     }
 
@@ -738,16 +1151,37 @@ class KindBudgetViewModel(
     }
 
     fun updateCalmPalette(palette: CalmPalette) {
+        val currentLowStim = _appearanceOverrides.value.lowStimMode
+            ?: (uiState.value as? KindBudgetUiState.Ready)?.profile?.lowStimMode
+            ?: false
+        val disableLowStim = if (currentLowStim) false else null
+        _appearanceOverrides.value = _appearanceOverrides.value.copy(
+            calmPalette = palette,
+            lowStimMode = disableLowStim ?: _appearanceOverrides.value.lowStimMode
+        )
+        appearanceStore?.saveForUser(
+            userId = currentUserId,
+            calmPalette = palette,
+            lowStimMode = disableLowStim
+        )
+        if (currentLowStim) {
+            _snackbarMessage.value = "Switched to ${palette.label} — Low-Stimulation Mode paused so you can see your colours."
+        }
         viewModelScope.launch {
-            repository.updatePreferences(currentUserId, calmPalette = palette)
-                .onFailure { showError(it) }
+            repository.updatePreferences(
+                userId = currentUserId,
+                calmPalette = palette,
+                lowStimMode = disableLowStim
+            ).onFailure { Log.w(TAG, "Palette preference saved locally; cloud sync deferred", it) }
         }
     }
 
     fun updateThemeMode(mode: ThemeMode) {
+        _appearanceOverrides.value = _appearanceOverrides.value.copy(themeMode = mode)
+        appearanceStore?.saveForUser(currentUserId, themeMode = mode)
         viewModelScope.launch {
             repository.updatePreferences(currentUserId, themeMode = mode)
-                .onFailure { showError(it) }
+                .onFailure { Log.w(TAG, "Theme mode saved locally; cloud sync deferred", it) }
         }
     }
 
@@ -833,23 +1267,30 @@ class KindBudgetViewModel(
     }
 
     fun updateDyslexiaSpacing(enabled: Boolean) {
+        _appearanceOverrides.value = _appearanceOverrides.value.copy(dyslexiaSpacing = enabled)
+        appearanceStore?.saveForUser(currentUserId, dyslexiaSpacing = enabled)
         viewModelScope.launch {
             repository.updatePreferences(currentUserId, dyslexiaSpacing = enabled)
-                .onFailure { showError(it) }
+                .onFailure { Log.w(TAG, "Dyslexia spacing saved locally; cloud sync deferred", it) }
         }
     }
 
     fun updateTextScaleLevel(level: Long) {
+        val clamped = level.coerceIn(0L, 2L)
+        _appearanceOverrides.value = _appearanceOverrides.value.copy(textScaleLevel = clamped)
+        appearanceStore?.saveForUser(currentUserId, textScaleLevel = clamped)
         viewModelScope.launch {
-            repository.updatePreferences(currentUserId, textScaleLevel = level.coerceIn(0L, 2L))
-                .onFailure { showError(it) }
+            repository.updatePreferences(currentUserId, textScaleLevel = clamped)
+                .onFailure { Log.w(TAG, "Text scale saved locally; cloud sync deferred", it) }
         }
     }
 
     fun updateHapticsEnabled(enabled: Boolean) {
+        _appearanceOverrides.value = _appearanceOverrides.value.copy(hapticsEnabled = enabled)
+        appearanceStore?.saveForUser(currentUserId, hapticsEnabled = enabled)
         viewModelScope.launch {
             repository.updatePreferences(currentUserId, hapticsEnabled = enabled)
-                .onFailure { showError(it) }
+                .onFailure { Log.w(TAG, "Haptics saved locally; cloud sync deferred", it) }
         }
     }
 
@@ -968,6 +1409,17 @@ class KindBudgetViewModel(
         starterJarName: String?,
         starterJarTarget: Double
     ) {
+        _appearanceOverrides.value = _appearanceOverrides.value.copy(
+            calmPalette = palette,
+            dyslexiaSpacing = dyslexiaSpacing,
+            lowStimMode = lowStimMode
+        )
+        appearanceStore?.saveForUser(
+            userId = currentUserId,
+            calmPalette = palette,
+            dyslexiaSpacing = dyslexiaSpacing,
+            lowStimMode = lowStimMode
+        )
         viewModelScope.launch {
             repository.updatePreferences(
                 userId = currentUserId,
@@ -1163,72 +1615,113 @@ class KindBudgetViewModel(
         isPreTaxIncome: Boolean = false,
         isTaxDeductible: Boolean = false,
         taxCategory: String? = null,
-        occurredAtMillis: Long = System.currentTimeMillis()
+        occurredAtMillis: Long = System.currentTimeMillis(),
+        accountId: String? = null
     ) {
-        val ready = uiState.value as? KindBudgetUiState.Ready
-        val safeOccurredAt = occurredAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
         viewModelScope.launch {
-            repository.addTransaction(
-                userId = currentUserId,
+            logTransactionInternal(
                 title = title,
                 amount = amount,
                 categoryId = categoryId,
                 categoryName = categoryName,
                 moodTag = moodTag,
                 note = note,
-                occurredAtMillis = safeOccurredAt,
                 entryType = entryType,
                 isPreTaxIncome = isPreTaxIncome,
                 isTaxDeductible = isTaxDeductible,
-                taxCategory = taxCategory
-            ).onSuccess { newId ->
-                repository.awardTokens(currentUserId, TOKENS_LOG_TRANSACTION)
-                val snapshot = SpendTransaction(
-                    id = newId,
-                    userId = currentUserId,
-                    title = title.trim(),
-                    amount = amount,
-                    categoryId = categoryId.ifBlank { "general" },
-                    categoryName = categoryName.trim().ifEmpty { "General" },
-                    moodTag = moodTag.name,
-                    note = note?.trim()?.takeIf { it.isNotEmpty() },
-                    occurredAtMillis = safeOccurredAt,
-                    entryType = entryType.name,
-                    isPreTaxIncome = entryType == TransactionEntryType.INCOME && isPreTaxIncome,
-                    isTaxDeductible = entryType == TransactionEntryType.EXPENSE && isTaxDeductible,
-                    taxCategory = if (isTaxDeductible) taxCategory else null
-                )
-                val typeVerb = when (entryType) {
-                    TransactionEntryType.REFUND -> "Refund"
-                    TransactionEntryType.INCOME -> "Income"
-                    TransactionEntryType.EXPENSE -> "Logged"
-                }
-                recordUndo(
-                    label = "$typeVerb ${snapshot.title} ($${"%.2f".format(amount)})",
-                    action = UndoAction.TransactionCreated(transactionId = newId, snapshot = snapshot)
-                )
-                val (headline, sub) = when (entryType) {
-                    TransactionEntryType.REFUND -> "Refund Credited!" to "Credited +$${"%.2f".format(amount)} back to $categoryName."
-                    TransactionEntryType.INCOME -> {
-                        val taxNote = if (isPreTaxIncome && ready?.profile?.taxAwareEnabled == true) {
-                            val pct = ready.profile.taxSetAsidePercent
-                            val reserve = amount * (pct / 100.0)
-                            " ($${"%.2f".format(reserve)} reserved for taxes at ${"%.0f".format(pct)}%)"
-                        } else ""
-                        "Income Logged!" to "+$${"%.2f".format(amount)} added to your month$taxNote."
-                    }
-                    TransactionEntryType.EXPENSE -> {
-                        val taxSub = if (isTaxDeductible) " Flagged for tax review, not confirmed as deductible." else " Tracking builds clarity — zero judgment, pure progress."
-                        "Logged! Brain Win!" to taxSub.trim()
-                    }
-                }
-                triggerCelebration(
-                    title = headline,
-                    subtitle = sub,
-                    tokens = TOKENS_LOG_TRANSACTION
-                )
-            }.onFailure { showError(it) }
+                taxCategory = taxCategory,
+                occurredAtMillis = occurredAtMillis,
+                accountId = accountId
+            )
         }
+    }
+
+    private suspend fun logTransactionInternal(
+        title: String,
+        amount: Double,
+        categoryId: String,
+        categoryName: String,
+        moodTag: MoodTag,
+        note: String?,
+        entryType: TransactionEntryType = TransactionEntryType.EXPENSE,
+        isPreTaxIncome: Boolean = false,
+        isTaxDeductible: Boolean = false,
+        taxCategory: String? = null,
+        occurredAtMillis: Long = System.currentTimeMillis(),
+        accountId: String? = null
+    ): Boolean {
+        val ready = uiState.value as? KindBudgetUiState.Ready
+        val safeOccurredAt = occurredAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+        var succeeded = false
+        repository.addTransaction(
+            userId = currentUserId,
+            title = title,
+            amount = amount,
+            categoryId = categoryId,
+            categoryName = categoryName,
+            moodTag = moodTag,
+            note = note,
+            occurredAtMillis = safeOccurredAt,
+            entryType = entryType,
+            isPreTaxIncome = isPreTaxIncome,
+            isTaxDeductible = isTaxDeductible,
+            taxCategory = taxCategory
+        ).onSuccess { newId ->
+            succeeded = true
+            if (!accountId.isNullOrBlank()) {
+                runCatching {
+                    cashAccountRepository?.adjustBalanceForTransaction(accountId, amount, entryType)
+                }.onFailure { err ->
+                    Log.w(TAG, "Account balance sync deferred for $accountId", err)
+                }
+            }
+            repository.awardTokens(currentUserId, TOKENS_LOG_TRANSACTION)
+            val snapshot = SpendTransaction(
+                id = newId,
+                userId = currentUserId,
+                title = title.trim(),
+                amount = amount,
+                categoryId = categoryId.ifBlank { "general" },
+                categoryName = categoryName.trim().ifEmpty { "General" },
+                moodTag = moodTag.name,
+                note = note?.trim()?.takeIf { it.isNotEmpty() },
+                occurredAtMillis = safeOccurredAt,
+                entryType = entryType.name,
+                isPreTaxIncome = entryType == TransactionEntryType.INCOME && isPreTaxIncome,
+                isTaxDeductible = entryType == TransactionEntryType.EXPENSE && isTaxDeductible,
+                taxCategory = if (isTaxDeductible) taxCategory else null
+            )
+            val typeVerb = when (entryType) {
+                TransactionEntryType.REFUND -> "Refund"
+                TransactionEntryType.INCOME -> "Income"
+                TransactionEntryType.EXPENSE -> "Logged"
+            }
+            recordUndo(
+                label = "$typeVerb ${snapshot.title} ($${"%.2f".format(amount)})",
+                action = UndoAction.TransactionCreated(transactionId = newId, snapshot = snapshot)
+            )
+            val (headline, sub) = when (entryType) {
+                TransactionEntryType.REFUND -> "Refund Credited!" to "Credited +$${"%.2f".format(amount)} back to $categoryName."
+                TransactionEntryType.INCOME -> {
+                    val taxNote = if (isPreTaxIncome && ready?.profile?.taxAwareEnabled == true) {
+                        val pct = ready.profile.taxSetAsidePercent
+                        val reserve = amount * (pct / 100.0)
+                        " ($${"%.2f".format(reserve)} reserved for taxes at ${"%.0f".format(pct)}%)"
+                    } else ""
+                    "Income Logged!" to "+$${"%.2f".format(amount)} added to your month$taxNote."
+                }
+                TransactionEntryType.EXPENSE -> {
+                    val taxSub = if (isTaxDeductible) " Flagged for tax review, not confirmed as deductible." else " Tracking builds clarity — zero judgment, pure progress."
+                    "Logged! Brain Win!" to taxSub.trim()
+                }
+            }
+            triggerCelebration(
+                title = headline,
+                subtitle = sub,
+                tokens = TOKENS_LOG_TRANSACTION
+            )
+        }.onFailure { showError(it) }
+        return succeeded
     }
 
     fun duplicateTransaction(tx: SpendTransaction) {
@@ -1538,78 +2031,98 @@ class KindBudgetViewModel(
         targetDateMillis: Long = 0L
     ) {
         viewModelScope.launch {
-            repository.addSavingsGoal(currentUserId, name, iconKey, targetAmount, initialAmount, targetDateMillis)
-                .onSuccess { newId ->
-                    repository.awardTokens(currentUserId, 15L)
-                    recordUndo(
-                        label = "Created savings jar \"$name\"",
-                        action = UndoAction.SavingsGoalCreated(
-                            goalId = newId,
-                            snapshot = SavingsGoal(
-                                id = newId,
-                                userId = currentUserId,
-                                name = name.trim(),
-                                iconKey = iconKey,
-                                targetAmount = targetAmount,
-                                currentAmount = initialAmount,
-                                targetDateMillis = targetDateMillis
-                            )
+            addSavingsGoalInternal(name, iconKey, targetAmount, initialAmount, targetDateMillis)
+        }
+    }
+
+    private suspend fun addSavingsGoalInternal(
+        name: String,
+        iconKey: String,
+        targetAmount: Double,
+        initialAmount: Double,
+        targetDateMillis: Long = 0L
+    ): Boolean {
+        var succeeded = false
+        repository.addSavingsGoal(currentUserId, name, iconKey, targetAmount, initialAmount, targetDateMillis)
+            .onSuccess { newId ->
+                succeeded = true
+                repository.awardTokens(currentUserId, 15L)
+                recordUndo(
+                    label = "Created savings jar \"$name\"",
+                    action = UndoAction.SavingsGoalCreated(
+                        goalId = newId,
+                        snapshot = SavingsGoal(
+                            id = newId,
+                            userId = currentUserId,
+                            name = name.trim(),
+                            iconKey = iconKey,
+                            targetAmount = targetAmount,
+                            currentAmount = initialAmount,
+                            targetDateMillis = targetDateMillis
                         )
                     )
-                    triggerCelebration(
-                        title = "New Savings Jar!",
-                        subtitle = "$name is planted and ready to grow.",
-                        tokens = 15L
-                    )
-                }
-                .onFailure { showError(it) }
-        }
+                )
+                triggerCelebration(
+                    title = "New Savings Jar!",
+                    subtitle = "$name is planted and ready to grow.",
+                    tokens = 15L
+                )
+            }
+            .onFailure { showError(it) }
+        return succeeded
     }
 
     fun contributeToSavings(goal: SavingsGoal, amount: Double) {
         viewModelScope.launch {
-            val previousFraction = goal.progressFraction()
-            val newAmount = (goal.currentAmount + amount).coerceAtMost(10_000_000.0)
-            val newFraction = if (goal.targetAmount > 0.0) {
-                (newAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f)
-            } else 0f
-            val crossedMicro = SavingsMilestones.newlyCrossed(previousFraction, newFraction)
-
-            repository.contributeToSavingsGoal(currentUserId, goal, amount)
-                .onSuccess { crossedMajor ->
-                    val bonusTokens = when {
-                        crossedMajor == 100L -> TOKENS_SAVINGS_DEPOSIT + 100L
-                        crossedMajor in listOf(25L, 50L, 75L) -> TOKENS_SAVINGS_DEPOSIT + 50L
-                        crossedMicro != null -> TOKENS_SAVINGS_DEPOSIT + crossedMicro.bonusTokens
-                        else -> TOKENS_SAVINGS_DEPOSIT
-                    }
-                    repository.awardTokens(currentUserId, bonusTokens)
-                    recordUndo(
-                        label = "Added $${"%.2f".format(amount)} to ${goal.name}",
-                        action = UndoAction.SavingsContributed(goal = goal, amount = amount)
-                    )
-
-                    val headline = when {
-                        crossedMicro != null -> "${crossedMicro.title} — ${crossedMicro.percent}% Reached!"
-                        else -> "Savings Jar Boosted!"
-                    }
-                    val detail = when {
-                        crossedMicro != null -> "${goal.name} just crossed ${crossedMicro.percent}%!"
-                        else -> "Added $${"%.2f".format(amount)} to ${goal.name}."
-                    }
-                    val affirmation = crossedMicro?.affirmation
-                        ?: SavingsMilestones.depositAffirmationFor((newAmount * 100).toInt())
-
-                    triggerCelebration(
-                        title = headline,
-                        subtitle = detail,
-                        tokens = bonusTokens,
-                        milestoneHighlight = crossedMicro != null,
-                        affirmation = affirmation
-                    )
-                }
-                .onFailure { showError(it) }
+            contributeToSavingsInternal(goal, amount)
         }
+    }
+
+    private suspend fun contributeToSavingsInternal(goal: SavingsGoal, amount: Double): Boolean {
+        val previousFraction = goal.progressFraction()
+        val newAmount = (goal.currentAmount + amount).coerceAtMost(10_000_000.0)
+        val newFraction = if (goal.targetAmount > 0.0) {
+            (newAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f)
+        } else 0f
+        val crossedMicro = SavingsMilestones.newlyCrossed(previousFraction, newFraction)
+
+        var succeeded = false
+        repository.contributeToSavingsGoal(currentUserId, goal, amount)
+            .onSuccess { crossedMajor ->
+                succeeded = true
+                val bonusTokens = when {
+                    crossedMajor == 100L -> TOKENS_SAVINGS_DEPOSIT + 100L
+                    crossedMajor in listOf(25L, 50L, 75L) -> TOKENS_SAVINGS_DEPOSIT + 50L
+                    crossedMicro != null -> TOKENS_SAVINGS_DEPOSIT + crossedMicro.bonusTokens
+                    else -> TOKENS_SAVINGS_DEPOSIT
+                }
+                repository.awardTokens(currentUserId, bonusTokens)
+                recordUndo(
+                    label = "Added $${"%.2f".format(amount)} to ${goal.name}",
+                    action = UndoAction.SavingsContributed(goal = goal, amount = amount)
+                )
+
+                val headline = when {
+                    crossedMicro != null -> "${crossedMicro.title} — ${crossedMicro.percent}% Reached!"
+                    else -> "Savings Jar Boosted!"
+                }
+                val detail = when {
+                    crossedMicro != null -> "${goal.name} just crossed ${crossedMicro.percent}%!"
+                    else -> "Added $${"%.2f".format(amount)} to ${goal.name}."
+                }
+                val affirmation = crossedMicro?.affirmation
+                    ?: SavingsMilestones.depositAffirmationFor((newAmount * 100).toInt())
+
+                triggerCelebration(
+                    title = headline,
+                    subtitle = detail,
+                    tokens = bonusTokens,
+                    milestoneHighlight = crossedMicro != null,
+                    affirmation = affirmation
+                )
+            }
+            .onFailure { showError(it) }
+        return succeeded
     }
 
     fun celebrateSavingsMilestone(goal: SavingsGoal, milestone: SavingsMicroMilestone) {
@@ -1737,8 +2250,7 @@ class KindBudgetViewModel(
         coolingHours: Long
     ) {
         viewModelScope.launch {
-            repository.createImpulsePause(
-                userId = currentUserId,
+            startImpulsePauseInternal(
                 itemName = itemName,
                 estimatedPrice = estimatedPrice,
                 categoryName = categoryName,
@@ -1746,15 +2258,39 @@ class KindBudgetViewModel(
                 reasonTwo = reasonTwo,
                 reasonThree = reasonThree,
                 coolingHours = coolingHours
-            ).onSuccess {
-                repository.awardTokens(currentUserId, TOKENS_PAUSE_IMPULSE)
-                triggerCelebration(
-                    title = "Impulse Shield Active!",
-                    subtitle = "${coolingHours}h cooling timer started — pausing is a superpower.",
-                    tokens = TOKENS_PAUSE_IMPULSE
-                )
-            }.onFailure { showError(it) }
+            )
         }
+    }
+
+    private suspend fun startImpulsePauseInternal(
+        itemName: String,
+        estimatedPrice: Double,
+        categoryName: String,
+        reasonOne: String,
+        reasonTwo: String,
+        reasonThree: String,
+        coolingHours: Long
+    ): Boolean {
+        var succeeded = false
+        repository.createImpulsePause(
+            userId = currentUserId,
+            itemName = itemName,
+            estimatedPrice = estimatedPrice,
+            categoryName = categoryName,
+            reasonOne = reasonOne,
+            reasonTwo = reasonTwo,
+            reasonThree = reasonThree,
+            coolingHours = coolingHours
+        ).onSuccess {
+            succeeded = true
+            repository.awardTokens(currentUserId, TOKENS_PAUSE_IMPULSE)
+            triggerCelebration(
+                title = "Impulse Shield Active!",
+                subtitle = "${coolingHours}h cooling timer started — pausing is a superpower.",
+                tokens = TOKENS_PAUSE_IMPULSE
+            )
+        }.onFailure { showError(it) }
+        return succeeded
     }
 
     fun resistImpulsePurchase(item: ImpulseItem, optionalSavingsGoal: SavingsGoal? = null) {
@@ -2297,6 +2833,8 @@ class KindBudgetViewModel(
                     localAiReady = _localAiStatus.value is LocalAiStatus.Ready,
                     attachedPayload = payload,
                     screenSnapshot = screenSnapshot,
+                    cashAccounts = cashAccounts.value,
+                    recurringRules = recurringRules.value,
                     onPartialText = { partial ->
                         updatePendingCoachMessage(botId) {
                             it.copy(text = partial, isStreaming = true, isError = false)
@@ -2369,56 +2907,122 @@ class KindBudgetViewModel(
 
     fun executeCoachAction(message: CoachChatMessage) {
         val action = message.suggestedAction ?: return
-        if (message.actionExecuted) return
         val state = uiState.value as? KindBudgetUiState.Ready ?: return
+        if (!coachActionGuard.tryStart(message.id, message.actionExecuted)) return
 
         viewModelScope.launch {
-            when (action.type) {
-                CoachActionType.LOG_SPEND -> {
-                    val matchedBucket = state.budgets.firstOrNull {
-                        it.name.equals(action.categoryName, ignoreCase = true)
-                    }
-                    logTransaction(
-                        title = action.title,
-                        amount = action.amount,
-                        categoryId = matchedBucket?.id ?: "general",
-                        categoryName = matchedBucket?.name ?: action.categoryName,
-                        moodTag = MoodTag.PLANNED,
-                        note = "Logged from Calm Money Coach"
-                    )
-                }
-                CoachActionType.IMPULSE_PAUSE -> {
-                    startImpulsePause(
-                        itemName = action.title,
-                        estimatedPrice = action.amount,
-                        categoryName = action.categoryName,
-                        reasonOne = "Paused from Calm Money Coach chat",
-                        reasonTwo = "Giving myself gentle space before deciding",
-                        reasonThree = "Checking in after the cooling timer",
-                        coolingHours = state.profile.defaultCoolingHours
-                    )
-                }
-                CoachActionType.SAVINGS_DEPOSIT -> {
-                    val matchedGoal = state.savingsGoals.firstOrNull {
-                        it.name.equals(action.title, ignoreCase = true) ||
+            var succeeded = false
+            try {
+                succeeded = when (action.type) {
+                    CoachActionType.LOG_SPEND -> {
+                        val matchedBucket = state.budgets.firstOrNull {
                             it.name.equals(action.categoryName, ignoreCase = true)
-                    } ?: state.savingsGoals.firstOrNull()
-                    if (matchedGoal != null) {
-                        contributeToSavings(matchedGoal, action.amount)
-                    } else {
-                        addSavingsGoal(
-                            name = action.title.ifBlank { "Calm Cushion" },
-                            iconKey = "savings",
-                            targetAmount = maxOf(action.amount * 5.0, 250.0),
-                            initialAmount = action.amount
+                        }
+                        logTransactionInternal(
+                            title = action.title,
+                            amount = action.amount,
+                            categoryId = matchedBucket?.id ?: "general",
+                            categoryName = matchedBucket?.name ?: action.categoryName,
+                            moodTag = MoodTag.PLANNED,
+                            note = "Logged from Calm Money Coach"
                         )
                     }
+                    CoachActionType.IMPULSE_PAUSE -> {
+                        startImpulsePauseInternal(
+                            itemName = action.title,
+                            estimatedPrice = action.amount,
+                            categoryName = action.categoryName,
+                            reasonOne = "Paused from Calm Money Coach chat",
+                            reasonTwo = "Giving myself gentle space before deciding",
+                            reasonThree = "Checking in after the cooling timer",
+                            coolingHours = state.profile.defaultCoolingHours
+                        )
+                    }
+                    CoachActionType.SAVINGS_DEPOSIT -> {
+                        val matchedGoal = state.savingsGoals.firstOrNull {
+                            it.name.equals(action.title, ignoreCase = true) ||
+                                it.name.equals(action.categoryName, ignoreCase = true)
+                        } ?: state.savingsGoals.firstOrNull()
+                        if (matchedGoal != null) {
+                            contributeToSavingsInternal(matchedGoal, action.amount)
+                        } else {
+                            addSavingsGoalInternal(
+                                name = action.title.ifBlank { "Calm Cushion" },
+                                iconKey = "savings",
+                                targetAmount = maxOf(action.amount * 5.0, 250.0),
+                                initialAmount = action.amount
+                            )
+                        }
+                    }
+                    CoachActionType.UPDATE_BUCKET_LIMIT -> {
+                        val matchedBucket = state.budgets.firstOrNull {
+                            it.name.equals(action.title, ignoreCase = true) ||
+                                it.name.equals(action.categoryName, ignoreCase = true)
+                        }
+                        if (matchedBucket != null) {
+                            val oldLimit = matchedBucket.monthlyLimit
+                            val newLimit = action.amount.coerceIn(1.0, 1_000_000.0)
+                            repository.updateBudgetLimit(currentUserId, matchedBucket.id, newLimit)
+                                .onSuccess {
+                                    recordUndo(
+                                        label = "Set ${matchedBucket.name} to $${"%.0f".format(newLimit)}",
+                                        action = UndoAction.BucketLimitChanged(
+                                            bucketId = matchedBucket.id,
+                                            bucketName = matchedBucket.name,
+                                            oldLimit = oldLimit,
+                                            newLimit = newLimit
+                                        )
+                                    )
+                                }
+                                .onFailure { showError(it) }
+                                .isSuccess
+                        } else {
+                            val newName = action.title.ifBlank { action.categoryName }.take(40)
+                            val newLimit = action.amount.coerceIn(1.0, 1_000_000.0)
+                            repository.addBudgetCategory(
+                                userId = currentUserId,
+                                name = newName,
+                                iconKey = "groceries",
+                                colorKey = "sage",
+                                monthlyLimit = newLimit
+                            ).onSuccess { newId ->
+                                recordUndo(
+                                    label = "Created bucket \"$newName\" ($${"%.0f".format(newLimit)})",
+                                    action = UndoAction.BucketCreated(
+                                        bucketId = newId,
+                                        snapshot = BudgetCategory(
+                                            id = newId,
+                                            userId = currentUserId,
+                                            name = newName,
+                                            iconKey = "groceries",
+                                            colorKey = "sage",
+                                            monthlyLimit = newLimit
+                                        )
+                                    )
+                                )
+                            }.onFailure { showError(it) }.isSuccess
+                        }
+                    }
+                    CoachActionType.UPDATE_MONTHLY_BUDGET -> {
+                        val newPlan = action.amount.coerceIn(1.0, 10_000_000.0)
+                        repository.updatePreferences(currentUserId, monthlyIncome = newPlan)
+                            .onSuccess {
+                                emitToast("Updated monthly budget baseline to $${"%.0f".format(newPlan)}.")
+                            }
+                            .onFailure { showError(it) }
+                            .isSuccess
+                    }
                 }
-            }
-            if (message.isPersisted) {
-                repository.markCoachActionExecuted(currentUserId, message.id)
-            } else {
-                updatePendingCoachMessage(message.id) { it.copy(actionExecuted = true) }
+                if (succeeded) {
+                    if (message.isPersisted) {
+                        repository.markCoachActionExecuted(currentUserId, message.id)
+                            .onFailure { showError(it) }
+                    } else {
+                        updatePendingCoachMessage(message.id) { it.copy(actionExecuted = true) }
+                    }
+                }
+            } finally {
+                coachActionGuard.finish(message.id, succeeded = succeeded)
             }
         }
     }
@@ -2444,6 +3048,7 @@ class KindBudgetViewModel(
         coachChatJob = null
         _pendingCoachMessages.value = emptyList()
         _isCoachResponding.value = false
+        coachActionGuard.reset()
         viewModelScope.launch {
             repository.clearCoachMessages(currentUserId)
                 .onSuccess { _snackbarMessage.value = "Started a fresh Coach conversation." }

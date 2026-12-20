@@ -1,41 +1,123 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ContentPasteGo
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.CashAccount
 import com.example.data.FinancialSyncStatus
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
+import com.example.data.HomeQuickPin
+import com.example.data.RecurringRule
 import com.example.data.SavingsGoal
 import com.example.data.SpendTransaction
 import com.example.data.TransactionEntryType
+import com.example.data.computeAccountSummary
+import com.example.data.computePaydayAwareDailyPace
+import com.example.data.findNextPayday
 import com.example.finance.CanadianLocale
 import com.example.ui.FavoriteSpendTemplate
 import com.example.ui.HomeFocusPolicy
 import com.example.ui.HomeNextAction
 import com.example.ui.KindBudgetUiState
 import com.example.ui.UndoRecord
-import com.example.ui.components.*
+import com.example.ui.components.GentleStreakCalendarCard
+import com.example.ui.components.OverviewBudgetCuesCard
+import com.example.ui.components.OverviewSavingsVisualReminderCard
+import com.example.ui.components.UndoRedoQuickStrip
+import com.example.ui.components.formatCurrency
+import com.example.ui.components.formatShortDate
+import com.example.ui.components.iconForKey
+import com.example.ui.theme.LocalKindBudgetColors
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /**
- * Personal-first home. Focus shows one financial status and exactly one primary action.
- * All other workflows remain reachable; expanding them is a deliberate choice.
+ * KindBudget Today home: combines the warm, botanical hero aesthetic and tactile quick-action tiles
+ * with clean ADHD-friendly focus mode, transparent calculation drawer, and all built-in tools.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TodayHomeScreen(
     state: KindBudgetUiState.Ready,
@@ -66,283 +148,1582 @@ fun TodayHomeScreen(
     modifier: Modifier = Modifier,
     paydayReviewDue: Boolean = false,
     onRetrySync: () -> Unit = {},
-    forecastReviewDue: Boolean = false,
-    onOpenForecast: () -> Unit = {},
-    onReviewForecast: () -> Unit = onOpenForecast
+    cashAccounts: List<CashAccount> = emptyList(),
+    recurringRules: List<RecurringRule> = emptyList(),
+    quickPins: List<HomeQuickPin> = HomeQuickPin.defaultPins,
+    onOpenAccounts: (initialTab: Int) -> Unit = {},
+    onOpenInstantText: () -> Unit = {},
+    onOpenCustomizePins: () -> Unit = {}
 ) {
+    val extended = LocalKindBudgetColors.current
     val focus = HomeFocusPolicy.isFocusHome(state.profile.personalHomeMode)
     val hasPlan = HomeFocusPolicy.hasPlan(state.totalMonthlyBudget)
     val urgentCount = state.radarSummary.urgentCount
-    val next = HomeFocusPolicy.nextAction(hasPlan, urgentCount, state.remainingThisMonth, paydayReviewDue, forecastReviewDue)
+    val next = HomeFocusPolicy.nextAction(hasPlan, urgentCount, state.remainingThisMonth, paydayReviewDue)
+    val accountSummary = remember(cashAccounts) { computeAccountSummary(cashAccounts) }
+    val nextPayday = remember(recurringRules) { findNextPayday(recurringRules) }
+    val paydayDailyPace = remember(state.remainingThisMonth, state.daysLeftInMonth, nextPayday) {
+        computePaydayAwareDailyPace(
+            remainingThisMonth = state.remainingThisMonth,
+            daysLeftInMonth = state.daysLeftInMonth,
+            daysUntilNextPayday = nextPayday?.daysUntil
+        )
+    }
     var toolsExpanded by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
     var planDetails by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
     var repeatFavorite by remember { mutableStateOf<FavoriteSpendTemplate?>(null) }
 
+    val primaryActionTitle = when (next) {
+        HomeNextAction.REVIEW_BILLS -> R.string.personal_review_bills
+        HomeNextAction.SET_PLAN -> R.string.personal_set_plan
+        HomeNextAction.REVIEW_SPENDING -> R.string.personal_review_spending
+        HomeNextAction.REVIEW_PAYDAY_PLAN -> R.string.payday_review_due
+        HomeNextAction.LOG_ACTIVITY -> R.string.personal_log_activity
+    }
+    val primaryActionDetail = when (next) {
+        HomeNextAction.REVIEW_BILLS -> stringResource(R.string.personal_bills_due, urgentCount)
+        HomeNextAction.SET_PLAN -> stringResource(R.string.personal_set_plan_hint)
+        HomeNextAction.REVIEW_SPENDING -> stringResource(R.string.personal_review_spending_hint)
+        HomeNextAction.REVIEW_PAYDAY_PLAN -> stringResource(R.string.payday_review_due_hint)
+        HomeNextAction.LOG_ACTIVITY -> stringResource(R.string.personal_log_hint)
+    }
+    val primaryActionIcon = when (next) {
+        HomeNextAction.REVIEW_BILLS -> Icons.Rounded.NotificationsActive
+        HomeNextAction.SET_PLAN -> Icons.Rounded.Tune
+        HomeNextAction.REVIEW_SPENDING -> Icons.AutoMirrored.Rounded.ReceiptLong
+        HomeNextAction.REVIEW_PAYDAY_PLAN -> Icons.Rounded.CalendarMonth
+        HomeNextAction.LOG_ACTIVITY -> Icons.Rounded.Add
+    }
+    val onRunPrimaryAction: () -> Unit = {
+        when (next) {
+            HomeNextAction.REVIEW_BILLS -> onOpenTaxRadar()
+            HomeNextAction.SET_PLAN -> onOpenBudgetSetup()
+            HomeNextAction.REVIEW_SPENDING -> onNavigateToTransactions()
+            HomeNextAction.REVIEW_PAYDAY_PLAN -> onOpenFreshStart()
+            HomeNextAction.LOG_ACTIVITY -> onOpenQuickLog(null)
+        }
+    }
+
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Personal warm greeting header with compact Focus/Full toggle & Calm Settings button
             item(key = "header") {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(stringResource(R.string.personal_today), style = MaterialTheme.typography.headlineLarge,
-                            modifier = Modifier.semantics { heading() })
-                        Text(LocalDate.now().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(CanadianLocale.current())),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val firstName = remember(state.profile.displayName) {
+                    state.profile.displayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
+                }
+                val personalGreeting = remember(firstName) {
+                    val hour = LocalTime.now().hour
+                    val salutation = when (hour) {
+                        in 5..11 -> "Good morning"
+                        in 12..16 -> "Good afternoon"
+                        else -> "Good evening"
                     }
-                    IconButton(onClick = onOpenRewardsVault, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("open_calm_settings_button")) {
-                        Icon(Icons.Rounded.Tune, contentDescription = stringResource(R.string.personal_settings))
+                    if (firstName != null) "$salutation, $firstName" else salutation
+                }
+                val dateSubtitle = remember {
+                    LocalDate.now().format(
+                        DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)
+                            .withLocale(CanadianLocale.current())
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = personalGreeting,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            text = if (state.shouldShowWelcomeBackBanner) {
+                                "Welcome back — pick up calmly right here"
+                            } else {
+                                dateSubtitle
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (state.profile.showRewardFeedback && state.profile.sparkTokens > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = extended.sparkGoldContainer,
+                            modifier = Modifier.clickable(onClick = onOpenRewardsVault)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = stringResource(
+                                        R.string.personal_token_balance,
+                                        state.profile.sparkTokens
+                                    ),
+                                    tint = extended.onSparkGoldContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "${state.profile.sparkTokens}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extended.onSparkGoldContainer
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (focus) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            1.dp,
+                            if (focus) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onToggleFocusMode(!focus) }
+                            .testTag("toggle_focus_mode_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (focus) Icons.Rounded.Spa else Icons.Rounded.Visibility,
+                                contentDescription = null,
+                                tint = if (focus) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (focus) "Focus" else "Full",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (focus) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        IconButton(
+                            onClick = onOpenRewardsVault,
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("open_calm_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = stringResource(R.string.personal_settings),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
 
+            // Signature Botanical Gradient Hero Card with integrated contextual Next Action + transparent calculation drawer
             item(key = "budget") {
+                val heroBackgroundModifier = if (extended.lowStimEnabled) {
+                    Modifier.background(extended.heroStart)
+                } else {
+                    Modifier.background(
+                        Brush.linearGradient(
+                            colors = listOf(extended.heroStart, extended.heroEnd)
+                        )
+                    )
+                }
+
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color.Transparent,
+                    tonalElevation = 2.dp,
+                    shadowElevation = if (extended.lowStimEnabled) 0.dp else 4.dp
                 ) {
-                    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = heroBackgroundModifier
+                            .fillMaxWidth()
+                            .padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         if (state.syncStatus != FinancialSyncStatus.CONFIRMED) {
-                            Text(stringResource(if (state.syncStatus == FinancialSyncStatus.PENDING) R.string.reliability_pending else R.string.reliability_cached),
-                                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                            TextButton(onClick = onRetrySync) { Text(stringResource(R.string.reliability_retry)) }
-                        }
-                        if (state.hasValidEstimate) {
-                            Text(stringResource(R.string.personal_daily_budget), style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { heading() })
-                            // Keep the full amount visible; no ellipsis or forced shrink-to-fit.
-                            Text(formatCurrency(state.safeToSpendToday), style = MaterialTheme.typography.displayLarge,
-                                modifier = Modifier.testTag("home_daily_budget_amount"))
-                            Text(stringResource(R.string.personal_budget_estimate), style = MaterialTheme.typography.bodySmall)
-                        } else {
-                            Text(stringResource(if (hasPlan || !state.totalMonthlyBudget.isFinite()) R.string.reliability_unavailable else R.string.personal_no_plan), style = MaterialTheme.typography.headlineMedium,
-                                modifier = Modifier.semantics { heading() })
-                            Text(stringResource(if (hasPlan || !state.totalMonthlyBudget.isFinite()) R.string.reliability_review_amounts else R.string.personal_no_plan_explanation), style = MaterialTheme.typography.bodyMedium)
-                        }
-                        TextButton(onClick = { planDetails = !planDetails },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("home_plan_details")) {
-                            Text(stringResource(if (planDetails) R.string.personal_hide_plan else R.string.personal_show_plan))
-                        }
-                        if (planDetails) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.25f))
-                            BudgetDetailLine(R.string.personal_month_plan, formatCurrency(state.totalMonthlyBudget))
-                            BudgetDetailLine(R.string.personal_spent_recorded, formatCurrency(state.totalSpentThisMonth))
-                            if (state.thisMonthIncome > 0) {
-                                BudgetDetailLine(R.string.personal_extra_income, formatCurrency(state.thisMonthIncome))
-                                Text(stringResource(R.string.reliability_income_separate), style = MaterialTheme.typography.bodySmall)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = extended.onHero.copy(alpha = 0.14f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CloudSync,
+                                        contentDescription = null,
+                                        tint = extended.onHero,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (state.syncStatus == FinancialSyncStatus.PENDING) {
+                                                R.string.reliability_pending
+                                            } else {
+                                                R.string.reliability_cached
+                                            }
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = extended.onHero,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .semantics { liveRegion = LiveRegionMode.Polite }
+                                    )
+                                    TextButton(
+                                        onClick = onRetrySync,
+                                        colors = ButtonDefaults.textButtonColors(contentColor = extended.onHero),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.reliability_retry),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
-                            if (state.thisMonthRefunds > 0) BudgetDetailLine(R.string.personal_refunds, formatCurrency(state.thisMonthRefunds))
-                            BudgetDetailLine(R.string.personal_reserved_bills, formatCurrency(state.reservedUpcomingBills))
-                            if (!state.profile.reserveBillsInSafeToSpend) Text(stringResource(R.string.personal_not_reserving_bills))
-                            if (state.taxSetAsideThisMonth > 0) BudgetDetailLine(R.string.personal_tax_reserve, formatCurrency(state.taxSetAsideThisMonth))
-                            BudgetDetailLine(R.string.personal_remaining_plan, formatCurrency(state.remainingThisMonth))
-                            Text(stringResource(R.string.personal_days_inclusive, state.daysLeftInMonth), style = MaterialTheme.typography.bodySmall)
-                            Text(stringResource(R.string.personal_plan_scope), style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.personal_daily_budget),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = extended.onHero.copy(alpha = 0.88f),
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = extended.onHero.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { onOpenAccounts(1) }
+                                    .testTag("home_payday_countdown_pill")
+                            ) {
+                                Text(
+                                    text = when {
+                                        nextPayday != null && nextPayday.daysUntil == 0 -> "Payday today"
+                                        nextPayday != null -> "${nextPayday.daysUntil}d to payday"
+                                        else -> "${state.daysLeftInMonth}d left"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = extended.onHero,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        if (state.hasValidEstimate) {
+                            Text(
+                                text = formatCurrency(state.safeToSpendToday),
+                                style = MaterialTheme.typography.displayLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = extended.onHero,
+                                modifier = Modifier.testTag("home_daily_budget_amount")
+                            )
+                            Text(
+                                text = if (nextPayday != null && nextPayday.daysUntil in 1 until state.daysLeftInMonth) {
+                                    "${formatCurrency(paydayDailyPace)}/day pace to ${nextPayday.title} · ${stringResource(R.string.personal_budget_estimate)}"
+                                } else {
+                                    stringResource(R.string.personal_budget_estimate)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extended.onHero.copy(alpha = 0.85f)
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(
+                                    if (hasPlan || !state.totalMonthlyBudget.isFinite()) {
+                                        R.string.reliability_unavailable
+                                    } else {
+                                        R.string.personal_no_plan
+                                    }
+                                ),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = extended.onHero,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (hasPlan || !state.totalMonthlyBudget.isFinite()) {
+                                        R.string.reliability_review_amounts
+                                    } else {
+                                        R.string.personal_no_plan_explanation
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = extended.onHero.copy(alpha = 0.86f)
+                            )
+                        }
+
+                        // Integrated primary contextual CTA inside the hero card
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 4.dp)
+                        ) {
+                            if (next != HomeNextAction.LOG_ACTIVITY) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = extended.onHero.copy(alpha = 0.13f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.personal_next_action),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = extended.onHero.copy(alpha = 0.85f)
+                                        )
+                                        Text(
+                                            text = primaryActionDetail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = extended.onHero
+                                        )
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = onRunPrimaryAction,
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = extended.heroButtonBg,
+                                    contentColor = extended.heroButtonText
+                                ),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag(
+                                        if (next == HomeNextAction.LOG_ACTIVITY) "home_quick_log_button"
+                                        else "home_next_action"
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = primaryActionIcon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(primaryActionTitle),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // Subtle expandable calculation disclosure tucked cleanly inside the hero
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { planDetails = !planDetails }
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 4.dp)
+                                .testTag("home_plan_details"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (planDetails) R.string.personal_hide_plan else R.string.personal_show_plan
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = extended.onHero.copy(alpha = 0.9f)
+                            )
+                            Icon(
+                                imageVector = if (planDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = extended.onHero.copy(alpha = 0.9f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = planDetails,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = extended.onHero.copy(alpha = 0.12f)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    HeroDetailRow(
+                                        R.string.personal_month_plan,
+                                        formatCurrency(state.totalMonthlyBudget),
+                                        extended.onHero
+                                    )
+                                    HeroDetailRow(
+                                        R.string.personal_spent_recorded,
+                                        formatCurrency(state.totalSpentThisMonth),
+                                        extended.onHero
+                                    )
+                                    if (state.thisMonthIncome > 0) {
+                                        HeroDetailRow(
+                                            R.string.personal_extra_income,
+                                            formatCurrency(state.thisMonthIncome),
+                                            extended.onHero
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.reliability_income_separate),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = extended.onHero.copy(alpha = 0.8f)
+                                        )
+                                    }
+                                    if (state.thisMonthRefunds > 0) {
+                                        HeroDetailRow(
+                                            R.string.personal_refunds,
+                                            formatCurrency(state.thisMonthRefunds),
+                                            extended.onHero
+                                        )
+                                    }
+                                    HeroDetailRow(
+                                        R.string.personal_reserved_bills,
+                                        formatCurrency(state.reservedUpcomingBills),
+                                        extended.onHero
+                                    )
+                                    if (!state.profile.reserveBillsInSafeToSpend) {
+                                        Text(
+                                            text = stringResource(R.string.personal_not_reserving_bills),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = extended.onHero.copy(alpha = 0.82f)
+                                        )
+                                    }
+                                    if (state.taxSetAsideThisMonth > 0) {
+                                        HeroDetailRow(
+                                            R.string.personal_tax_reserve,
+                                            formatCurrency(state.taxSetAsideThisMonth),
+                                            extended.onHero
+                                        )
+                                    }
+                                    HorizontalDivider(color = extended.onHero.copy(alpha = 0.22f))
+                                    HeroDetailRow(
+                                        R.string.personal_remaining_plan,
+                                        formatCurrency(state.remainingThisMonth),
+                                        extended.onHero,
+                                        bold = true
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.personal_days_inclusive, state.daysLeftInMonth),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = extended.onHero.copy(alpha = 0.85f)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.personal_plan_scope),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = extended.onHero.copy(alpha = 0.78f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            item(key = "next_action") {
-                val title = when (next) {
-                    HomeNextAction.REVIEW_BILLS -> R.string.personal_review_bills
-                    HomeNextAction.SET_PLAN -> R.string.personal_set_plan
-                    HomeNextAction.REVIEW_SPENDING -> R.string.personal_review_spending
-                    HomeNextAction.REVIEW_PAYDAY_PLAN -> R.string.payday_review_due
-                    HomeNextAction.REVIEW_FORECAST -> R.string.forecast_review_due
-                    HomeNextAction.LOG_ACTIVITY -> R.string.personal_log_activity
-                }
-                val detail = when (next) {
-                    HomeNextAction.REVIEW_BILLS -> stringResource(R.string.personal_bills_due, urgentCount)
-                    HomeNextAction.SET_PLAN -> stringResource(R.string.personal_set_plan_hint)
-                    HomeNextAction.REVIEW_SPENDING -> stringResource(R.string.personal_review_spending_hint)
-                    HomeNextAction.REVIEW_PAYDAY_PLAN -> stringResource(R.string.payday_review_due_hint)
-                    HomeNextAction.REVIEW_FORECAST -> stringResource(R.string.forecast_review_hint)
-                    HomeNextAction.LOG_ACTIVITY -> stringResource(R.string.personal_log_hint)
-                }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.personal_next_action), style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { heading() })
-                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(
-                        onClick = {
-                            when (next) {
-                                HomeNextAction.REVIEW_BILLS -> onOpenTaxRadar()
-                                HomeNextAction.SET_PLAN -> onOpenBudgetSetup()
-                                HomeNextAction.REVIEW_SPENDING -> onNavigateToTransactions()
-                                HomeNextAction.REVIEW_PAYDAY_PLAN -> onOpenFreshStart()
-                                HomeNextAction.REVIEW_FORECAST -> onReviewForecast()
-                                HomeNextAction.LOG_ACTIVITY -> onOpenQuickLog(null)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
-                            .testTag(if (next == HomeNextAction.LOG_ACTIVITY) "home_quick_log_button" else "home_next_action")
-                    ) { Text(stringResource(title)) }
-                }
-            }
+            // Practical Undo / Redo quick strip whenever reversible actions exist
             if (undoStack.isNotEmpty() || redoStack.isNotEmpty()) {
                 item(key = "undo") {
-                    if (focus) {
-                        // A single recoverable action without a persistent row of competing buttons.
-                        OutlinedButton(onClick = if (undoStack.isNotEmpty()) onUndo else onRedo,
-                            enabled = !isApplyingUndoRedo, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                            Text(stringResource(if (undoStack.isNotEmpty()) R.string.personal_undo else R.string.personal_redo))
-                        }
-                    } else UndoRedoQuickStrip(undoStack, redoStack, isApplyingUndoRedo, onUndo, onRedo, onOpenActionHistory)
+                    UndoRedoQuickStrip(
+                        undoStack = undoStack,
+                        redoStack = redoStack,
+                        isApplying = isApplyingUndoRedo,
+                        onUndo = onUndo,
+                        onRedo = onRedo,
+                        onOpenHistory = onOpenActionHistory
+                    )
                 }
             }
 
-            item(key = "tools") {
-                OutlinedButton(onClick = { toolsExpanded = !toolsExpanded },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_other_tools")) {
-                    Text(stringResource(if (toolsExpanded) R.string.personal_hide_tools else R.string.personal_other_tools))
+            // Compact Real Balances & Credit Card Payoff Reserve Strip
+            item(key = "real_balances_strip") {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable { onOpenAccounts(0) }
+                        .testTag("home_real_balances_strip")
+                ) {
+                    if (cashAccounts.isEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountBalanceWallet,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Track Real Balances & Payoff Reserve",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Chequing, credit cards, cash & auto-logged bills",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountBalanceWallet,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Net Spendable · ${formatCurrency(accountSummary.netSpendableCash)}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (accountSummary.hasCreditCardBalance) {
+                                        if (accountSummary.isCreditCardCovered) {
+                                            "Liquid ${formatCurrency(accountSummary.totalLiquidCash, false)} · Card ${formatCurrency(accountSummary.totalCreditCardOwed, false)} covered"
+                                        } else {
+                                            "Card reserve short ${formatCurrency(accountSummary.creditCardShortfall, false)}"
+                                        }
+                                    } else {
+                                        "Liquid ${formatCurrency(accountSummary.totalLiquidCash, false)} across ${cashAccounts.size} account${if (cashAccounts.size == 1) "" else "s"}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (accountSummary.hasCreditCardBalance && !accountSummary.isCreditCardCovered) {
+                                        extended.gentleAlert
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (accountSummary.hasCreditCardBalance && !accountSummary.isCreditCardCovered) {
+                                    extended.gentleAlertContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                }
+                            ) {
+                                Text(
+                                    text = "Check-in",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (accountSummary.hasCreditCardBalance && !accountSummary.isCreditCardCovered) {
+                                        extended.onGentleAlertContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            if (toolsExpanded) {
-                item(key = "tools_expanded") {
-                    OutlinedCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (!hasPlan && next != HomeNextAction.SET_PLAN) HomeTool(R.string.personal_set_plan, onOpenBudgetSetup, "home_set_plan")
-                            if (next != HomeNextAction.LOG_ACTIVITY) HomeTool(R.string.personal_log_activity, { onOpenQuickLog(null) }, "home_quick_log_button")
-                            if (next != HomeNextAction.REVIEW_BILLS) HomeTool(R.string.personal_review_bills, onOpenTaxRadar, "home_tax_radar_tile")
-                            HomeTool(R.string.personal_voice, { onOpenVoiceDump(true) }, "home_voice_dump_tile")
-                            HomeTool(R.string.personal_smart_drop, onOpenSmartDrop, "home_smart_drop_tile")
-                            HomeTool(R.string.personal_purchase_preview, onOpenAffordabilityCheck, "home_affordability_chip")
-                            HomeTool(R.string.personal_pause_purchase, onOpenImpulsePause, "home_impulse_pause_button")
-                            HomeTool(R.string.personal_paused_purchases, onNavigateToShield, "home_impulse_shield")
-                            HomeTool(if (state.checkedInToday) R.string.personal_check_in_done else R.string.personal_check_in, onOpenDailyCheckIn, "home_daily_checkin_chip")
-                            if (next != HomeNextAction.REVIEW_PAYDAY_PLAN) HomeTool(R.string.payday_title, onOpenFreshStart, "home_fresh_start")
-                            HomeTool(R.string.forecast_title, onOpenForecast, "home_forecast")
-                            HomeTool(R.string.personal_action_history, onOpenActionHistory, "home_action_history")
-                            if (state.profile.showLoggingStrip) {
-                                if (state.favoriteSpends.isNotEmpty()) {
-                                    HorizontalDivider()
-                                    Text(stringResource(R.string.personal_frequent), style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier.padding(8.dp).semantics { heading() })
-                                    state.favoriteSpends.forEachIndexed { i, favorite ->
-                                        OutlinedButton(onClick = { repeatFavorite = favorite },
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("favorite_spend_chip_$i")) {
-                                            Text(stringResource(R.string.personal_favorite_label, favorite.title, formatCurrency(favorite.amount)))
+
+            // Customizable 2x2 Quick-Pin Shortcuts — keeps the user's 4 favorite everyday tools 1 tap away
+            item(key = "quick_tiles") {
+                val pins = remember(quickPins) {
+                    (quickPins.distinct() + HomeQuickPin.defaultPins).distinct().take(4)
+                }
+                val voiceLabel = stringResource(R.string.personal_voice)
+                val smartDropLabel = stringResource(R.string.personal_smart_drop)
+                val reviewBillsLabel = stringResource(R.string.personal_review_bills)
+                val paydayPlanLabel = stringResource(R.string.payday_title)
+                val previewLabel = stringResource(R.string.personal_purchase_preview)
+                val pauseLabel = stringResource(R.string.personal_pause_purchase)
+                val checkInLabel = stringResource(
+                    if (state.checkedInToday) R.string.personal_check_in_done else R.string.personal_check_in
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Quick Shortcuts",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = onOpenCustomizePins,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("home_customize_pins_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Customize", maxLines = 1, softWrap = false)
+                        }
+                    }
+
+                    pins.chunked(2).forEach { rowPins ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowPins.forEach { pin ->
+                                val icon: ImageVector
+                                val label: String
+                                val badge: String?
+                                val iconBg: Color
+                                val iconTint: Color
+                                val tag: String
+                                val action: () -> Unit
+
+                                when (pin) {
+                                    HomeQuickPin.VOICE -> {
+                                        icon = Icons.Rounded.Mic
+                                        label = voiceLabel
+                                        badge = null
+                                        iconBg = MaterialTheme.colorScheme.primaryContainer
+                                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        tag = "home_voice_dump_tile"
+                                        action = { onOpenVoiceDump(true) }
+                                    }
+                                    HomeQuickPin.SMART_DROP -> {
+                                        icon = Icons.Rounded.FileUpload
+                                        label = smartDropLabel
+                                        badge = null
+                                        iconBg = extended.shieldLavenderContainer
+                                        iconTint = extended.shieldLavender
+                                        tag = "home_smart_drop_tile"
+                                        action = onOpenSmartDrop
+                                    }
+                                    HomeQuickPin.INSTANT_TEXT -> {
+                                        icon = Icons.Rounded.ContentPasteGo
+                                        label = "Interac / Text"
+                                        badge = "Paste"
+                                        iconBg = MaterialTheme.colorScheme.primaryContainer
+                                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        tag = "home_instant_text_tile"
+                                        action = onOpenInstantText
+                                    }
+                                    HomeQuickPin.ACCOUNTS -> {
+                                        icon = Icons.Rounded.AccountBalanceWallet
+                                        label = "Real Balances"
+                                        badge = if (accountSummary.hasCreditCardBalance && !accountSummary.isCreditCardCovered) {
+                                            "Check"
+                                        } else if (cashAccounts.isNotEmpty()) {
+                                            "${cashAccounts.size}"
+                                        } else null
+                                        iconBg = extended.sparkGoldContainer
+                                        iconTint = extended.onSparkGoldContainer
+                                        tag = "home_accounts_tile"
+                                        action = { onOpenAccounts(0) }
+                                    }
+                                    HomeQuickPin.RECURRING -> {
+                                        icon = Icons.Rounded.Repeat
+                                        label = "Auto-Log Rules"
+                                        badge = nextPayday?.let { if (it.daysUntil == 0) "Today" else "${it.daysUntil}d" }
+                                        iconBg = MaterialTheme.colorScheme.secondaryContainer
+                                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer
+                                        tag = "home_recurring_tile"
+                                        action = { onOpenAccounts(1) }
+                                    }
+                                    HomeQuickPin.BILLS_RADAR -> {
+                                        icon = Icons.Rounded.NotificationsActive
+                                        label = reviewBillsLabel
+                                        badge = if (urgentCount > 0) "$urgentCount" else null
+                                        iconBg = if (urgentCount > 0) extended.gentleAlertContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                        iconTint = if (urgentCount > 0) extended.gentleAlert
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tag = "home_tax_radar_tile"
+                                        action = onOpenTaxRadar
+                                    }
+                                    HomeQuickPin.PAYDAY_PLAN -> {
+                                        icon = Icons.Rounded.CalendarMonth
+                                        label = paydayPlanLabel
+                                        badge = if (paydayReviewDue) "Due" else null
+                                        iconBg = extended.sparkGoldContainer
+                                        iconTint = extended.onSparkGoldContainer
+                                        tag = "home_fresh_start"
+                                        action = onOpenFreshStart
+                                    }
+                                    HomeQuickPin.AFFORDABILITY -> {
+                                        icon = Icons.Rounded.Visibility
+                                        label = previewLabel
+                                        badge = null
+                                        iconBg = MaterialTheme.colorScheme.surfaceVariant
+                                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        tag = "home_affordability_tile"
+                                        action = onOpenAffordabilityCheck
+                                    }
+                                    HomeQuickPin.IMPULSE_PAUSE -> {
+                                        icon = Icons.Rounded.HourglassTop
+                                        label = pauseLabel
+                                        badge = if (state.activeCoolingItems.isNotEmpty()) "${state.activeCoolingItems.size}" else null
+                                        iconBg = extended.shieldLavenderContainer
+                                        iconTint = extended.shieldLavender
+                                        tag = "home_impulse_pause_tile"
+                                        action = onOpenImpulsePause
+                                    }
+                                    HomeQuickPin.DAILY_CHECK_IN -> {
+                                        icon = if (state.checkedInToday) Icons.Rounded.CheckCircle else Icons.Rounded.WbSunny
+                                        label = checkInLabel
+                                        badge = if (state.checkedInToday) "Done" else null
+                                        iconBg = MaterialTheme.colorScheme.primaryContainer
+                                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        tag = "home_checkin_tile"
+                                        action = onOpenDailyCheckIn
+                                    }
+                                }
+
+                                QuickActionTile(
+                                    icon = icon,
+                                    label = label,
+                                    badge = badge,
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    iconBg = iconBg,
+                                    iconTint = iconTint,
+                                    onClick = action,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag(tag)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Clean collapsible drawer for secondary tools, frequent entries, and quick amounts
+            item(key = "tools") {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { toolsExpanded = !toolsExpanded }
+                                .heightIn(min = 52.dp)
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("home_other_tools"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(
+                                        if (toolsExpanded) R.string.personal_hide_tools else R.string.personal_other_tools
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Icon(
+                                imageVector = if (toolsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = toolsExpanded,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                if (!hasPlan && next != HomeNextAction.SET_PLAN) {
+                                    ToolMenuRow(
+                                        icon = Icons.Rounded.Tune,
+                                        label = stringResource(R.string.personal_set_plan),
+                                        onClick = onOpenBudgetSetup,
+                                        tag = "home_set_plan"
+                                    )
+                                }
+                                if (next != HomeNextAction.LOG_ACTIVITY) {
+                                    ToolMenuRow(
+                                        icon = Icons.Rounded.Add,
+                                        label = stringResource(R.string.personal_log_activity),
+                                        onClick = { onOpenQuickLog(null) },
+                                        tag = "home_quick_log_button"
+                                    )
+                                }
+                                ToolMenuRow(
+                                    icon = Icons.Rounded.ContentPasteGo,
+                                    label = "Instant Interac / Bank Text Log",
+                                    onClick = onOpenInstantText,
+                                    tag = "home_menu_interac_text"
+                                )
+                                ToolMenuRow(
+                                    icon = Icons.Rounded.AccountBalanceWallet,
+                                    label = "Real Balances & Auto-Log Schedule",
+                                    onClick = { onOpenAccounts(0) },
+                                    tag = "home_menu_accounts"
+                                )
+                                ToolMenuRow(
+                                    icon = Icons.Rounded.Visibility,
+                                    label = stringResource(R.string.personal_purchase_preview),
+                                    onClick = onOpenAffordabilityCheck,
+                                    tag = "home_affordability_chip"
+                                )
+                                ToolMenuRow(
+                                    icon = Icons.Rounded.HourglassTop,
+                                    label = stringResource(R.string.personal_pause_purchase),
+                                    onClick = onOpenImpulsePause,
+                                    tag = "home_impulse_pause_button"
+                                )
+                                ToolMenuRow(
+                                    icon = Icons.Rounded.Shield,
+                                    label = stringResource(R.string.personal_paused_purchases),
+                                    onClick = onNavigateToShield,
+                                    tag = "home_impulse_shield"
+                                )
+                                ToolMenuRow(
+                                    icon = if (state.checkedInToday) Icons.Rounded.CheckCircle else Icons.Rounded.WbSunny,
+                                    label = stringResource(
+                                        if (state.checkedInToday) R.string.personal_check_in_done
+                                        else R.string.personal_check_in
+                                    ),
+                                    onClick = onOpenDailyCheckIn,
+                                    tag = "home_daily_checkin_chip"
+                                )
+                                ToolMenuRow(
+                                    icon = Icons.Rounded.History,
+                                    label = stringResource(R.string.personal_action_history),
+                                    onClick = onOpenActionHistory,
+                                    tag = "home_action_history"
+                                )
+
+                                if (state.profile.showLoggingStrip) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                    if (state.favoriteSpends.isNotEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.personal_frequent),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                .semantics { heading() }
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            state.favoriteSpends.forEachIndexed { i, favorite ->
+                                                OutlinedButton(
+                                                    onClick = { repeatFavorite = favorite },
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("favorite_spend_chip_$i")
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(
+                                                            R.string.personal_favorite_label,
+                                                            favorite.title,
+                                                            formatCurrency(favorite.amount)
+                                                        ),
+                                                        style = MaterialTheme.typography.labelMedium
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    ) {
+                                        listOf(5.0, 12.0, 20.0, 35.0).forEach { amount ->
+                                            FilledTonalButton(
+                                                onClick = { onOpenQuickLog(amount) },
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("quick_amount_${amount.toInt()}")
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.personal_prefill,
+                                                        formatCurrency(amount, false)
+                                                    ),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                                listOf(5.0, 12.0, 20.0, 35.0).forEach { amount ->
-                                    HomeToolText(stringResource(R.string.personal_prefill, formatCurrency(amount, false)),
-                                        { onOpenQuickLog(amount) }, "quick_amount_${amount.toInt()}")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Full Overview cards (visible when user switches from Focus to Full overview)
+            if (!focus) {
+                if (state.profile.showImpulseCard && state.activeCoolingItems.isNotEmpty()) {
+                    item(key = "paused") {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = extended.shieldLavenderContainer,
+                            border = BorderStroke(1.dp, extended.shieldLavender.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .clickable(onClick = onNavigateToShield)
+                                .testTag("home_detail_impulse")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surface),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Shield,
+                                        contentDescription = null,
+                                        tint = extended.shieldLavender,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.personal_paused_count,
+                                            state.activeCoolingItems.size
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = extended.onShieldLavenderContainer
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.personal_paused_purchases),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = extended.onShieldLavenderContainer.copy(alpha = 0.8f)
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = extended.onShieldLavenderContainer
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (state.budgetLimitCues.isNotEmpty()) {
+                    item(key = "bucket_cues") {
+                        OverviewBudgetCuesCard(
+                            cues = state.budgetLimitCues,
+                            lowStimMode = state.profile.lowStimMode,
+                            gentleRemindersEnabled = state.profile.gentleRemindersEnabled,
+                            onOpenBuckets = onNavigateToSpend,
+                            onOpenCalmSettings = onOpenRewardsVault
+                        )
+                    }
+                }
+
+                if (state.profile.showSavingsReminderCard) {
+                    item(key = "goals") {
+                        OverviewSavingsVisualReminderCard(
+                            goals = state.savingsGoals,
+                            lowStimMode = state.profile.lowStimMode,
+                            onQuickBoost = onQuickBoostSavings,
+                            onNavigateToGoals = onNavigateToGoals
+                        )
+                    }
+                }
+
+                if (state.profile.showStreakCalendar && state.profile.showRewardFeedback) {
+                    item(key = "check_in_calendar") {
+                        GentleStreakCalendarCard(
+                            activeDayKeys = state.activeCheckInDayKeys,
+                            checkedInToday = state.checkedInToday,
+                            onStartCheckIn = onOpenDailyCheckIn,
+                            onLogNoSpendWin = onLogNoSpendWin
+                        )
+                    }
+                }
+
+                // Clean 3-column horizontal Monthly Snapshot Trio
+                if (state.profile.showSnapshotTrio) {
+                    item(key = "snapshot") {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.personal_overview),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    SnapshotMetricPill(
+                                        label = stringResource(R.string.personal_spent_recorded),
+                                        value = formatCurrency(state.totalSpentThisMonth, false),
+                                        tint = MaterialTheme.colorScheme.surfaceVariant,
+                                        valueColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    SnapshotMetricPill(
+                                        label = stringResource(R.string.personal_saved),
+                                        value = formatCurrency(state.totalSavedAcrossJars, false),
+                                        tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                        valueColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    SnapshotMetricPill(
+                                        label = stringResource(R.string.personal_debt),
+                                        value = formatCurrency(state.totalDebtRemaining, false),
+                                        tint = extended.gentleAlertContainer.copy(alpha = 0.65f),
+                                        valueColor = extended.onGentleAlertContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = onNavigateToTransactions,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("home_review_transactions")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.personal_review_spending),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = onNavigateToGoals,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("home_review_savings")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.personal_savings),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Styled Recent Activity Card with category icon circles and aligned amounts
+                if (state.profile.showRecentMoments) {
+                    item(key = "recent") {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.personal_recent),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.semantics { heading() }
+                                    )
+                                    TextButton(
+                                        onClick = onNavigateToTransactions,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("home_view_all_activity")
+                                    ) {
+                                        Text(stringResource(R.string.personal_view_activity))
+                                    }
+                                }
+
+                                val recent = state.transactions
+                                    .sortedByDescending { it.occurredAtMillis }
+                                    .take(4)
+                                if (recent.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.personal_no_recent),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    recent.forEachIndexed { index, tx ->
+                                        RecentActivityRow(tx = tx, buckets = state.budgets)
+                                        if (index < recent.lastIndex) {
+                                            HorizontalDivider(
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            item(key = "layout") {
-                TextButton(onClick = { onToggleFocusMode(!focus) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("toggle_focus_mode_chip")) {
-                    Text(stringResource(if (focus) R.string.personal_full_overview else R.string.personal_return_focus))
-                }
-            }
 
-            if (!focus) {
-                if (state.profile.showImpulseCard && state.activeCoolingItems.isNotEmpty()) {
-                    item(key = "paused") {
-                        OutlinedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(stringResource(R.string.personal_paused_count, state.activeCoolingItems.size), style = MaterialTheme.typography.titleMedium)
-                                HomeTool(R.string.personal_paused_purchases, onNavigateToShield, "home_detail_impulse")
-                            }
-                        }
-                    }
-                }
-                if (state.budgetLimitCues.isNotEmpty()) item(key = "bucket_cues") {
-                    OverviewBudgetCuesCard(cues = state.budgetLimitCues, lowStimMode = state.profile.lowStimMode,
-                        gentleRemindersEnabled = state.profile.gentleRemindersEnabled, onOpenBuckets = onNavigateToSpend, onOpenCalmSettings = onOpenRewardsVault)
-                }
-                if (state.profile.showSavingsReminderCard) item(key = "goals") {
-                    OverviewSavingsVisualReminderCard(goals = state.savingsGoals, lowStimMode = state.profile.lowStimMode,
-                        onQuickBoost = onQuickBoostSavings, onNavigateToGoals = onNavigateToGoals)
-                }
-                if (state.profile.showStreakCalendar && state.profile.showRewardFeedback) item(key = "check_in_calendar") {
-                    GentleStreakCalendarCard(activeDayKeys = state.activeCheckInDayKeys, checkedInToday = state.checkedInToday,
-                        onStartCheckIn = onOpenDailyCheckIn, onLogNoSpendWin = onLogNoSpendWin)
-                }
-                if (state.profile.showSnapshotTrio) item(key = "snapshot") {
-                    OutlinedCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(stringResource(R.string.personal_overview), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                            BudgetDetailLine(R.string.personal_spent_recorded, formatCurrency(state.totalSpentThisMonth))
-                            BudgetDetailLine(R.string.personal_saved, formatCurrency(state.totalSavedAcrossJars))
-                            BudgetDetailLine(R.string.personal_debt, formatCurrency(state.totalDebtRemaining))
-                            HomeTool(R.string.personal_review_spending, onNavigateToTransactions, "home_review_transactions")
-                            HomeTool(R.string.personal_savings, onNavigateToGoals, "home_review_savings")
-                        }
-                    }
-                }
-                if (state.profile.showRecentMoments) item(key = "recent") {
-                    OutlinedCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(stringResource(R.string.personal_recent), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                            val recent = state.transactions.sortedByDescending { it.occurredAtMillis }.take(4)
-                            if (recent.isEmpty()) Text(stringResource(R.string.personal_no_recent))
-                            recent.forEach { tx ->
-                                RecentActivity(tx)
-                                HorizontalDivider()
-                            }
-                            HomeTool(R.string.personal_view_activity, onNavigateToTransactions, "home_view_all_activity")
-                        }
-                    }
+            // Quiet full/focus view link at bottom so users who scroll always know they can switch modes
+            item(key = "layout_hint") {
+                TextButton(
+                    onClick = { onToggleFocusMode(!focus) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (focus) R.string.personal_full_overview else R.string.personal_return_focus
+                        ),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         }
     }
 
     repeatFavorite?.let { favorite ->
-        AlertDialog(onDismissRequest = { repeatFavorite = null },
+        AlertDialog(
+            onDismissRequest = { repeatFavorite = null },
             title = { Text(stringResource(R.string.personal_repeat_title)) },
-            text = { Text(stringResource(R.string.personal_repeat_message, favorite.title, formatCurrency(favorite.amount))) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.personal_repeat_message,
+                        favorite.title,
+                        formatCurrency(favorite.amount)
+                    )
+                )
+            },
             confirmButton = {
                 Button(onClick = { repeatFavorite = null; onLogFavoriteSpend(favorite) }) {
                     Text(stringResource(R.string.personal_confirm_log))
                 }
             },
-            dismissButton = { TextButton(onClick = { repeatFavorite = null }) { Text(stringResource(R.string.reg_cancel)) } })
+            dismissButton = {
+                TextButton(onClick = { repeatFavorite = null }) {
+                    Text(stringResource(R.string.reg_cancel))
+                }
+            }
+        )
     }
 }
 
 @Composable
-private fun BudgetDetailLine(label: Int, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(stringResource(label), style = MaterialTheme.typography.bodySmall)
-        Text(value, style = MaterialTheme.typography.titleMedium)
+private fun HeroDetailRow(labelRes: Int, value: String, textColor: Color, bold: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(labelRes),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            color = textColor.copy(alpha = if (bold) 1f else 0.86f),
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+            color = textColor
+        )
     }
 }
 
 @Composable
-private fun HomeTool(label: Int, onClick: () -> Unit, tag: String) {
-    HomeToolText(stringResource(label), onClick, tag)
-}
-
-@Composable
-private fun HomeToolText(label: String, onClick: () -> Unit, tag: String) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
-        Text(label, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge)
+private fun QuickActionTile(
+    icon: ImageVector,
+    label: String,
+    badge: String?,
+    containerColor: Color,
+    iconBg: Color,
+    iconTint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 84.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                if (badge != null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = iconBg
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = iconTint,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
 @Composable
-private fun RecentActivity(tx: SpendTransaction) {
-    val sign = if (tx.parsedEntryType() == TransactionEntryType.EXPENSE) "−" else "+"
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
-        Text(tx.title, style = MaterialTheme.typography.titleSmall)
-        Text("$sign${formatCurrency(tx.amount)}", style = MaterialTheme.typography.titleMedium)
-        Text("${tx.categoryName} · ${formatShortDate(tx.occurredAtMillis)}", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun ToolMenuRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    tag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun SnapshotMetricPill(
+    label: String,
+    value: String,
+    tint: Color,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = tint,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = valueColor.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = valueColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentActivityRow(
+    tx: SpendTransaction,
+    buckets: List<com.example.data.BudgetCategory>
+) {
+    val isExpense = tx.parsedEntryType() == TransactionEntryType.EXPENSE
+    val sign = if (isExpense) "−" else "+"
+    val iconKey = buckets.firstOrNull {
+        it.id == tx.categoryId || it.name.equals(tx.categoryName, ignoreCase = true)
+    }?.iconKey ?: "wallet"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isExpense) MaterialTheme.colorScheme.surfaceVariant
+                    else MaterialTheme.colorScheme.primaryContainer
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = iconForKey(iconKey),
+                contentDescription = null,
+                tint = if (isExpense) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = tx.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${tx.categoryName} · ${formatShortDate(tx.occurredAtMillis)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = "$sign${formatCurrency(tx.amount)}",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (isExpense) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.primary
+        )
     }
 }

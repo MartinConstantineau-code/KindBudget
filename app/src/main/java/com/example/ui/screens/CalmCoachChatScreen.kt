@@ -47,6 +47,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.StopScreenShare
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -114,9 +116,9 @@ import com.example.ui.theme.LocalKindBudgetColors
 import java.util.Locale
 
 private val STARTER_PROMPTS = listOf(
-    "Log $6.50 iced matcha",
-    "Pause a $85 impulse buy",
-    "Can I afford $25 takeout?",
+    "Rebalance my budget buckets",
+    "Check my receipt for Canadian tax deductions",
+    "Can I afford $35 takeout today?",
     "Give me a 2-min money win"
 )
 
@@ -552,6 +554,35 @@ fun CalmCoachChatScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            item(key = "tax_qa_quick_chip") {
+                                SuggestionChip(
+                                    onClick = {
+                                        if (!isResponding) {
+                                            ttsEngine?.stop()
+                                            val files = pendingAttachments
+                                            onSendMessage(
+                                                "Can you review this receipt or PDF and explain if any items might fall under common Canadian tax deduction categories (informational only) and what details I should keep?",
+                                                files,
+                                                screenGlanceSnapshot
+                                            )
+                                            pendingAttachments = emptyList()
+                                            inputText = ""
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "Tax deduction Q&A",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("coach_tax_qa_chip")
+                                )
+                            }
                             items(pendingAttachments.indices.toList()) { idx ->
                                 val uri = pendingAttachments[idx]
                                 val mime = context.contentResolver.getType(uri).orEmpty()
@@ -883,6 +914,16 @@ private fun ChatBubbleRow(
                                 "Add ${formatCurrency(action.amount)} (+20 Sparks)",
                                 Icons.Rounded.Savings
                             )
+                            CoachActionType.UPDATE_BUCKET_LIMIT -> Triple(
+                                "Adjust Bucket Limit",
+                                "Set to ${formatCurrency(action.amount, false)}/mo",
+                                Icons.Rounded.Tune
+                            )
+                            CoachActionType.UPDATE_MONTHLY_BUDGET -> Triple(
+                                "Update Monthly Plan",
+                                "Set Plan to ${formatCurrency(action.amount, false)}",
+                                Icons.Rounded.CalendarMonth
+                            )
                         }
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -942,6 +983,7 @@ private fun ChatBubbleRow(
                                 } else {
                                     Button(
                                         onClick = onExecuteAction,
+                                        enabled = !message.isExecutingAction,
                                         shape = RoundedCornerShape(14.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                         modifier = Modifier
@@ -949,14 +991,28 @@ private fun ChatBubbleRow(
                                             .heightIn(min = 48.dp)
                                             .testTag("coach_action_confirm_button")
                                     ) {
-                                        Icon(actionIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = buttonLabel,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        if (message.isExecutingAction) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = "Saving…",
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        } else {
+                                            Icon(actionIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = buttonLabel,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }

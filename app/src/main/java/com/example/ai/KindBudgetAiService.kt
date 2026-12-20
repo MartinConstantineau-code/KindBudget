@@ -3,17 +3,21 @@ package com.example.ai
 import android.graphics.Bitmap
 import android.util.Log
 import com.example.coach.ScreenGlanceSnapshot
+import com.example.data.CashAccount
 import com.example.data.CoachActionType
-import com.example.finance.CanadianFinancialContext
-import com.example.finance.CanadianDocumentRecognition
-import com.example.finance.CanadianProvince
+import com.example.data.MoodTag
+import com.example.data.RecurringRule
+import com.example.data.SavingsGoal
+import com.example.data.computeAccountSummary
+import com.example.data.findNextPayday
 import com.example.finance.CanadianAccountType
+import com.example.finance.CanadianDocumentRecognition
+import com.example.finance.CanadianFinancialContext
+import com.example.finance.CanadianProvince
 import com.example.finance.CanadianRegisteredPlanRules
 import com.example.finance.CanadianSalesTax
-import java.time.LocalDate
-import com.example.data.MoodTag
-import com.example.data.SavingsGoal
 import com.example.ui.KindBudgetUiState
+import java.time.LocalDate
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.InferenceMode
@@ -573,6 +577,8 @@ class KindBudgetAiService {
         localAiReady: Boolean = false,
         attachedPayload: UniversalDropPayload? = null,
         screenSnapshot: ScreenGlanceSnapshot? = null,
+        cashAccounts: List<CashAccount> = emptyList(),
+        recurringRules: List<RecurringRule> = emptyList(),
         onPartialText: (String) -> Unit
     ): CoachReplyResult {
         require(attachedPayload?.detectedCanadianDocuments().orEmpty().isEmpty() &&
@@ -615,7 +621,9 @@ class KindBudgetAiService {
             state = state,
             aiEngineNote = aiEngineNote,
             olderConversationDigest = earlierDigest,
-            screenContextNote = screenContextNote
+            screenContextNote = screenContextNote,
+            cashAccounts = cashAccounts,
+            recurringRules = recurringRules
         )
 
         val effectiveMessage = buildString {
@@ -710,7 +718,9 @@ class KindBudgetAiService {
         state: KindBudgetUiState.Ready,
         aiEngineNote: String,
         olderConversationDigest: String = "",
-        screenContextNote: String? = null
+        screenContextNote: String? = null,
+        cashAccounts: List<CashAccount> = emptyList(),
+        recurringRules: List<RecurringRule> = emptyList()
     ): String {
         val bucketSnapshot = if (state.budgets.isEmpty()) {
             "No custom buckets yet"
@@ -803,6 +813,25 @@ class KindBudgetAiService {
             appendLine("- Active Impulse Shield pauses: $coolingSnapshot")
             appendLine("- ADHD Tax Radar (${state.radarSummary.urgentCount} urgent): $radarAlertsSnapshot")
             appendLine("- ADHD Spending Patterns: $patternsSnapshot")
+            if (cashAccounts.isNotEmpty()) {
+                val acctSummary = computeAccountSummary(cashAccounts)
+                val acctList = cashAccounts.take(6).joinToString("; ") {
+                    "${it.name} (${it.parsedType().shortLabel}): CAD ${"%.2f".format(it.balance)}"
+                }
+                val reserveNote = if (!acctSummary.hasCreditCardBalance) {
+                    "No credit card balance owed"
+                } else if (acctSummary.isCreditCardCovered) {
+                    "Credit card payoff reserve 100% covered by liquid cash"
+                } else {
+                    "Credit card payoff reserve shortfall of CAD ${"%.2f".format(acctSummary.creditCardShortfall)}"
+                }
+                appendLine("- Real Accounts (manually tracked): $acctList | Liquid cash CAD ${"%.2f".format(acctSummary.totalLiquidCash)}, CC owed CAD ${"%.2f".format(acctSummary.totalCreditCardOwed)}, Net spendable CAD ${"%.2f".format(acctSummary.netSpendableCash)} ($reserveNote)")
+            }
+            val nextPayday = findNextPayday(recurringRules)
+            if (nextPayday != null) {
+                val timing = if (nextPayday.daysUntil == 0) "today" else "in ${nextPayday.daysUntil} day(s)"
+                appendLine("- Next scheduled paycheck: ${nextPayday.title} (CAD ${"%.2f".format(nextPayday.amount)}) $timing")
+            }
             if (olderConversationDigest.isNotBlank()) {
                 appendLine()
                 appendLine("[Earlier Conversation Memory — remember what the user already shared before the recent turns]")
@@ -817,15 +846,18 @@ class KindBudgetAiService {
             appendLine("Response style & continuity rules:")
             appendLine("- Maintain a natural, continuous conversation: remember previous messages, follow-ups, names, and goals the user mentioned earlier without asking them to repeat themselves.")
             appendLine("- Warm, calm, concise, ADHD-friendly (short paragraphs or 2-3 scannable bullets, avoid walls of text).")
-            appendLine("- Zero shame, zero guilt, practical next tiny step. If discussing taxes, remind gently that estimates are informational (not formal tax advice).")
+            appendLine("- Zero shame, zero guilt, practical next tiny step.")
+            appendLine("- Receipt & PDF Tax Deduction Q&A: When the user attaches an everyday receipt/invoice PDF or asks whether an expense might be tax-deductible in Canada (e.g., Medical, Charity, Home Office, Software/Tools, Business/Self-Employed, Education), explain clearly which general CRA category it typically relates to, what receipt details to keep (date, vendor, GST/HST number if applicable), and gently note that this is informational guidance only — not formal CRA or tax-professional advice.")
             appendLine()
-            appendLine("Optional Tap-to-Confirm Action Card (ONLY include when the user mentions or shows on screen a concrete item & dollar amount to log, pause, or save):")
+            appendLine("Optional Tap-to-Confirm Action Card (ONLY include when proposing a concrete item, savings move, or budget/payday limit adjustment with an exact positive dollar amount):")
             appendLine("If helpful, append EXACTLY ONE line at the very end in this exact format:")
             appendLine("[[ACTION:TYPE|Clean Title|amount|Best Bucket Or Jar Name]]")
             appendLine("Where TYPE is one of:")
             appendLine("- LOG_SPEND (user wants to log a purchase they made or are making, e.g. [[ACTION:LOG_SPEND|Iced Matcha|6.50|Groceries & Food]])")
             appendLine("- IMPULSE_PAUSE (user is tempted by an unplanned purchase or shopping cart on screen and wants to pause it in Impulse Shield, e.g. [[ACTION:IMPULSE_PAUSE|Mechanical Keyboard|129.00|Fun & Dopamine]])")
             appendLine("- SAVINGS_DEPOSIT (user wants to move money into a savings jar, e.g. [[ACTION:SAVINGS_DEPOSIT|Emergency Peace Fund|25.00|Savings]])")
+            appendLine("- UPDATE_BUCKET_LIMIT (user asks to raise, lower, or rebalance a spending bucket's monthly limit, e.g. [[ACTION:UPDATE_BUCKET_LIMIT|Groceries & Food|450.00|Groceries & Food]])")
+            appendLine("- UPDATE_MONTHLY_BUDGET (user asks to adjust their monthly take-home budget / payday baseline, e.g. [[ACTION:UPDATE_MONTHLY_BUDGET|Monthly Budget Plan|3200.00|Monthly Plan]])")
             append("Never mention the [[ACTION:...]] syntax in your prose; just speak warmly and let the card appear below your message.")
         }
     }
@@ -948,7 +980,7 @@ class KindBudgetAiService {
         )
         private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
         private val COACH_ACTION_REGEX = Regex(
-            "\\[\\[ACTION:(LOG_SPEND|IMPULSE_PAUSE|SAVINGS_DEPOSIT)\\|([^|\\]]+)\\|([^|\\]]+)\\|([^|\\]]+)\\]\\]",
+            "\\[\\[ACTION:(LOG_SPEND|IMPULSE_PAUSE|SAVINGS_DEPOSIT|UPDATE_BUCKET_LIMIT|UPDATE_MONTHLY_BUDGET)\\|([^|\\]]+)\\|([^|\\]]+)\\|([^|\\]]+)\\]\\]",
             RegexOption.IGNORE_CASE
         )
 

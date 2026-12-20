@@ -87,6 +87,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -106,12 +107,7 @@ import com.example.finance.CanadianProvince
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.ui.theme.LocalKindBudgetColors
-import com.example.ui.theme.MistDeep
-import com.example.ui.theme.MistSoft
-import com.example.ui.theme.SageDeep
-import com.example.ui.theme.SageSoft
-import com.example.ui.theme.SandDeep
-import com.example.ui.theme.SandSoft
+import com.example.ui.theme.swatchSpec
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -153,7 +149,7 @@ fun RewardsVaultScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     onToggleRewardFeedback: (Boolean) -> Unit = {},
-    initialSection: String = "overview",
+    initialSection: String = "appearance",
     onResetMonthlyEstimate: () -> Unit = {},
     onOpenFinanceBackup: () -> Unit = {}
 ) {
@@ -219,11 +215,290 @@ fun RewardsVaultScreen(
                     .fillMaxSize()
                     .widthIn(max = 640.dp)
                     .align(Alignment.TopCenter),
-                state = rememberLazyListState(initialFirstVisibleItemIndex = if (initialSection == "budget") 1 else 0),
+                state = rememberLazyListState(initialFirstVisibleItemIndex = if (initialSection == "budget") 2 else 0),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 3. Overview Cards & Focus View
+                // 1. Appearance, Colour Themes & Sensory Comfort
+                item {
+                    val activePalette = profile.currentPalette()
+                    val modeLabel = profile.currentThemeMode().label
+                    CollapsibleSettingsSection(
+                        title = "Colour Themes & Sensory",
+                        subtitle = if (profile.lowStimMode) {
+                            "$modeLabel • Low-Stimulation active"
+                        } else {
+                            "${activePalette.label} • $modeLabel mode"
+                        },
+                        icon = Icons.Rounded.Palette,
+                        expanded = expandedSection == "appearance",
+                        onToggle = {
+                            expandedSection = if (expandedSection == "appearance") "" else "appearance"
+                        },
+                        testTag = "settings_section_appearance"
+                    ) {
+                        // Live Mini Theme Preview Card
+                        val previewBg = if (extended.lowStimEnabled) {
+                            Brush.linearGradient(listOf(extended.heroStart, extended.heroStart))
+                        } else {
+                            Brush.linearGradient(listOf(extended.heroStart, extended.heroEnd))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(previewBg)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = if (profile.lowStimMode) "Low-Stimulation Preview" else activePalette.label,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = extended.onHero
+                                    )
+                                    Text(
+                                        text = if (profile.lowStimMode) {
+                                            "Muted sensory-rest palette"
+                                        } else {
+                                            activePalette.description
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = extended.onHero.copy(alpha = 0.88f)
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = extended.heroButtonBg
+                                ) {
+                                    Text(
+                                        text = modeLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = extended.heroButtonText,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Dark / Light / Auto Theme Mode Selector
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Appearance Mode",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                ThemeMode.entries.forEachIndexed { idx, mode ->
+                                    SegmentedButton(
+                                        selected = profile.currentThemeMode() == mode,
+                                        onClick = { onSelectThemeMode(mode) },
+                                        shape = SegmentedButtonDefaults.itemShape(idx, ThemeMode.entries.size),
+                                        modifier = Modifier.testTag("settings_theme_${mode.name.lowercase()}")
+                                    ) {
+                                        Text(mode.label, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Curated Colour Theme Grid (2 columns x 3 rows)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Personal Colour Palette",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            CalmPalette.entries.chunked(2).forEach { rowPalettes ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    rowPalettes.forEach { palette ->
+                                        val selected = activePalette == palette
+                                        val spec = palette.swatchSpec(darkTheme = extended.isDark)
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                            },
+                                            border = BorderStroke(
+                                                width = if (selected) 2.dp else 1.dp,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outlineVariant
+                                                }
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 84.dp)
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .clickable { onSelectCalmPalette(palette) }
+                                                .testTag("settings_palette_${palette.name.lowercase()}")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    // Tri-tone palette swatch strip
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .width(34.dp)
+                                                                .height(16.dp)
+                                                                .clip(CircleShape)
+                                                                .background(
+                                                                    Brush.horizontalGradient(
+                                                                        listOf(spec.heroStart, spec.heroEnd)
+                                                                    )
+                                                                )
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(16.dp)
+                                                                .clip(CircleShape)
+                                                                .background(spec.softBg)
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(12.dp)
+                                                                .clip(CircleShape)
+                                                                .background(spec.accent)
+                                                        )
+                                                    }
+                                                    if (selected) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.CheckCircle,
+                                                            contentDescription = "Selected",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                    Text(
+                                                        text = palette.label,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = palette.moodTag,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (rowPalettes.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+
+                        if (profile.lowStimMode) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Low-Stimulation Mode softens colours to muted neutrals.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = { onToggleLowStimMode(false) },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text("Show colours")
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                        SettingsSwitchRow(
+                            title = "Dyslexia-Friendly Spacing",
+                            subtitle = "Adds gentle letter & line breathing room with Lexend.",
+                            checked = profile.dyslexiaSpacing,
+                            onCheckedChange = onToggleDyslexiaSpacing
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Reading Text Size",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(0L to "Normal", 1L to "Comfy", 2L to "Large").forEach { (lvl, label) ->
+                                    FilterChip(
+                                        selected = profile.textScaleLevel == lvl,
+                                        onClick = { onSelectTextScaleLevel(lvl) },
+                                        label = { Text(label) },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        SettingsSwitchRow(
+                            title = "Gentle Tactile Haptics",
+                            subtitle = "Soft vibration tap on rewards, logs & milestones.",
+                            checked = profile.hapticsEnabled,
+                            onCheckedChange = onToggleHaptics
+                        )
+
+                        SettingsSwitchRow(
+                            title = "Low-Stimulation Mode",
+                            subtitle = "Softens contrast and replaces burst animations with calm badges.",
+                            checked = profile.lowStimMode,
+                            onCheckedChange = onToggleLowStimMode
+                        )
+                    }
+                }
+
+                // 2. Overview Cards & Focus View
                 item {
                     CollapsibleSettingsSection(
                         title = stringResource(R.string.personal_home_settings),
@@ -448,149 +723,6 @@ fun RewardsVaultScreen(
                             Text(stringResource(R.string.payday_reset_title))
                         }
 
-                    }
-                }
-
-                // 1. Appearance, Dark Mode & Sensory Comfort
-                item {
-                    CollapsibleSettingsSection(
-                        title = "Appearance & Sensory",
-                        subtitle = "${profile.currentThemeMode().label} theme • ${profile.currentPalette().label}",
-                        icon = Icons.Rounded.Palette,
-                        expanded = expandedSection == "appearance",
-                        onToggle = {
-                            expandedSection = if (expandedSection == "appearance") "" else "appearance"
-                        },
-                        testTag = "settings_section_appearance"
-                    ) {
-                        // Dark / Light / Auto Theme Mode Selector
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Theme Mode",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                ThemeMode.entries.forEachIndexed { idx, mode ->
-                                    SegmentedButton(
-                                        selected = profile.currentThemeMode() == mode,
-                                        onClick = { onSelectThemeMode(mode) },
-                                        shape = SegmentedButtonDefaults.itemShape(idx, ThemeMode.entries.size),
-                                        modifier = Modifier.testTag("settings_theme_${mode.name.lowercase()}")
-                                    ) {
-                                        Text(mode.label)
-                                    }
-                                }
-                            }
-                        }
-
-                        // Calm Color Palette
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Calm Color Palette",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                CalmPalette.entries.forEach { palette ->
-                                    val selected = profile.currentPalette() == palette
-                                    val (dot, bg) = when (palette) {
-                                        CalmPalette.SAGE -> SageDeep to SageSoft
-                                        CalmPalette.SAND -> SandDeep to SandSoft
-                                        CalmPalette.MIST -> MistDeep to MistSoft
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                        border = BorderStroke(
-                                            width = if (selected) 2.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 56.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .clickable { onSelectCalmPalette(palette) }
-                                            .testTag("settings_palette_${palette.name.lowercase()}")
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(22.dp)
-                                                    .clip(CircleShape)
-                                                    .background(bg),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(12.dp)
-                                                        .clip(CircleShape)
-                                                        .background(dot)
-                                                )
-                                            }
-                                            Text(
-                                                text = palette.label.substringAfter(" "),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                        SettingsSwitchRow(
-                            title = "Dyslexia-Friendly Spacing",
-                            subtitle = "Adds gentle letter & line breathing room with Lexend.",
-                            checked = profile.dyslexiaSpacing,
-                            onCheckedChange = onToggleDyslexiaSpacing
-                        )
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Reading Text Size",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                listOf(0L to "Normal", 1L to "Comfy", 2L to "Large").forEach { (lvl, label) ->
-                                    FilterChip(
-                                        selected = profile.textScaleLevel == lvl,
-                                        onClick = { onSelectTextScaleLevel(lvl) },
-                                        label = { Text(label) },
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        SettingsSwitchRow(
-                            title = "Gentle Tactile Haptics",
-                            subtitle = "Soft vibration tap on rewards, logs & milestones.",
-                            checked = profile.hapticsEnabled,
-                            onCheckedChange = onToggleHaptics
-                        )
-
-                        SettingsSwitchRow(
-                            title = "Low-Stimulation Mode",
-                            subtitle = "Softens contrast and replaces burst animations with calm badges.",
-                            checked = profile.lowStimMode,
-                            onCheckedChange = onToggleLowStimMode
-                        )
                     }
                 }
 

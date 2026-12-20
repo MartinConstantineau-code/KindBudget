@@ -53,6 +53,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import com.example.data.BudgetCategory
+import com.example.data.CashAccount
 import com.example.data.MoodTag
 import com.example.data.TaxCategoryOptions
 import com.example.data.TransactionEntryType
@@ -78,12 +79,16 @@ fun QuickSpendLogSheet(
         isPreTaxIncome: Boolean,
         isTaxDeductible: Boolean,
         taxCategory: String?,
-        occurredAtMillis: Long
+        occurredAtMillis: Long,
+        accountId: String?
     ) -> Unit,
     spentByBucketId: Map<String, Double> = emptyMap(),
     taxAwareEnabled: Boolean = false,
     taxSetAsidePercent: Double = 25.0,
-    initialEntryType: TransactionEntryType = TransactionEntryType.EXPENSE
+    initialEntryType: TransactionEntryType = TransactionEntryType.EXPENSE,
+    accounts: List<CashAccount> = emptyList(),
+    defaultAccountId: String? = null,
+    onSelectAccount: (String?) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var entryType by remember(initialEntryType) { mutableStateOf(initialEntryType) }
@@ -92,6 +97,12 @@ fun QuickSpendLogSheet(
     }
     var titleText by remember { mutableStateOf("") }
     var selectedBudget by remember(budgets) { mutableStateOf(budgets.firstOrNull()) }
+    var selectedAccountId by remember(accounts, defaultAccountId) {
+        mutableStateOf(
+            defaultAccountId?.takeIf { id -> accounts.any { it.id == id } }
+                ?: accounts.firstOrNull()?.id
+        )
+    }
     var selectedMood by remember { mutableStateOf(MoodTag.PLANNED) }
     var noteText by remember { mutableStateOf("") }
     var isPreTaxIncome by remember { mutableStateOf(false) }
@@ -130,19 +141,10 @@ fun QuickSpendLogSheet(
                 text = when (entryType) {
                     TransactionEntryType.EXPENSE -> "Quick Money Log"
                     TransactionEntryType.REFUND -> "Log Refund or Credit"
-                    TransactionEntryType.INCOME -> "Log Extra Income"
+                    TransactionEntryType.INCOME -> "Log Income"
                 },
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = when (entryType) {
-                    TransactionEntryType.EXPENSE -> "Zero judgment — logging earns +15 Spark Tokens right away!"
-                    TransactionEntryType.REFUND -> "Refunds credit back the bucket you choose and restore your Safe-to-Spend."
-                    TransactionEntryType.INCOME -> "Side gigs, paychecks, or gifts boost this month's cushion cleanly."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             // 3-Way Cashflow Selector (Expense | Refund | Income)
@@ -269,6 +271,48 @@ fun QuickSpendLogSheet(
                             selected = selectedBudget?.id == bucket.id,
                             onClick = { selectedBudget = bucket },
                             label = { Text(bucket.name) }
+                        )
+                    }
+                }
+            }
+
+            if (accounts.isNotEmpty()) {
+                Text(
+                    text = "Account (auto-updates balance)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedAccountId == null,
+                        onClick = {
+                            selectedAccountId = null
+                            onSelectAccount(null)
+                        },
+                        label = { Text("None", maxLines = 1, softWrap = false) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    )
+                    accounts.forEach { account ->
+                        FilterChip(
+                            selected = selectedAccountId == account.id,
+                            onClick = {
+                                selectedAccountId = account.id
+                                onSelectAccount(account.id)
+                            },
+                            label = {
+                                Text(
+                                    text = account.name,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("quick_log_account_${account.id}")
                         )
                     }
                 }
@@ -473,7 +517,8 @@ fun QuickSpendLogSheet(
                         entryType == TransactionEntryType.INCOME && isPreTaxIncome,
                         entryType == TransactionEntryType.EXPENSE && isTaxDeductible,
                         if (entryType == TransactionEntryType.EXPENSE && isTaxDeductible) selectedTaxCategory else null,
-                        resolvedDateMillis
+                        resolvedDateMillis,
+                        selectedAccountId
                     )
                 },
                 enabled = valid,

@@ -13,6 +13,7 @@ import com.example.data.SubscriptionReminder
 import com.example.data.TransactionEntryType
 import com.example.data.UserProfile
 import com.example.data.currentCalendarMonthKey
+import com.example.ui.CoachActionExecutionGuard
 import com.example.ui.KindBudgetUiState
 import com.example.ui.components.BudgetLimitTier
 import org.junit.Assert.assertEquals
@@ -341,5 +342,41 @@ class KindBudgetUiStateLogicTest {
             profile = state.profile.copy(recentCheckInDays = listOf(state.todayDayKey))
         )
         assertTrue(checkedIn.checkedInToday)
+    }
+
+    @Test
+    fun coachActionExecutionGuard_blocksRapidDuplicateTapsAllowsRetryOnFailureAndLocksOnSuccess() {
+        val guard = CoachActionExecutionGuard()
+
+        // Blank IDs and already-executed actions are rejected immediately
+        assertFalse(guard.tryStart("", alreadyExecuted = false))
+        assertFalse(guard.tryStart("msg_done", alreadyExecuted = true))
+
+        // First tap claims single-flight lock; rapid duplicate taps are blocked
+        assertTrue(guard.tryStart("msg_1", alreadyExecuted = false))
+        assertTrue("msg_1" in guard.inFlightIds.value)
+        assertFalse(guard.tryStart("msg_1", alreadyExecuted = false))
+        assertFalse(guard.tryStart("msg_1", alreadyExecuted = false))
+
+        // Separate message IDs can still run independently
+        assertTrue(guard.tryStart("msg_2", alreadyExecuted = false))
+
+        // Failed write releases in-flight lock without marking completed so user can retry
+        guard.finish("msg_1", succeeded = false)
+        assertFalse("msg_1" in guard.inFlightIds.value)
+        assertFalse("msg_1" in guard.completedIds.value)
+        assertTrue(guard.tryStart("msg_1", alreadyExecuted = false))
+
+        // Successful write moves ID to completed set so subsequent taps before Firestore echo stay blocked
+        guard.finish("msg_1", succeeded = true)
+        assertFalse("msg_1" in guard.inFlightIds.value)
+        assertTrue("msg_1" in guard.completedIds.value)
+        assertFalse(guard.tryStart("msg_1", alreadyExecuted = false))
+
+        // Reset clears all tracked IDs (e.g. when starting a fresh chat)
+        guard.reset()
+        assertTrue(guard.inFlightIds.value.isEmpty())
+        assertTrue(guard.completedIds.value.isEmpty())
+        assertTrue(guard.tryStart("msg_1", alreadyExecuted = false))
     }
 }

@@ -51,7 +51,11 @@ class BudgetingModelsAndMathTest {
         assertEquals(ImpulseStatus.COOLING, ImpulseStatus.fromRaw("BAD"))
 
         assertEquals(CalmPalette.MIST, CalmPalette.fromRaw("MIST"))
+        assertEquals(CalmPalette.LAVENDER, CalmPalette.fromRaw("LAVENDER"))
+        assertEquals(CalmPalette.TERRACOTTA, CalmPalette.fromRaw("TERRACOTTA"))
+        assertEquals(CalmPalette.FOREST, CalmPalette.fromRaw("FOREST"))
         assertEquals(CalmPalette.SAGE, CalmPalette.fromRaw(""))
+        assertEquals(6, CalmPalette.entries.size)
 
         assertEquals(ThemeMode.DARK, ThemeMode.fromRaw("DARK"))
         assertEquals(ThemeMode.SYSTEM, ThemeMode.fromRaw("NEON"))

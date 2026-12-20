@@ -1,31 +1,84 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+/**
+ * Sleek capsule segmented tab switcher matching KindBudget's warm rounded aesthetic,
+ * with automatic vertical stacking on narrow screens or enlarged font scales for readability.
+ */
 @Composable
-fun PersonalSectionTabs(labels: List<String>, tags: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit) {
+fun PersonalSectionTabs(
+    labels: List<String>,
+    tags: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val effectiveScale = LocalDensity.current.fontScale * (MaterialTheme.typography.bodyLarge.fontSize.value / 16f)
-        val stacked = maxWidth < 300.dp || effectiveScale > 1.25f
-        if (stacked) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                labels.forEachIndexed { index, label ->
-                    SectionButton(label, tags[index], index == selectedIndex, { onSelect(index) }, Modifier.fillMaxWidth())
+        val stacked = maxWidth < 300.dp || effectiveScale > 1.3f
+
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (stacked) {
+                Column(
+                    modifier = Modifier.padding(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    labels.forEachIndexed { index, label ->
+                        SectionPillTab(
+                            label = label,
+                            tag = tags[index],
+                            isSelected = index == selectedIndex,
+                            onClick = { onSelect(index) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
-            }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                labels.forEachIndexed { index, label ->
-                    SectionButton(label, tags[index], index == selectedIndex, { onSelect(index) }, Modifier.weight(1f))
+            } else {
+                Row(
+                    modifier = Modifier.padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    labels.forEachIndexed { index, label ->
+                        SectionPillTab(
+                            label = label,
+                            tag = tags[index],
+                            isSelected = index == selectedIndex,
+                            onClick = { onSelect(index) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -33,11 +86,38 @@ fun PersonalSectionTabs(labels: List<String>, tags: List<String>, selectedIndex:
 }
 
 @Composable
-private fun SectionButton(label: String, tag: String, isSelected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val target = modifier.heightIn(min = 48.dp).testTag(tag).semantics { selected = isSelected }
-    if (isSelected) {
-        Button(onClick = onClick, modifier = target) { Text(label, textAlign = TextAlign.Center) }
-    } else {
-        OutlinedButton(onClick = onClick, modifier = target) { Text(label, textAlign = TextAlign.Center) }
+private fun SectionPillTab(
+    label: String,
+    tag: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        tonalElevation = if (isSelected) 2.dp else 0.dp,
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Tab, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .testTag(tag)
+            .semantics { selected = isSelected }
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

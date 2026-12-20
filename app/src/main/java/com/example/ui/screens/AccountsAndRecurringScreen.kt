@@ -1,0 +1,1106 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.SyncAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.BudgetCategory
+import com.example.data.CashAccount
+import com.example.data.CashAccountType
+import com.example.data.RecurringCadence
+import com.example.data.RecurringRule
+import com.example.data.TransactionEntryType
+import com.example.data.computeAccountSummary
+import com.example.data.findNextPayday
+import com.example.data.noonOfLocalDayMillis
+import com.example.ui.components.CalmProgressBar
+import com.example.ui.components.EmptyCalmCard
+import com.example.ui.components.PersonalSectionTabs
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.formatCurrency
+import com.example.ui.components.formatShortDate
+import com.example.ui.components.parseCanadianAmount
+import com.example.ui.theme.LocalKindBudgetColors
+import java.util.Calendar
+
+@Composable
+fun AccountsAndRecurringScreen(
+    accounts: List<CashAccount>,
+    recurringRules: List<RecurringRule>,
+    budgets: List<BudgetCategory>,
+    initialTab: Int = 0,
+    onAddAccount: (name: String, type: CashAccountType, balance: Double, creditLimit: Double) -> Unit,
+    onReconcileAccount: (account: CashAccount, actualBalance: Double, logAdjustment: Boolean) -> Unit,
+    onPayCreditCard: (fromLiquid: CashAccount, toCard: CashAccount, amount: Double) -> Unit,
+    onDeleteAccount: (accountId: String) -> Unit,
+    onAddRecurringRule: (
+        title: String,
+        amount: Double,
+        entryType: TransactionEntryType,
+        categoryId: String,
+        categoryName: String,
+        accountId: String,
+        cadence: RecurringCadence,
+        nextDueAtMillis: Long,
+        autoLogEnabled: Boolean
+    ) -> Unit,
+    onLogRecurringNow: (RecurringRule) -> Unit,
+    onSkipRecurring: (RecurringRule) -> Unit,
+    onToggleRecurringAutoLog: (RecurringRule, Boolean) -> Unit,
+    onDeleteRecurring: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(onBack = onBack)
+    val extended = LocalKindBudgetColors.current
+    var selectedTab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
+    var showAddAccountDialog by remember { mutableStateOf(false) }
+    var reconcilingAccount by remember { mutableStateOf<CashAccount?>(null) }
+    var payingCard by remember { mutableStateOf<CashAccount?>(null) }
+    var showAddRecurringDialog by remember { mutableStateOf(false) }
+
+    val summary = remember(accounts) { computeAccountSummary(accounts) }
+    val nextPayday = remember(recurringRules) { findNextPayday(recurringRules) }
+    val liquidAccounts = remember(accounts) { accounts.filter { it.parsedType().isLiquidSpendingCash } }
+
+    Surface(color = MaterialTheme.colorScheme.background, modifier = modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 640.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item(key = "header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("accounts_screen_back")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Balances & Auto-Log",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Real balances, card reserve & scheduled entries",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                item(key = "tabs") {
+                    PersonalSectionTabs(
+                        labels = listOf("Real Balances", "Auto-Log Schedule"),
+                        tags = listOf("segment_real_balances", "segment_auto_log"),
+                        selectedIndex = selectedTab,
+                        onSelect = { selectedTab = it }
+                    )
+                }
+
+                if (selectedTab == 0) {
+                    item(key = "balance_hero") {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "NET SPENDABLE CASH",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = formatCurrency(summary.netSpendableCash),
+                                            style = MaterialTheme.typography.displaySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    if (summary.hasCreditCardBalance) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (summary.isCreditCardCovered) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                extended.gentleAlertContainer
+                                            }
+                                        ) {
+                                            Text(
+                                                text = if (summary.isCreditCardCovered) "Card Covered" else "Reserve Short",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (summary.isCreditCardCovered) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    extended.onGentleAlertContainer
+                                                },
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    MiniStatPill(
+                                        label = "Chequing & Cash",
+                                        value = formatCurrency(summary.totalLiquidCash, false),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MiniStatPill(
+                                        label = "Credit Cards",
+                                        value = formatCurrency(summary.totalCreditCardOwed, false),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (summary.totalSavingsCash > 0.0) {
+                                        MiniStatPill(
+                                            label = "Savings",
+                                            value = formatCurrency(summary.totalSavingsCash, false),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+
+                                if (summary.hasCreditCardBalance) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Credit Card Payoff Reserve",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "${formatCurrency(summary.creditCardPayoffReserve, false)} / ${formatCurrency(summary.totalCreditCardOwed, false)}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (summary.isCreditCardCovered) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    extended.gentleAlert
+                                                }
+                                            )
+                                        }
+                                        CalmProgressBar(
+                                            progress = summary.coverageFraction,
+                                            fillColor = if (summary.isCreditCardCovered) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                extended.gentleAlert
+                                            },
+                                            height = 8.dp
+                                        )
+                                        Text(
+                                            text = if (summary.isCreditCardCovered) {
+                                                "Your chequing & cash fully covers paying off your credit card balance in full."
+                                            } else {
+                                                "Add ${formatCurrency(summary.creditCardShortfall)} to chequing to cover your card in full."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "accounts_header") {
+                        SectionHeader(
+                            title = "Your Accounts",
+                            subtitle = "Tap Match Bank anytime to reconcile in 1 step",
+                            trailing = {
+                                FilledTonalButton(
+                                    onClick = { showAddAccountDialog = true },
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("add_cash_account_button")
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Add", maxLines = 1, softWrap = false)
+                                }
+                            }
+                        )
+                    }
+
+                    if (accounts.isEmpty()) {
+                        item(key = "empty_accounts") {
+                            EmptyCalmCard(
+                                icon = Icons.Rounded.AccountBalance,
+                                title = "Track Real Chequing, Card & Cash",
+                                message = "Keep a calm, manual snapshot of what is actually in your chequing account, cash wallet, and credit cards — no bank password needed.",
+                                action = {
+                                    Button(
+                                        onClick = { showAddAccountDialog = true },
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text("Add First Account")
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        items(accounts, key = { it.id }) { acct ->
+                            AccountCard(
+                                account = acct,
+                                canPayCard = acct.parsedType() == CashAccountType.CREDIT_CARD &&
+                                    acct.balance > 0.005 &&
+                                    liquidAccounts.isNotEmpty(),
+                                onReconcile = { reconcilingAccount = acct },
+                                onPayCard = { payingCard = acct },
+                                onDelete = { onDeleteAccount(acct.id) }
+                            )
+                        }
+                    }
+                } else {
+                    if (nextPayday != null) {
+                        item(key = "next_payday_banner") {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CalendarMonth,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        val whenText = when (nextPayday.daysUntil) {
+                                            0 -> "Payday is today!"
+                                            1 -> "Payday is tomorrow"
+                                            else -> "${nextPayday.daysUntil} days until payday"
+                                        }
+                                        Text(
+                                            text = whenText,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = "${nextPayday.title} • ${formatCurrency(nextPayday.amount)} • synced to Home Safe-to-Spend",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "recurring_header") {
+                        SectionHeader(
+                            title = "Scheduled Paychecks & Bills",
+                            subtitle = "Due items auto-log once per cycle when enabled",
+                            trailing = {
+                                FilledTonalButton(
+                                    onClick = { showAddRecurringDialog = true },
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("add_recurring_rule_button")
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Schedule", maxLines = 1, softWrap = false)
+                                }
+                            }
+                        )
+                    }
+
+                    if (recurringRules.isEmpty()) {
+                        item(key = "empty_recurring") {
+                            EmptyCalmCard(
+                                icon = Icons.Rounded.Autorenew,
+                                title = "Put Paychecks & Rent on Autopilot",
+                                message = "Schedule your biweekly paycheck, rent, phone bill, or subscriptions once. KindBudget logs them automatically when due and powers your payday countdown.",
+                                action = {
+                                    Button(
+                                        onClick = { showAddRecurringDialog = true },
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text("Schedule First Item")
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        items(recurringRules, key = { it.id }) { rule ->
+                            RecurringRuleCard(
+                                rule = rule,
+                                accountName = accounts.firstOrNull { it.id == rule.accountId }?.name,
+                                onToggleAutoLog = { onToggleRecurringAutoLog(rule, it) },
+                                onLogNow = { onLogRecurringNow(rule) },
+                                onSkip = { onSkipRecurring(rule) },
+                                onDelete = { onDeleteRecurring(rule.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddAccountDialog) {
+        AddCashAccountDialog(
+            onDismiss = { showAddAccountDialog = false },
+            onSave = { name, type, balance, limit ->
+                onAddAccount(name, type, balance, limit)
+                showAddAccountDialog = false
+            }
+        )
+    }
+
+    reconcilingAccount?.let { acct ->
+        ReconcileAccountDialog(
+            account = acct,
+            onDismiss = { reconcilingAccount = null },
+            onConfirm = { actual, logAdj ->
+                onReconcileAccount(acct, actual, logAdj)
+                reconcilingAccount = null
+            }
+        )
+    }
+
+    payingCard?.let { card ->
+        PayCreditCardDialog(
+            card = card,
+            liquidAccounts = liquidAccounts,
+            onDismiss = { payingCard = null },
+            onConfirm = { from, amount ->
+                onPayCreditCard(from, card, amount)
+                payingCard = null
+            }
+        )
+    }
+
+    if (showAddRecurringDialog) {
+        AddRecurringRuleDialog(
+            budgets = budgets,
+            accounts = accounts,
+            onDismiss = { showAddRecurringDialog = false },
+            onSave = { title, amt, type, catId, catName, acctId, cadence, nextDue, autoLog ->
+                onAddRecurringRule(title, amt, type, catId, catName, acctId, cadence, nextDue, autoLog)
+                showAddRecurringDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun MiniStatPill(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountCard(
+    account: CashAccount,
+    canPayCard: Boolean,
+    onReconcile: () -> Unit,
+    onPayCard: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val type = account.parsedType()
+    val icon = when (type) {
+        CashAccountType.CHEQUING -> Icons.Rounded.AccountBalance
+        CashAccountType.CREDIT_CARD -> Icons.Rounded.CreditCard
+        CashAccountType.SAVINGS -> Icons.Rounded.Savings
+        CashAccountType.CASH -> Icons.Rounded.Payments
+    }
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = account.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val checkedLabel = if (account.lastReconciledAtMillis > 0L) {
+                        "${type.label} • Checked ${formatShortDate(account.lastReconciledAtMillis)}"
+                    } else {
+                        type.label
+                    }
+                    Text(
+                        text = checkedLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = formatCurrency(account.balance),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalButton(
+                    onClick = onReconcile,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Match Bank", maxLines = 1, softWrap = false)
+                }
+                if (canPayCard) {
+                    Button(
+                        onClick = onPayCard,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.SyncAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pay Card", maxLines = 1, softWrap = false)
+                    }
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Remove ${account.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecurringRuleCard(
+    rule: RecurringRule,
+    accountName: String?,
+    onToggleAutoLog: (Boolean) -> Unit,
+    onLogNow: () -> Unit,
+    onSkip: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val isIncome = rule.parsedEntryType() == TransactionEntryType.INCOME
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = rule.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val meta = buildString {
+                        append(if (isIncome) "Paycheck" else rule.categoryName)
+                        append(" • ")
+                        append(rule.parsedCadence().shortLabel)
+                        append(" • Next ")
+                        append(formatShortDate(rule.nextDueAtMillis))
+                        if (!accountName.isNullOrBlank()) {
+                            append(" • ")
+                            append(accountName)
+                        }
+                    }
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = (if (isIncome) "+" else "") + formatCurrency(rule.amount),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isIncome) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Auto-log",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Switch(
+                        checked = rule.autoLogEnabled,
+                        onCheckedChange = onToggleAutoLog
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onLogNow, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Log Now")
+                    }
+                    TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Skip")
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete ${rule.title}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddCashAccountDialog(
+    onDismiss: () -> Unit,
+    onSave: (name: String, type: CashAccountType, balance: Double, creditLimit: Double) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(CashAccountType.CHEQUING) }
+    var balanceText by remember { mutableStateOf("") }
+    var limitText by remember { mutableStateOf("") }
+    val balance = parseCanadianAmount(balanceText) ?: 0.0
+    val limit = parseCanadianAmount(limitText) ?: 0.0
+    val valid = name.trim().isNotEmpty() && balanceText.isNotBlank() && parseCanadianAmount(balanceText) != null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Real Account") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CashAccountType.entries.forEach { option ->
+                        FilterChip(
+                            selected = type == option,
+                            onClick = {
+                                type = option
+                                if (name.isBlank()) name = option.label
+                            },
+                            label = { Text(option.label) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(60) },
+                    label = { Text("Account name") },
+                    placeholder = { Text("e.g., Main Chequing or Visa") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = balanceText,
+                    onValueChange = { balanceText = it },
+                    label = {
+                        Text(
+                            if (type.isLiability) "Current balance owed ($)" else "Current balance ($)"
+                        )
+                    },
+                    placeholder = { Text("0.00") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (type == CashAccountType.CREDIT_CARD) {
+                    OutlinedTextField(
+                        value = limitText,
+                        onValueChange = { limitText = it },
+                        label = { Text("Credit limit (optional)") },
+                        placeholder = { Text("e.g., 3000") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(name.trim(), type, balance, limit) },
+                enabled = valid,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("Save Account") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun ReconcileAccountDialog(
+    account: CashAccount,
+    onDismiss: () -> Unit,
+    onConfirm: (actualBalance: Double, logAdjustment: Boolean) -> Unit
+) {
+    var actualText by remember(account.id) { mutableStateOf("%.2f".format(account.balance)) }
+    var logAdjustment by remember { mutableStateOf(false) }
+    val parsed = parseCanadianAmount(actualText)
+    val diff = if (parsed != null) parsed - account.balance else 0.0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Match ${account.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Tracked right now: ${formatCurrency(account.balance)}. Enter what your bank app shows.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = actualText,
+                    onValueChange = { actualText = it },
+                    label = { Text("Real balance ($)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (parsed != null && kotlin.math.abs(diff) >= 0.01) {
+                    Text(
+                        text = "Difference: ${if (diff > 0) "+" else "-"}${formatCurrency(kotlin.math.abs(diff))}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = logAdjustment, onCheckedChange = { logAdjustment = it })
+                        Text(
+                            text = "Also log difference in Activity",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { parsed?.let { onConfirm(it, logAdjustment) } },
+                enabled = parsed != null,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("Match Now") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PayCreditCardDialog(
+    card: CashAccount,
+    liquidAccounts: List<CashAccount>,
+    onDismiss: () -> Unit,
+    onConfirm: (fromLiquid: CashAccount, amount: Double) -> Unit
+) {
+    var selectedFrom by remember { mutableStateOf(liquidAccounts.first()) }
+    var amountText by remember(card.id) { mutableStateOf("%.2f".format(card.balance)) }
+    val amount = parseCanadianAmount(amountText)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pay ${card.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Pay from:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    liquidAccounts.forEach { acct ->
+                        FilterChip(
+                            selected = selectedFrom.id == acct.id,
+                            onClick = { selectedFrom = acct },
+                            label = { Text("${acct.name} (${formatCurrency(acct.balance, false)})") },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Payment amount ($)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { amount?.takeIf { it > 0.0 }?.let { onConfirm(selectedFrom, it) } },
+                enabled = amount != null && amount > 0.0,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("Record Payment") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddRecurringRuleDialog(
+    budgets: List<BudgetCategory>,
+    accounts: List<CashAccount>,
+    onDismiss: () -> Unit,
+    onSave: (
+        title: String,
+        amount: Double,
+        entryType: TransactionEntryType,
+        categoryId: String,
+        categoryName: String,
+        accountId: String,
+        cadence: RecurringCadence,
+        nextDueAtMillis: Long,
+        autoLogEnabled: Boolean
+    ) -> Unit
+) {
+    var entryType by remember { mutableStateOf(TransactionEntryType.INCOME) }
+    var title by remember { mutableStateOf("") }
+    var amountText by remember { mutableStateOf("") }
+    var cadence by remember { mutableStateOf(RecurringCadence.BIWEEKLY) }
+    var selectedBucket by remember { mutableStateOf(budgets.firstOrNull()) }
+    var selectedAccount by remember { mutableStateOf(accounts.firstOrNull()) }
+    var daysAhead by remember { mutableIntStateOf(7) }
+    var autoLog by remember { mutableStateOf(true) }
+
+    val amount = parseCanadianAmount(amountText)
+    val nextDueMillis = remember(daysAhead) {
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, daysAhead) }
+        noonOfLocalDayMillis(
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+    val valid = title.trim().isNotEmpty() && amount != null && amount > 0.0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Schedule Paycheck or Bill") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = entryType == TransactionEntryType.INCOME,
+                        onClick = {
+                            entryType = TransactionEntryType.INCOME
+                            cadence = RecurringCadence.BIWEEKLY
+                            if (title.isBlank()) title = "Paycheck"
+                        },
+                        label = { Text("Paycheck") },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    )
+                    FilterChip(
+                        selected = entryType == TransactionEntryType.EXPENSE,
+                        onClick = {
+                            entryType = TransactionEntryType.EXPENSE
+                            cadence = RecurringCadence.MONTHLY
+                            if (title == "Paycheck") title = ""
+                        },
+                        label = { Text("Recurring Bill") },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    )
+                }
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(80) },
+                    label = { Text(if (entryType == TransactionEntryType.INCOME) "Paycheck name" else "Bill name") },
+                    placeholder = { Text(if (entryType == TransactionEntryType.INCOME) "e.g., Main Paycheck" else "e.g., Rent, Hydro, Phone") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Amount ($)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Repeats", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RecurringCadence.entries.forEach { option ->
+                        FilterChip(
+                            selected = cadence == option,
+                            onClick = { cadence = option },
+                            label = { Text(option.shortLabel) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Next date: ${formatShortDate(nextDueMillis)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0 to "Today", 1 to "Tomorrow", 3 to "In 3d", 7 to "In 7d", 14 to "In 14d").forEach { (d, label) ->
+                        FilterChip(
+                            selected = daysAhead == d,
+                            onClick = { daysAhead = d },
+                            label = { Text(label) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+                if (entryType == TransactionEntryType.EXPENSE && budgets.isNotEmpty()) {
+                    Text("Bucket", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        budgets.take(6).forEach { bucket ->
+                            FilterChip(
+                                selected = selectedBucket?.id == bucket.id,
+                                onClick = { selectedBucket = bucket },
+                                label = { Text(bucket.name) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            )
+                        }
+                    }
+                }
+                if (accounts.isNotEmpty()) {
+                    Text("Update account balance", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        accounts.forEach { acct ->
+                            FilterChip(
+                                selected = selectedAccount?.id == acct.id,
+                                onClick = { selectedAccount = if (selectedAccount?.id == acct.id) null else acct },
+                                label = { Text(acct.name) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Auto-log when due", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = autoLog, onCheckedChange = { autoLog = it })
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    amount?.let {
+                        val catId = if (entryType == TransactionEntryType.INCOME) "income" else selectedBucket?.id ?: "general"
+                        val catName = if (entryType == TransactionEntryType.INCOME) "Income" else selectedBucket?.name ?: "General"
+                        onSave(
+                            title.trim(),
+                            it,
+                            entryType,
+                            catId,
+                            catName,
+                            selectedAccount?.id.orEmpty(),
+                            cadence,
+                            nextDueMillis,
+                            autoLog
+                        )
+                    }
+                },
+                enabled = valid,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("Save Schedule") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+        }
+    )
+}

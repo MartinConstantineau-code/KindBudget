@@ -57,12 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.DopamineCelebration
 import com.example.data.RewardAnimation
-import com.example.ui.theme.HoneyAmber
-import com.example.ui.theme.LavenderCalm
 import com.example.ui.theme.LocalKindBudgetColors
-import com.example.ui.theme.SageDeep
-import com.example.ui.theme.SageMedium
-import com.example.ui.theme.TerracottaWarm
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -132,11 +127,11 @@ fun DopamineRewardOverlay(
     Box(modifier = modifier.fillMaxSize()) {
         if (celebration != null && !lowStimMode && progress.value < 0.99f) {
             val palette = listOf(
-                HoneyAmber,
-                SageMedium,
-                TerracottaWarm,
-                LavenderCalm,
-                SageDeep
+                extended.sparkGold,
+                MaterialTheme.colorScheme.primary,
+                MaterialTheme.colorScheme.secondary,
+                extended.shieldLavender,
+                extended.heroEnd
             )
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val p = progress.value

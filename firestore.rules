@@ -47,7 +47,7 @@ service cloud.firestore {
     // --- ENTITY VALIDATION BLUEPRINTS ---
 
     function isValidCalmPalette(p) {
-      return p in ['SAGE', 'SAND', 'MIST'];
+      return p in ['SAGE', 'SAND', 'MIST', 'LAVENDER', 'TERRACOTTA', 'FOREST'];
     }
 
     function isValidThemeMode(m) {
@@ -257,7 +257,63 @@ service cloud.firestore {
     }
 
     function isValidCoachActionType(t) {
-      return t in ['LOG_SPEND', 'IMPULSE_PAUSE', 'SAVINGS_DEPOSIT'];
+      return t in ['LOG_SPEND', 'IMPULSE_PAUSE', 'SAVINGS_DEPOSIT', 'UPDATE_BUCKET_LIMIT', 'UPDATE_MONTHLY_BUDGET'];
+    }
+
+    function isValidCashAccountType(t) {
+      return t in ['CHEQUING', 'CREDIT_CARD', 'SAVINGS', 'CASH'];
+    }
+
+    function isValidCashAccount(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'name', 'accountType', 'balance', 'creditLimit',
+               'defaultAccount', 'lastReconciledAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'name', 'accountType', 'balance', 'creditLimit',
+               'defaultAccount', 'lastReconciledAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.accountType is string && isValidCashAccountType(data.accountType) &&
+             data.balance is number && data.balance >= -10000000 && data.balance <= 10000000 &&
+             (data.accountType != 'CREDIT_CARD' || data.balance >= 0) &&
+             data.creditLimit is number && data.creditLimit >= 0 && data.creditLimit <= 10000000 &&
+             data.defaultAccount is bool &&
+             data.lastReconciledAtMillis is int && data.lastReconciledAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRecurringCadence(c) {
+      return c in ['WEEKLY', 'BIWEEKLY', 'SEMIMONTHLY', 'MONTHLY'];
+    }
+
+    function isValidRecurringRule(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'title', 'amount', 'entryType', 'categoryId', 'categoryName',
+               'accountId', 'cadence', 'nextDueAtMillis', 'autoLogEnabled', 'active',
+               'lastLoggedPeriodKey', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'title', 'amount', 'entryType', 'categoryId', 'categoryName',
+               'accountId', 'cadence', 'nextDueAtMillis', 'autoLogEnabled', 'active',
+               'lastLoggedPeriodKey', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
+             data.entryType is string && isValidEntryType(data.entryType) &&
+             data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128 &&
+             data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 40 &&
+             data.accountId is string && data.accountId.size() <= 128 &&
+             data.cadence is string && isValidRecurringCadence(data.cadence) &&
+             data.nextDueAtMillis is int && data.nextDueAtMillis > 0 &&
+             data.autoLogEnabled is bool &&
+             data.active is bool &&
+             data.lastLoggedPeriodKey is string && data.lastLoggedPeriodKey.size() <= 20 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
     }
 
     function isValidCoachChatEntry(data, userId) {
@@ -606,6 +662,51 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+
+      // Real Cash, Chequing, Savings & Credit Card Account Balances
+      match /cashAccounts/{accountId} {
+        allow get: if isOwner(userId) && isValidId(accountId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(accountId) &&
+                         isValidCashAccount(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(accountId) &&
+                         isValidCashAccount(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'balance', 'creditLimit', 'defaultAccount',
+                           'lastReconciledAtMillis', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(accountId);
+      }
+
+      // Auto-Logging Recurring Bills & Paychecks
+      match /recurringRules/{ruleId} {
+        allow get: if isOwner(userId) && isValidId(ruleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         isValidRecurringRule(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         isValidRecurringRule(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'amount', 'entryType', 'categoryId', 'categoryName',
+                           'accountId', 'cadence', 'nextDueAtMillis', 'autoLogEnabled',
+                           'active', 'lastLoggedPeriodKey', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(ruleId);
       }
     }
   }

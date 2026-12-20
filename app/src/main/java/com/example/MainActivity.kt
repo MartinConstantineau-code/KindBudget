@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Wallet
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,7 +83,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -93,7 +98,11 @@ import com.example.ai.configureAppCheck
 import com.example.auth.signOutFromGoogle
 import com.example.coach.ScreenGlanceService
 import com.example.coach.ScreenGlanceStateHolder
+import com.example.data.AppearancePreferencesStore
 import com.example.data.CalmPalette
+import com.example.data.CashAccountRepository
+import com.example.data.HomeQuickPinStore
+import com.example.data.InteracTextParser
 import com.example.data.KindBudgetRepository
 import com.example.data.PaydayPlanRepository
 import com.example.data.ForecastEventRepository
@@ -101,20 +110,25 @@ import com.example.data.ForecastEventsState
 import com.example.finance.PersonalForecast
 import com.example.ui.screens.PersonalForecastScreen
 import com.example.data.MoodTag
+import com.example.data.RecurringRuleRepository
 import com.example.data.ThemeMode
 import com.example.data.TransactionEntryType
+import com.example.data.computeAccountSummary
 import com.example.ui.KindBudgetUiState
 import com.example.ui.KindBudgetViewModel
 import com.example.ui.SnackbarActionType
 import com.example.ui.components.ActionHistorySheet
 import com.example.ui.components.AffordabilityPreviewSheet
+import com.example.ui.components.CustomizeQuickPinsSheet
 import com.example.ui.components.DailyCheckInRitualSheet
 import com.example.ui.components.DopamineRewardOverlay
 import com.example.ui.components.FreshStartPaydaySheet
 import com.example.ui.components.ImpulsePauseSheet
+import com.example.ui.components.InstantInteracLogSheet
 import com.example.ui.components.QuickSpendLogSheet
 import com.example.ui.components.SmartDropSheet
 import com.example.ui.components.VoiceBrainDumpSheet
+import com.example.ui.screens.AccountsAndRecurringScreen
 import com.example.ui.screens.AdhdTaxRadarScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CalmCoachChatScreen
@@ -275,7 +289,25 @@ private fun KindBudgetRoot(
 
     val user = currentUser
     if (user == null) {
-        KindBudgetTheme {
+        val lastAppearance = remember(rootContext) { AppearancePreferencesStore(rootContext).loadLastUsed() }
+        val systemDark = isSystemInDarkTheme()
+        val authDark = when (lastAppearance.themeMode ?: ThemeMode.SYSTEM) {
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+            ThemeMode.SYSTEM -> systemDark
+        }
+        KindBudgetTheme(
+            darkTheme = authDark,
+            lowStimMode = lastAppearance.lowStimMode ?: false,
+            calmPalette = lastAppearance.calmPalette ?: CalmPalette.SAGE,
+            dyslexiaSpacing = lastAppearance.dyslexiaSpacing ?: false,
+            textScale = when (lastAppearance.textScaleLevel ?: 0L) {
+                1L -> 1.10f
+                2L -> 1.22f
+                else -> 1.0f
+            },
+            hapticsEnabled = lastAppearance.hapticsEnabled ?: true
+        ) {
             AuthScreen(
                 onAuthSuccess = { currentUser = Firebase.auth.currentUser }
             )
@@ -326,13 +358,18 @@ private fun KindBudgetAuthenticatedShell(
                     repository = KindBudgetRepository(db),
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName,
-                    smartDropHistoryStore = SmartDropHistoryStore(app.applicationContext)
+                    smartDropHistoryStore = SmartDropHistoryStore(app.applicationContext),
+                    appearanceStore = AppearancePreferencesStore(app.applicationContext),
+                    cashAccountRepository = CashAccountRepository(db),
+                    recurringRuleRepository = RecurringRuleRepository(db),
+                    homeQuickPinStore = HomeQuickPinStore(app.applicationContext)
                 )
             }
         }
     )
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val appearanceOverrides by viewModel.appearanceOverrides.collectAsStateWithLifecycle()
     val celebration by viewModel.celebration.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val snackbarEvent by viewModel.snackbarEvent.collectAsStateWithLifecycle()
@@ -351,6 +388,10 @@ private fun KindBudgetAuthenticatedShell(
     val localAiStatus by viewModel.localAiStatus.collectAsStateWithLifecycle()
     val preferOnDeviceAi by viewModel.preferOnDeviceAi.collectAsStateWithLifecycle()
     val lastCoachInferenceSource by viewModel.lastCoachInferenceSource.collectAsStateWithLifecycle()
+    val cashAccounts by viewModel.cashAccounts.collectAsStateWithLifecycle()
+    val recurringRules by viewModel.recurringRules.collectAsStateWithLifecycle()
+    val homeQuickPins by viewModel.homeQuickPins.collectAsStateWithLifecycle()
+    val defaultAccountId by viewModel.defaultAccountId.collectAsStateWithLifecycle()
 
     val readyState = uiState as? KindBudgetUiState.Ready
     // A review prompt appears only for an explicitly saved, server-confirmed plan whose period ended.
@@ -406,26 +447,38 @@ private fun KindBudgetAuthenticatedShell(
         }
     }
 
-    val lowStimMode = previewLowStim ?: (readyState?.profile?.lowStimMode ?: false)
-    val calmPalette = previewPalette ?: (readyState?.profile?.currentPalette() ?: CalmPalette.SAGE)
-    val themeMode = readyState?.profile?.currentThemeMode() ?: ThemeMode.SYSTEM
+    val lowStimMode = previewLowStim
+        ?: appearanceOverrides.lowStimMode
+        ?: (readyState?.profile?.lowStimMode ?: false)
+    val calmPalette = previewPalette
+        ?: appearanceOverrides.calmPalette
+        ?: (readyState?.profile?.currentPalette() ?: CalmPalette.SAGE)
+    val themeMode = appearanceOverrides.themeMode
+        ?: (readyState?.profile?.currentThemeMode() ?: ThemeMode.SYSTEM)
     val systemDark = isSystemInDarkTheme()
     val isDarkTheme = when (themeMode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> systemDark
     }
-    val dyslexiaSpacing = previewDyslexia ?: (readyState?.profile?.dyslexiaSpacing ?: false)
-    val textScale = readyState?.profile?.textScaleMultiplier() ?: 1.0f
-    val hapticsEnabled = readyState?.profile?.hapticsEnabled ?: true
+    val dyslexiaSpacing = previewDyslexia
+        ?: appearanceOverrides.dyslexiaSpacing
+        ?: (readyState?.profile?.dyslexiaSpacing ?: false)
+    val textScale = when (appearanceOverrides.textScaleLevel ?: readyState?.profile?.textScaleLevel ?: 0L) {
+        1L -> 1.10f
+        2L -> 1.22f
+        else -> 1.0f
+    }
+    val hapticsEnabled = appearanceOverrides.hapticsEnabled
+        ?: (readyState?.profile?.hapticsEnabled ?: true)
 
     var activeTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
     val tabStateHolder = rememberSaveableStateHolder()
     var spendLogRequest by rememberSaveable { mutableIntStateOf(0) }
     var spendBucketRequest by rememberSaveable { mutableIntStateOf(0) }
-    var settingsInitialSection by remember { mutableStateOf("overview") }
+    var settingsInitialSection by remember { mutableStateOf("appearance") }
     var showRewardsVault by remember { mutableStateOf(false) }
-    fun openSettings(section: String = "overview") {
+    fun openSettings(section: String = "appearance") {
         settingsInitialSection = section
         showRewardsVault = true
     }
@@ -449,6 +502,11 @@ private fun KindBudgetAuthenticatedShell(
     var showFinanceBackup by remember { mutableStateOf(false) }
     var showDailyCheckInSheet by remember { mutableStateOf(false) }
     var showActionHistorySheet by remember { mutableStateOf(false) }
+    var showAccountsScreen by rememberSaveable { mutableStateOf(false) }
+    var accountsInitialTab by rememberSaveable { mutableIntStateOf(0) }
+    var showInstantTextSheet by remember { mutableStateOf(false) }
+    var instantTextPrefill by remember { mutableStateOf("") }
+    var showCustomizePinsSheet by remember { mutableStateOf(false) }
     var localOnboardingDismissed by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -524,12 +582,21 @@ private fun KindBudgetAuthenticatedShell(
         showRewardsVault = false
         showImpulseShield = false
         showTaxRadar = false
+        showAccountsScreen = false
         if (drop.routeToCoach) {
             showSmartDropSheet = false
             showPaydayPlan = false
             showForecast = false
             activeTab = MainTab.COACH
             viewModel.loadSharedScreenForCoach(context, drop.uris, drop.sharedText)
+        } else if (
+            drop.uris.isEmpty() &&
+            !drop.sharedText.isNullOrBlank() &&
+            InteracTextParser.looksLikeBankOrInteracAlert(drop.sharedText)
+        ) {
+            showSmartDropSheet = false
+            instantTextPrefill = drop.sharedText
+            showInstantTextSheet = true
         } else {
             showSmartDropSheet = true
             viewModel.analyzeSmartDropUris(context, drop.uris, drop.sharedText)
@@ -734,6 +801,47 @@ private fun KindBudgetAuthenticatedShell(
                                 )
                             }
                         )
+                    } else if (showAccountsScreen) {
+                        AccountsAndRecurringScreen(
+                            accounts = cashAccounts,
+                            recurringRules = recurringRules,
+                            budgets = current.budgets,
+                            initialTab = accountsInitialTab,
+                            onAddAccount = { name, type, balance, creditLimit ->
+                                viewModel.addCashAccount(name, type, balance, creditLimit)
+                            },
+                            onReconcileAccount = { account, actualBalance, logAdjustment ->
+                                viewModel.reconcileCashAccount(account, actualBalance, logAdjustment)
+                            },
+                            onPayCreditCard = { fromLiquid, toCard, amount ->
+                                viewModel.recordCreditCardPayment(fromLiquid, toCard, amount)
+                            },
+                            onDeleteAccount = { viewModel.deleteCashAccount(it) },
+                            onAddRecurringRule = { title, amount, entryType, catId, catName, accountId, cadence, nextDue, autoLog ->
+                                viewModel.addRecurringRule(
+                                    title = title,
+                                    amount = amount,
+                                    entryType = entryType,
+                                    categoryId = catId,
+                                    categoryName = catName,
+                                    accountId = accountId,
+                                    cadence = cadence,
+                                    nextDueAtMillis = nextDue,
+                                    autoLogEnabled = autoLog
+                                )
+                            },
+                            onLogRecurringNow = { viewModel.logRecurringRuleNow(it) },
+                            onSkipRecurring = { viewModel.skipRecurringRule(it) },
+                            onToggleRecurringAutoLog = { rule, enabled ->
+                                viewModel.toggleRecurringAutoLog(rule, enabled)
+                            },
+                            onDeleteRecurring = { viewModel.deleteRecurringRule(it) },
+                            onBack = { showAccountsScreen = false },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                        )
                     } else if (showFinanceBackup) {
                         com.example.ui.screens.FinanceBackupScreen(currentUserId, onBack = { showFinanceBackup = false },
                             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding())
@@ -862,7 +970,7 @@ private fun KindBudgetAuthenticatedShell(
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val effectiveScale = LocalDensity.current.fontScale * textScale
                             val useRail = maxWidth >= 760.dp && effectiveScale <= 1.25f
-                            val compactNavigation = maxWidth < 400.dp || effectiveScale > 1.25f
+                            val compactNavigation = maxWidth < 330.dp || effectiveScale > 1.45f
                             BackHandler(enabled = activeTab != MainTab.OVERVIEW) { activeTab = MainTab.OVERVIEW }
 
                             Scaffold(
@@ -872,7 +980,7 @@ private fun KindBudgetAuthenticatedShell(
                                     if (!useRail) {
                                         Column {
                                             HorizontalDivider(
-                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                                             )
                                             if (compactNavigation) {
                                                 CompactSectionNavigation(activeTab) { activeTab = it }
@@ -895,6 +1003,11 @@ private fun KindBudgetAuthenticatedShell(
                                                         label = {
                                                             Text(
                                                                 text = stringResource(tab.labelRes),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis,
                                                                 textAlign = TextAlign.Center
                                                             )
                                                         },
@@ -1000,7 +1113,19 @@ private fun KindBudgetAuthenticatedShell(
                                                     isApplyingUndoRedo = isApplyingUndoRedo,
                                                     onUndo = { viewModel.undoLastAction() },
                                                     onRedo = { viewModel.redoLastAction() },
-                                                    onOpenActionHistory = { showActionHistorySheet = true }
+                                                    onOpenActionHistory = { showActionHistorySheet = true },
+                                                    cashAccounts = cashAccounts,
+                                                    recurringRules = recurringRules,
+                                                    quickPins = homeQuickPins,
+                                                    onOpenAccounts = { tab ->
+                                                        accountsInitialTab = tab
+                                                        showAccountsScreen = true
+                                                    },
+                                                    onOpenInstantText = {
+                                                        instantTextPrefill = ""
+                                                        showInstantTextSheet = true
+                                                    },
+                                                    onOpenCustomizePins = { showCustomizePinsSheet = true }
                                                 )
 
                                                 MainTab.EXPENSES -> SpendBudgetScreen(
@@ -1068,37 +1193,51 @@ private fun KindBudgetAuthenticatedShell(
                                                     },
                                                     onBulkToggleTaxDeductible = { txs, isTax, cat ->
                                                         viewModel.bulkToggleTaxDeductible(txs, isTax, cat)
+                                                    },
+                                                    onOpenInstantText = {
+                                                        instantTextPrefill = ""
+                                                        showInstantTextSheet = true
                                                     }
                                                 )
 
-                                                MainTab.SAVINGS -> GoalsDebtScreen(
-                                                    state = current,
-                                                    onAddSavingsGoal = { name, iconKey, target, initial, targetDateMillis ->
-                                                        viewModel.addSavingsGoal(name, iconKey, target, initial, targetDateMillis)
-                                                    },
-                                                    onContributeToSavings = { goal, amt ->
-                                                        viewModel.contributeToSavings(goal, amt)
-                                                    },
-                                                    onCelebrateMilestone = { goal, milestone ->
-                                                        viewModel.celebrateSavingsMilestone(goal, milestone)
-                                                    },
-                                                    onDeleteSavingsGoal = { viewModel.deleteSavingsGoal(it) },
-                                                    onOpenCalmSettings = { openSettings() },
-                                                    onSelectDebtStrategy = { viewModel.setDebtStrategy(it) },
-                                                    onAddDebt = { name, orig, curr, apr, minPay, due ->
-                                                        viewModel.addDebt(name, orig, curr, apr, minPay, due)
-                                                    },
-                                                    onLogDebtPayment = { debt, amt ->
-                                                        viewModel.logDebtPayment(debt, amt)
-                                                    },
-                                                    onDeleteDebt = { viewModel.deleteDebt(it) },
-                                                    undoStack = undoStack,
-                                                    redoStack = redoStack,
-                                                    isApplyingUndoRedo = isApplyingUndoRedo,
-                                                    onUndo = { viewModel.undoLastAction() },
-                                                    onRedo = { viewModel.redoLastAction() },
-                                                    onOpenActionHistory = { showActionHistorySheet = true }
-                                                )
+                                                MainTab.SAVINGS -> {
+                                                    val accountsSummary = remember(cashAccounts) {
+                                                        if (cashAccounts.isEmpty()) null else computeAccountSummary(cashAccounts)
+                                                    }
+                                                    GoalsDebtScreen(
+                                                        state = current,
+                                                        onAddSavingsGoal = { name, iconKey, target, initial, targetDateMillis ->
+                                                            viewModel.addSavingsGoal(name, iconKey, target, initial, targetDateMillis)
+                                                        },
+                                                        onContributeToSavings = { goal, amt ->
+                                                            viewModel.contributeToSavings(goal, amt)
+                                                        },
+                                                        onCelebrateMilestone = { goal, milestone ->
+                                                            viewModel.celebrateSavingsMilestone(goal, milestone)
+                                                        },
+                                                        onDeleteSavingsGoal = { viewModel.deleteSavingsGoal(it) },
+                                                        onOpenCalmSettings = { openSettings() },
+                                                        onSelectDebtStrategy = { viewModel.setDebtStrategy(it) },
+                                                        onAddDebt = { name, orig, curr, apr, minPay, due ->
+                                                            viewModel.addDebt(name, orig, curr, apr, minPay, due)
+                                                        },
+                                                        onLogDebtPayment = { debt, amt ->
+                                                            viewModel.logDebtPayment(debt, amt)
+                                                        },
+                                                        onDeleteDebt = { viewModel.deleteDebt(it) },
+                                                        undoStack = undoStack,
+                                                        redoStack = redoStack,
+                                                        isApplyingUndoRedo = isApplyingUndoRedo,
+                                                        onUndo = { viewModel.undoLastAction() },
+                                                        onRedo = { viewModel.redoLastAction() },
+                                                        onOpenActionHistory = { showActionHistorySheet = true },
+                                                        accountsSummary = accountsSummary,
+                                                        onOpenAccounts = {
+                                                            accountsInitialTab = 0
+                                                            showAccountsScreen = true
+                                                        }
+                                                    )
+                                                }
 
                                                 MainTab.INSIGHTS -> SpendingSummaryScreen(
                                                     state = current,
@@ -1170,7 +1309,7 @@ private fun KindBudgetAuthenticatedShell(
                             budgets = current.budgets,
                             prefillAmount = prefillSpendAmount,
                             onDismiss = { showSpendLogSheet = false },
-                            onSave = { title, amount, catId, catName, mood, note, entryType, isPreTax, isTaxDed, taxCat, occurredAt ->
+                            onSave = { title, amount, catId, catName, mood, note, entryType, isPreTax, isTaxDed, taxCat, occurredAt, accountId ->
                                 viewModel.logTransaction(
                                     title = title,
                                     amount = amount,
@@ -1182,13 +1321,17 @@ private fun KindBudgetAuthenticatedShell(
                                     isPreTaxIncome = isPreTax,
                                     isTaxDeductible = isTaxDed,
                                     taxCategory = taxCat,
-                                    occurredAtMillis = occurredAt
+                                    occurredAtMillis = occurredAt,
+                                    accountId = accountId
                                 )
                                 showSpendLogSheet = false
                             },
                             spentByBucketId = spentByBucketId,
                             taxAwareEnabled = current.profile.taxAwareEnabled,
-                            taxSetAsidePercent = current.profile.taxSetAsidePercent
+                            taxSetAsidePercent = current.profile.taxSetAsidePercent,
+                            accounts = cashAccounts,
+                            defaultAccountId = defaultAccountId,
+                            onSelectAccount = { viewModel.setDefaultAccountId(it) }
                         )
                     }
 
@@ -1329,6 +1472,49 @@ private fun KindBudgetAuthenticatedShell(
                             onDismiss = { showActionHistorySheet = false }
                         )
                     }
+
+                    if (showInstantTextSheet) {
+                        InstantInteracLogSheet(
+                            initialText = instantTextPrefill,
+                            budgets = current.budgets,
+                            accounts = cashAccounts,
+                            defaultAccountId = defaultAccountId,
+                            onLogParsed = { entry, title, amount, entryType, catId, catName, accountId ->
+                                viewModel.logParsedInteracEntry(
+                                    entry = entry,
+                                    overrideTitle = title,
+                                    overrideAmount = amount,
+                                    overrideEntryType = entryType,
+                                    overrideCategoryId = catId,
+                                    overrideCategoryName = catName,
+                                    accountId = accountId
+                                )
+                                showInstantTextSheet = false
+                                instantTextPrefill = ""
+                            },
+                            onSendToSmartDrop = { rawText ->
+                                showInstantTextSheet = false
+                                instantTextPrefill = ""
+                                showSmartDropSheet = true
+                                viewModel.analyzeSmartDropText(rawText)
+                            },
+                            onDismiss = {
+                                showInstantTextSheet = false
+                                instantTextPrefill = ""
+                            }
+                        )
+                    }
+
+                    if (showCustomizePinsSheet) {
+                        CustomizeQuickPinsSheet(
+                            currentPins = homeQuickPins,
+                            onSave = { pins ->
+                                viewModel.updateHomeQuickPins(pins)
+                                showCustomizePinsSheet = false
+                            },
+                            onDismiss = { showCustomizePinsSheet = false }
+                        )
+                    }
                 }
             }
 
@@ -1354,18 +1540,53 @@ private fun KindBudgetAuthenticatedShell(
 @Composable
 private fun CompactSectionNavigation(activeTab: MainTab, onSelect: (MainTab) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.personal_current_section, stringResource(activeTab.labelRes)))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            MainTab.entries.forEach { tab ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(if (tab == activeTab) R.string.personal_selected_section else R.string.personal_section_name, stringResource(tab.labelRes))) },
-                    leadingIcon = { Icon(if (tab == activeTab) tab.selectedIcon else tab.unselectedIcon, contentDescription = null) },
-                    onClick = { expanded = false; onSelect(tab) },
-                    modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            FilledTonalButton(
+                onClick = { expanded = true },
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = activeTab.selectedIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.personal_current_section, stringResource(activeTab.labelRes)),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                MainTab.entries.forEach { tab ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (tab == activeTab) R.string.personal_selected_section else R.string.personal_section_name,
+                                    stringResource(tab.labelRes)
+                                )
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (tab == activeTab) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = { expanded = false; onSelect(tab) },
+                        modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                    )
+                }
             }
         }
     }

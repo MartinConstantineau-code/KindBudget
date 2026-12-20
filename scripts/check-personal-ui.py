@@ -41,8 +41,8 @@ for name, content in re.findall(r"private val (\w+ColorScheme) = (?:dark|light)C
         assert value >= 4.5, f"{name}: {a}/{b} {value:.2f}"
         checks.append(value)
     assert ratio(colors["surface"], colors["outline"]) >= 3, name + " outline"
-assert len(checks) == 8 * len(pairs)
-print(f"PASS: {len(checks)} text-role contrasts, minimum {min(checks):.2f}:1; 8 outline contrasts >=3:1")
+assert len(checks) == 14 * len(pairs)
+print(f"PASS: {len(checks)} text-role contrasts, minimum {min(checks):.2f}:1; 14 outline contrasts >=3:1")
 res = ROOT / "app/src/main/res"
 en = dict((el.attrib["name"], el.text) for el in ET.parse(res / "values/personal_ui.xml").getroot())
 fr = dict((el.attrib["name"], el.text) for el in ET.parse(res / "values-fr-rCA/personal_ui.xml").getroot())

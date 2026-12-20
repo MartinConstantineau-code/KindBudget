@@ -35,10 +35,13 @@ enum class DebtStrategy(val label: String, val subtitle: String) {
     AVALANCHE("Interest Avalanche", "Highest APR first to minimize total interest")
 }
 
-enum class CalmPalette(val label: String, val description: String) {
-    SAGE("Soft Sage", "Organic botanical green & warm linen"),
-    SAND("Warm Sand", "Sun-warmed oat, clay & honey"),
-    MIST("Cool Mist", "Quiet sea-glass slate & soft cloud");
+enum class CalmPalette(val label: String, val description: String, val moodTag: String) {
+    SAGE("Soft Sage", "Classic botanical green & warm linen", "Botanical"),
+    SAND("Warm Sand", "Sun-warmed oat, clay & honey", "Warm Oat"),
+    MIST("Cool Mist", "Quiet sea-glass slate & soft cloud", "Sea-Glass"),
+    LAVENDER("Dusk Lavender", "Calming twilight violet & lilac linen", "Twilight"),
+    TERRACOTTA("Sunset Clay", "Cozy spiced terracotta & apricot parchment", "Cozy Clay"),
+    FOREST("Midnight Cedar", "Deep evergreen cedar & sunlit eucalyptus", "Deep Cedar");
 
     companion object {
         fun fromRaw(raw: String): CalmPalette =
@@ -368,7 +371,9 @@ data class SubscriptionReminder(
 enum class CoachActionType {
     LOG_SPEND,
     IMPULSE_PAUSE,
-    SAVINGS_DEPOSIT;
+    SAVINGS_DEPOSIT,
+    UPDATE_BUCKET_LIMIT,
+    UPDATE_MONTHLY_BUDGET;
 
     companion object {
         fun fromRaw(raw: String?): CoachActionType? =

@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPasteGo
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.Replay
@@ -187,6 +188,7 @@ fun SpendBudgetScreen(
     onBulkDeleteTransactions: (List<SpendTransaction>) -> Unit = {},
     onBulkMoveTransactions: (List<SpendTransaction>, BudgetCategory) -> Unit = { _, _ -> },
     onBulkToggleTaxDeductible: (List<SpendTransaction>, Boolean, String?) -> Unit = { _, _, _ -> },
+    onOpenInstantText: () -> Unit = {},
     modifier: Modifier = Modifier,
     openLogRequest: Int = 0,
     openBucketRequest: Int = 0
@@ -572,73 +574,87 @@ fun SpendBudgetScreen(
                     }
                 }
             } else {
-                // Spending Log Segment: immediately visible above the fold!
+                // Spending Log Segment: crisp, decluttered action bar above the search & entries list
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionHeader(title = stringResource(R.string.personal_transactions), subtitle = stringResource(R.string.personal_edit_entry))
-                        Button(onClick = onOpenLogSpend, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("spend_tab_log_button")) {
-                            Text(stringResource(R.string.personal_log_activity))
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            OutlinedButton(onClick = { onOpenVoiceDump(true) }, modifier = Modifier.heightIn(min = 48.dp).testTag("main_voice_dump_fab")) {
-                                Text(stringResource(R.string.personal_voice))
-                            }
-                            OutlinedButton(onClick = { showExportDialog = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("spend_export_csv_button")) {
-                                Text(stringResource(R.string.personal_export_csv))
-                            }
-                        }
-                    }
-                }
-
-                // Native Smart Drop Auto-Import Banner (recordings, screenshots, PDFs, CSVs)
-                item {
-                    val extended = LocalKindBudgetColors.current
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = extended.sparkGoldContainer.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, extended.sparkGold.copy(alpha = 0.25f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable(onClick = onOpenSmartDrop)
-                            .testTag("spend_smart_drop_banner")
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionHeader(
+                            title = stringResource(R.string.personal_transactions),
+                            subtitle = stringResource(R.string.personal_edit_entry)
+                        )
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = extended.sparkGold,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Button(
+                                onClick = onOpenLogSpend,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("spend_tab_log_button")
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "Smart Drop Auto-Import",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = extended.onSparkGoldContainer,
+                                    text = stringResource(R.string.personal_log_activity),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Screen recordings, screenshots, PDFs & CSVs",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = extended.onSparkGoldContainer.copy(alpha = 0.8f),
-                                    maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = "Open Smart Drop",
-                                tint = extended.onSparkGoldContainer
-                            )
+                            FilledTonalButton(
+                                onClick = { onOpenVoiceDump(true) },
+                                shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("main_voice_dump_fab")
+                            ) {
+                                Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.personal_voice), maxLines = 1, softWrap = false)
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onOpenInstantText,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("spend_interac_text_button")
+                            ) {
+                                Icon(Icons.Rounded.ContentPasteGo, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Interac Text", maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSmartDrop,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("spend_smart_drop_banner")
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Smart Drop", maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = { showExportDialog = true },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("spend_export_csv_button")
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(stringResource(R.string.personal_export_csv), maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }

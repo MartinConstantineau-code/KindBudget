@@ -1,11 +1,16 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,6 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -178,64 +184,154 @@ fun PaydayPlanScreen(state: KindBudgetUiState.Ready, onBack: () -> Unit, modifie
         }
     }
 
-    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().testTag("payday_plan_screen"), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .testTag("payday_plan_screen"),
+        contentAlignment = Alignment.TopCenter
+    ) {
         Column(
-            Modifier.fillMaxSize().widthIn(max = 640.dp).padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            TextButton(onClick = { requestBack() }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(if (editing && step > 0) R.string.payday_previous_step else R.string.reg_back))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    IconButton(
+                        onClick = { requestBack() },
+                        enabled = !busy,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(
+                                if (editing && step > 0) R.string.payday_previous_step else R.string.reg_back
+                            )
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.payday_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    if (editing) {
+                        Text(
+                            text = stringResource(R.string.payday_step, step + 1),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
-            Text(stringResource(R.string.payday_title), style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.semantics { heading() })
-            if (editing) Text(stringResource(R.string.payday_step, step + 1), style = MaterialTheme.typography.labelLarge)
             key(editing, step) {
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (notice != 0) item { Text(stringResource(notice), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                    if (notice != 0) item {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(notice),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier
+                                    .padding(14.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite }
+                            )
+                        }
+                    }
                     if (remote == null || !confirmed) item {
-                        Text(stringResource(when {
-                            loadError -> R.string.payday_load_failed
-                            remote != null -> R.string.payday_offline
-                            else -> R.string.payday_loading
-                        }), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                        if (loadError) OutlinedButton(onClick = { retry++ }, enabled = !busy,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.reg_retry)) }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(when {
+                                loadError -> R.string.payday_load_failed
+                                remote != null -> R.string.payday_offline
+                                else -> R.string.payday_loading
+                            }), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            if (loadError) OutlinedButton(onClick = { retry++ }, enabled = !busy,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.reg_retry)) }
+                        }
                     }
                     if (!editing) {
-                        item { Text(stringResource(R.string.payday_intro), style = MaterialTheme.typography.bodyMedium) }
+                        item {
+                            Text(
+                                text = stringResource(R.string.payday_intro),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (saved != null) {
                             item {
-                                PaydaySummary(saved.plan)
-                                if (saved.plan.through < today) {
-                                    Text(stringResource(R.string.payday_expired), style = MaterialTheme.typography.bodyMedium)
-                                }
-                                // Saved plan amounts are not permission to contribute.
-                                if (investments.any { saved.plan.amount(it) > 0L }) {
-                                    Text(stringResource(R.string.payday_verify_investments), style = MaterialTheme.typography.bodySmall)
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    PaydaySummary(saved.plan)
+                                    if (saved.plan.through < today) {
+                                        Text(stringResource(R.string.payday_expired), style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    // Saved plan amounts are not permission to contribute.
+                                    if (investments.any { saved.plan.amount(it) > 0L }) {
+                                        Text(stringResource(R.string.payday_verify_investments), style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                             }
                         }
                         if (confirmed) item {
-                            if (saved != null && saved.plan.through >= today) {
-                                Button(onClick = { startEdit(saved.plan) }, enabled = !busy,
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.payday_edit)) }
-                            }
-                            val newPlanModifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("payday_new_plan")
-                            if (saved == null || saved.plan.through < today) {
-                                Button(onClick = { startEdit(null) }, enabled = !busy, modifier = newPlanModifier) {
-                                    Text(stringResource(if (saved == null) R.string.payday_new else R.string.payday_new_replaces))
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (saved != null && saved.plan.through >= today) {
+                                    Button(
+                                        onClick = { startEdit(saved.plan) },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                                    ) { Text(stringResource(R.string.payday_edit)) }
                                 }
-                            } else {
-                                OutlinedButton(onClick = { startEdit(null) }, enabled = !busy, modifier = newPlanModifier) {
-                                    Text(stringResource(R.string.payday_new_replaces))
+                                val newPlanModifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("payday_new_plan")
+                                if (saved == null || saved.plan.through < today) {
+                                    Button(
+                                        onClick = { startEdit(null) },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = newPlanModifier
+                                    ) {
+                                        Text(stringResource(if (saved == null) R.string.payday_new else R.string.payday_new_replaces))
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { startEdit(null) },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = newPlanModifier
+                                    ) {
+                                        Text(stringResource(R.string.payday_new_replaces))
+                                    }
                                 }
+                                if (saved != null) TextButton(
+                                    onClick = { confirmDelete = true },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                ) { Text(stringResource(R.string.payday_delete)) }
                             }
-                            if (saved != null) TextButton(onClick = { confirmDelete = true }, enabled = !busy,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.payday_delete)) }
                         }
                     } else {
                         if (conflict) item {

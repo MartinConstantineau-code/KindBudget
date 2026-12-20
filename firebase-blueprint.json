@@ -247,7 +247,7 @@
         "personalHomeMode": { "type": "string", "enum": ["FOCUS", "DETAIL"], "description": "Personal-first default to a single next action; detailed home is optional" },
         "showRewardFeedback": { "type": "boolean", "description": "Opt-in celebration animation feedback; token balances remain intact" },
         "defaultCoolingHours": { "type": "integer", "description": "Default Impulse Shield cooling timer duration in hours" },
-        "calmPalette": { "type": "string", "enum": ["SAGE", "SAND", "MIST"], "description": "Selected neurodivergent calm color palette" },
+        "calmPalette": { "type": "string", "enum": ["SAGE", "SAND", "MIST", "LAVENDER", "TERRACOTTA", "FOREST"], "description": "Selected neurodivergent calm color palette" },
         "dyslexiaSpacing": { "type": "boolean", "description": "Generous dyslexia-friendly letter and line spacing" },
         "textScaleLevel": { "type": "integer", "description": "Preferred text size scale tier (0=Normal, 1=Comfy, 2=Large)" },
         "hapticsEnabled": { "type": "boolean", "description": "Gentle tactile haptics on celebrations and milestones" },
@@ -416,7 +416,7 @@
         "userId": { "type": "string" },
         "isUser": { "type": "boolean" },
         "text": { "type": "string" },
-        "actionType": { "type": "string", "enum": ["LOG_SPEND", "IMPULSE_PAUSE", "SAVINGS_DEPOSIT"] },
+        "actionType": { "type": "string", "enum": ["LOG_SPEND", "IMPULSE_PAUSE", "SAVINGS_DEPOSIT", "UPDATE_BUCKET_LIMIT", "UPDATE_MONTHLY_BUDGET"] },
         "actionTitle": { "type": "string" },
         "actionAmount": { "type": "number" },
         "actionCategory": { "type": "string" },
@@ -426,6 +426,45 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
       },
       "required": ["userId", "isUser", "text", "actionExecuted", "sentAtMillis", "createdAt", "updatedAt"]
+    },
+    "CashAccount": {
+      "title": "CashAccount",
+      "description": "Owner-only manually tracked chequing, savings, cash, or credit card balance with payoff reserve tracking",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "accountType": { "type": "string", "enum": ["CHEQUING", "CREDIT_CARD", "SAVINGS", "CASH"] },
+        "balance": { "type": "number" },
+        "creditLimit": { "type": "number" },
+        "defaultAccount": { "type": "boolean" },
+        "lastReconciledAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "accountType", "balance", "creditLimit", "defaultAccount", "lastReconciledAtMillis", "createdAt", "updatedAt"]
+    },
+    "RecurringRule": {
+      "title": "RecurringRule",
+      "description": "Owner-only scheduled recurring bill or paycheck with idempotent period-key auto-logging",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "entryType": { "type": "string", "enum": ["EXPENSE", "INCOME", "REFUND"] },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "accountId": { "type": "string" },
+        "cadence": { "type": "string", "enum": ["WEEKLY", "BIWEEKLY", "SEMIMONTHLY", "MONTHLY"] },
+        "nextDueAtMillis": { "type": "integer" },
+        "autoLogEnabled": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "lastLoggedPeriodKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "amount", "entryType", "categoryId", "categoryName", "accountId", "cadence", "nextDueAtMillis", "autoLogEnabled", "active", "lastLoggedPeriodKey", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -472,6 +511,14 @@
     "/users/{userId}/coachMessages/{messageId}": {
       "schema": { "$ref": "#/entities/CoachChatEntry" },
       "description": "User's persisted Calm Money Coach chatbot conversation history"
+    },
+    "/users/{userId}/cashAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/CashAccount" },
+      "description": "User's manually tracked chequing, savings, cash, and credit card balances"
+    },
+    "/users/{userId}/recurringRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/RecurringRule" },
+      "description": "User's scheduled auto-logging recurring bills and paychecks"
     }
   }
 }
