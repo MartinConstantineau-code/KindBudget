@@ -50,7 +50,8 @@ main = (java / "MainActivity.kt").read_text()
 home = (java / "ui/screens/TodayHomeScreen.kt").read_text()
 assert "PersonalForecastScreen(" in main and "forecastState?.takeIf { it.serverConfirmed }" in main
 assert "HomeNextAction.REVIEW_FORECAST -> onReviewForecast()" in home
-assert home.index("if (toolsExpanded)") < home.index("HomeTool(R.string.forecast_title")
+assert home.index("visible = toolsExpanded") < home.index("R.string.forecast_title")
+assert "home_forecast" in home
 assert "onOpenForecast = { openForecast() }" in main
 print(f"PASS: {len(en)} bilingual forecast strings, placeholders and screen references")
 print(f"PASS: {len(keys)} owner-scoped fields with matching schema/rules, date bounds, exact-cent limits and isolated repository")

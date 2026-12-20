@@ -148,6 +148,9 @@ fun TodayHomeScreen(
     modifier: Modifier = Modifier,
     paydayReviewDue: Boolean = false,
     onRetrySync: () -> Unit = {},
+    forecastReviewDue: Boolean = false,
+    onOpenForecast: () -> Unit = {},
+    onReviewForecast: () -> Unit = onOpenForecast,
     cashAccounts: List<CashAccount> = emptyList(),
     recurringRules: List<RecurringRule> = emptyList(),
     quickPins: List<HomeQuickPin> = HomeQuickPin.defaultPins,
@@ -159,7 +162,7 @@ fun TodayHomeScreen(
     val focus = HomeFocusPolicy.isFocusHome(state.profile.personalHomeMode)
     val hasPlan = HomeFocusPolicy.hasPlan(state.totalMonthlyBudget)
     val urgentCount = state.radarSummary.urgentCount
-    val next = HomeFocusPolicy.nextAction(hasPlan, urgentCount, state.remainingThisMonth, paydayReviewDue)
+    val next = HomeFocusPolicy.nextAction(hasPlan, urgentCount, state.remainingThisMonth, paydayReviewDue, forecastReviewDue)
     val accountSummary = remember(cashAccounts) { computeAccountSummary(cashAccounts) }
     val nextPayday = remember(recurringRules) { findNextPayday(recurringRules) }
     val paydayDailyPace = remember(state.remainingThisMonth, state.daysLeftInMonth, nextPayday) {
@@ -178,6 +181,7 @@ fun TodayHomeScreen(
         HomeNextAction.SET_PLAN -> R.string.personal_set_plan
         HomeNextAction.REVIEW_SPENDING -> R.string.personal_review_spending
         HomeNextAction.REVIEW_PAYDAY_PLAN -> R.string.payday_review_due
+        HomeNextAction.REVIEW_FORECAST -> R.string.forecast_review_due
         HomeNextAction.LOG_ACTIVITY -> R.string.personal_log_activity
     }
     val primaryActionDetail = when (next) {
@@ -185,6 +189,7 @@ fun TodayHomeScreen(
         HomeNextAction.SET_PLAN -> stringResource(R.string.personal_set_plan_hint)
         HomeNextAction.REVIEW_SPENDING -> stringResource(R.string.personal_review_spending_hint)
         HomeNextAction.REVIEW_PAYDAY_PLAN -> stringResource(R.string.payday_review_due_hint)
+        HomeNextAction.REVIEW_FORECAST -> stringResource(R.string.forecast_review_hint)
         HomeNextAction.LOG_ACTIVITY -> stringResource(R.string.personal_log_hint)
     }
     val primaryActionIcon = when (next) {
@@ -192,6 +197,7 @@ fun TodayHomeScreen(
         HomeNextAction.SET_PLAN -> Icons.Rounded.Tune
         HomeNextAction.REVIEW_SPENDING -> Icons.AutoMirrored.Rounded.ReceiptLong
         HomeNextAction.REVIEW_PAYDAY_PLAN -> Icons.Rounded.CalendarMonth
+        HomeNextAction.REVIEW_FORECAST -> Icons.Rounded.CloudSync
         HomeNextAction.LOG_ACTIVITY -> Icons.Rounded.Add
     }
     val onRunPrimaryAction: () -> Unit = {
@@ -200,6 +206,7 @@ fun TodayHomeScreen(
             HomeNextAction.SET_PLAN -> onOpenBudgetSetup()
             HomeNextAction.REVIEW_SPENDING -> onNavigateToTransactions()
             HomeNextAction.REVIEW_PAYDAY_PLAN -> onOpenFreshStart()
+            HomeNextAction.REVIEW_FORECAST -> onReviewForecast()
             HomeNextAction.LOG_ACTIVITY -> onOpenQuickLog(null)
         }
     }
@@ -1126,6 +1133,12 @@ fun TodayHomeScreen(
                                     ),
                                     onClick = onOpenDailyCheckIn,
                                     tag = "home_daily_checkin_chip"
+                                )
+                                ToolMenuRow(
+                                    icon = Icons.Rounded.CloudSync,
+                                    label = stringResource(R.string.forecast_title),
+                                    onClick = onOpenForecast,
+                                    tag = "home_forecast"
                                 )
                                 ToolMenuRow(
                                     icon = Icons.Rounded.History,
