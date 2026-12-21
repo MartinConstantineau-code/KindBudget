@@ -59,7 +59,7 @@ class SmartDropAiSorter {
                         "categoryName" to Schema.string(description = "Best matching bucket name from the user's existing buckets, or a clean suggested bucket name"),
                         "moodTag" to Schema.enumeration(
                             values = listOf("PLANNED", "ESSENTIAL", "TREAT", "IMPULSE"),
-                            description = "Best fitting gentle mood tag"
+                            description = "PLANNED unless the source explicitly supplies the person's own mood tag; never infer impulse or emotional state from merchant or amount"
                         ),
                         "occurredDateIso" to Schema.string(
                             description = "Date in YYYY-MM-DD format if visible in the source, otherwise null",
@@ -110,9 +110,9 @@ class SmartDropAiSorter {
                 items = Schema.obj(
                     properties = mapOf(
                         "jarName" to Schema.string(description = "Matching existing savings jar name or clean new jar name (e.g. 'Emergency Fund', 'High-Yield Savings')"),
-                        "amount" to Schema.double(description = "Positive deposit amount or current savings balance"),
+                        "amount" to Schema.double(description = "Explicit positive new deposit only; never a balance"),
                         "targetAmount" to Schema.double(
-                            description = "Suggested target goal amount if creating a new jar, otherwise null",
+                            description = "User-stated savings target only; null if missing",
                             nullable = true
                         ),
                         "isNewJar" to Schema.boolean(description = "False if matching an existing savings jar; true if a new jar should be created"),
@@ -218,7 +218,8 @@ class SmartDropAiSorter {
             - Existing Savings Jars: [$jarsContext]
             - Existing Debts: [$debtsContext]
             - Existing Radar Bills/Trials: [$billsContext]
-            - Current Monthly Income Baseline: $${"%.2f".format(state.profile.monthlyIncome)}
+            - Current Monthly Income Baseline: $${"%.2f".format(state.profile.incomeBaselineMonthly)}
+            - Fallback Monthly Plan/Budget: $${"%.2f".format(state.profile.monthlyIncome)}
             - Tax-Aware Mode: ${if (state.profile.taxAwareEnabled) "ON (withholding target ${"%.0f".format(state.profile.taxSetAsidePercent)}%)" else "OFF"}
 
             Sorting & Quality Rules:
@@ -235,7 +236,7 @@ class SmartDropAiSorter {
                - Any recurring subscription, utility bill, rent, phone/internet bill, streaming service, insurance, or free trial belongs in "bills" with its dueDayOfMonth (1..31).
                - If a recurring bill charge ALREADY appeared as a paid transaction in the statement, you may include the past charge in "expenses" AND add the recurring bill in "bills" (if not already in Existing Radar Bills).
             5. SAVINGS:
-               - Only explicit savings deposits or goal contributions go in "savings"; do not import existing balances as new deposits. Match an existing jar name when close (isNewJar=false), otherwise set isNewJar=true with a sensible targetAmount.
+               - Only explicit savings deposits or goal contributions go in "savings"; do not import existing balances as new deposits. Match an existing jar name when close (isNewJar=false), otherwise set isNewJar=true and include targetAmount only if explicitly provided.
             6. DEBTS:
                - Credit card statements showing total balance/APR/minimum payment go in "debts" with isPaymentOnExisting=false.
                - Payments toward an existing debt in the user's Debt Map go in "debts" with isPaymentOnExisting=true.
@@ -288,17 +289,20 @@ class SmartDropAiSorter {
                 val obj = expensesArr.optJSONObject(i) ?: continue
                 val title = obj.optString("title", "").trim().take(80)
                 val amount = obj.optDouble("amount", 0.0)
-                if (title.isEmpty() || amount <= 0.0 || amount > 1_000_000.0) continue
+                if (title.isEmpty() || (runCatching { com.example.finance.BudgetMoney.positiveCents(amount) }.getOrNull() ?: 0L) !in 1L..100_000_000L) continue
 
                 val rawCategory = obj.optString("categoryName", "General").trim().ifEmpty { "General" }.take(40)
                 val matchedBucket = state.budgets.firstOrNull {
                     it.name.equals(rawCategory, ignoreCase = true)
                 }?.name ?: rawCategory
-                val mood = MoodTag.fromRaw(obj.optString("moodTag", MoodTag.PLANNED.name))
+                val mood = MoodTag.PLANNED // A merchant or amount is not the client's emotional state.
                 val iso = if (obj.isNull("occurredDateIso")) null else obj.optString("occurredDateIso", "").trim().takeIf { it.isNotEmpty() }
                 val millis = parseIsoDateToMillis(iso)
+                if (iso != null && runCatching { java.time.LocalDate.parse(iso) }.getOrNull()
+                    ?.let { date -> date.year in 2000..2100 && date <= java.time.LocalDate.now() } != true) continue
                 val note = if (obj.isNull("note")) null else obj.optString("note", "").trim().take(180).takeIf { it.isNotEmpty() }
-                val entryType = TransactionEntryType.fromRaw(obj.optString("entryType", TransactionEntryType.EXPENSE.name))
+                val entryType = TransactionEntryType.entries.firstOrNull { it.name == obj.optString("entryType", TransactionEntryType.EXPENSE.name) }
+                    ?.takeIf { it != TransactionEntryType.TRANSFER } ?: continue
                 val isPreTax = entryType == TransactionEntryType.INCOME && obj.optBoolean("isPreTaxIncome", false)
                 val isDeductible = entryType == TransactionEntryType.EXPENSE && obj.optBoolean("isTaxDeductible", false)
                 val taxCategory = if (!isDeductible || obj.isNull("taxCategory")) {
@@ -316,7 +320,7 @@ class SmartDropAiSorter {
                         existing.title.lowercase().contains(title.lowercase().take(10)) ||
                         title.lowercase().contains(existing.title.lowercase().take(10))
                     val closeInTime = abs(existing.occurredAtMillis - millis) <= 2L * 86_400_000L
-                    sameAmt && similarTitle && closeInTime
+                    sameAmt && similarTitle && closeInTime && existing.parsedEntryType() == entryType
                 }
 
                 expenses.add(
@@ -333,7 +337,7 @@ class SmartDropAiSorter {
                         isTaxDeductible = isDeductible,
                         taxCategory = taxCategory,
                         isLikelyDuplicate = isExistingDuplicate,
-                        selected = !isExistingDuplicate
+                        selected = !isExistingDuplicate && (iso != null || sourceSummary.contains("Pasted Note", true))
                     )
                 )
             }
@@ -379,12 +383,7 @@ class SmartDropAiSorter {
                 val amount = obj.optDouble("amount", 0.0)
                 if (jarName.isEmpty() || amount <= 0.0 || amount > 10_000_000.0) continue
 
-                val matchedGoal = state.savingsGoals.firstOrNull {
-                    it.name.equals(jarName, ignoreCase = true) ||
-                        it.name.lowercase().contains(jarName.lowercase()) ||
-                        jarName.lowercase().contains(it.name.lowercase())
-                }
-                val isNew = matchedGoal == null && obj.optBoolean("isNewJar", true)
+                val matchedGoal = state.savingsGoals.filter { it.name.equals(jarName, ignoreCase = true) }.singleOrNull()
                 val rawTarget = if (obj.isNull("targetAmount")) null else obj.optDouble("targetAmount", 0.0).takeIf { it > 0.0 }
                 val note = if (obj.isNull("note")) null else obj.optString("note", "").trim().take(120).takeIf { it.isNotEmpty() }
 
@@ -392,11 +391,11 @@ class SmartDropAiSorter {
                     SmartDropSavingsDraft(
                         jarName = matchedGoal?.name ?: jarName,
                         amount = amount,
-                        targetAmount = rawTarget ?: if (isNew) maxOf(amount * 2.0, 500.0) else null,
+                        targetAmount = rawTarget,
                         isNewJar = matchedGoal == null,
                         matchedGoalId = matchedGoal?.id,
                         note = note,
-                        selected = true
+                        selected = false
                     )
                 )
             }
@@ -411,12 +410,10 @@ class SmartDropAiSorter {
                 val amount = obj.optDouble("amount", 0.0)
                 if (name.isEmpty() || amount <= 0.0 || amount > 10_000_000.0) continue
 
-                val matchedDebt = state.debts.firstOrNull {
-                    it.name.equals(name, ignoreCase = true) ||
-                        it.name.lowercase().contains(name.lowercase()) ||
-                        name.lowercase().contains(it.name.lowercase())
-                }
-                val isPayment = matchedDebt != null && obj.optBoolean("isPaymentOnExisting", true)
+                val matchedDebt = state.debts.filter { it.name.equals(name, ignoreCase = true) }.singleOrNull()
+                if (obj.optBoolean("isPaymentOnExisting", false) && matchedDebt == null) continue
+                val isPayment = matchedDebt != null && obj.optBoolean("isPaymentOnExisting", false)
+                if (matchedDebt != null && !isPayment) continue // observed balance is not a payment or duplicate debt
                 val apr = obj.optDouble("aprPercent", 0.0).coerceIn(0.0, 100.0)
                 val minPay = obj.optDouble("minimumPayment", 0.0).coerceIn(0.0, 1_000_000.0)
                 val dueDay = obj.optLong("dueDayOfMonth", 15L).coerceIn(1L, 31L)
@@ -430,7 +427,7 @@ class SmartDropAiSorter {
                         dueDayOfMonth = dueDay,
                         isPaymentOnExisting = isPayment,
                         matchedDebtId = matchedDebt?.id,
-                        selected = true
+                        selected = false
                     )
                 )
             }
@@ -452,7 +449,7 @@ class SmartDropAiSorter {
                         name = name,
                         iconKey = iconKey,
                         monthlyLimit = limit,
-                        selected = true
+                        selected = false
                     )
                 )
             }
@@ -463,7 +460,7 @@ class SmartDropAiSorter {
             val label = obj.optString("sourceLabel", "Paycheck").trim().ifEmpty { "Paycheck" }.take(60)
             val amt = obj.optDouble("monthlyAmount", 0.0)
             if (amt > 0.0 && amt <= 10_000_000.0) {
-                SmartDropIncomeDraft(sourceLabel = label, monthlyAmount = amt, selected = true)
+                SmartDropIncomeDraft(sourceLabel = label, monthlyAmount = amt, selected = false)
             } else null
         }
 
@@ -494,9 +491,7 @@ class SmartDropAiSorter {
             }
             val millis = cal.timeInMillis
             // Guard against wild dates far in the future or decades in the past
-            val twoYearsAgo = now - (730L * 86_400_000L)
-            val twoDaysAhead = now + (2L * 86_400_000L)
-            if (millis in twoYearsAgo..twoDaysAhead) millis else now
+            if (cal.get(Calendar.YEAR) >= 2000) millis.coerceAtMost(now) else now
         }.getOrDefault(now)
     }
 

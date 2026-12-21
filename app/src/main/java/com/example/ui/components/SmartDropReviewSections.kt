@@ -388,7 +388,7 @@ private fun ExpenseDraftRow(
                     )
                 }
                 Text(
-                    text = formatShortDate(draft.occurredAtMillis),
+                    text = if (draft.occurredDateIso == null) "Today (assumed — confirm)" else formatShortDate(draft.occurredAtMillis),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
@@ -494,8 +494,8 @@ private fun SavingsDraftRow(
             )
             Text(
                 text = if (draft.isNewJar) {
-                    val target = draft.targetAmount ?: (draft.amount * 2.0)
-                    "Plants new jar (goal ${formatCurrency(target, false)})"
+                    val target = draft.targetAmount
+                    if (target == null) "Needs a goal target — add manually" else "New jar (goal ${formatCurrency(target, false)})"
                 } else {
                     "Adds directly to existing savings jar"
                 },
@@ -539,7 +539,7 @@ private fun DebtDraftRow(
                 overflow = TextOverflow.Ellipsis
             )
             val detail = if (draft.isPaymentOnExisting) {
-                "Payment toward existing debt"
+                "Full recorded balance reduction today; use Debt Plan for a split"
             } else {
                 buildString {
                     append("New debt")

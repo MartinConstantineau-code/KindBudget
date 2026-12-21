@@ -77,7 +77,8 @@ data class SmartDropPlan(
     val savings: List<SmartDropSavingsDraft> = emptyList(),
     val debts: List<SmartDropDebtDraft> = emptyList(),
     val suggestedBuckets: List<SmartDropBucketDraft> = emptyList(),
-    val incomeUpdate: SmartDropIncomeDraft? = null
+    val incomeUpdate: SmartDropIncomeDraft? = null,
+    val operationId: String = UUID.randomUUID().toString()
 ) {
     val totalDiscoveredCount: Int
         get() = expenses.size + bills.size + savings.size + debts.size + suggestedBuckets.size +

@@ -75,6 +75,7 @@ fun PersonalForecastScreen(
     var delete by remember { mutableStateOf(false) }
     var olderOpen by remember { mutableStateOf(false) }
     var opening by remember(uid, today) { mutableStateOf("") }
+    var useSchedules by remember(uid, today) { mutableStateOf(false) }
     var horizon by remember(uid) { mutableIntStateOf(30) }
     var selections by remember(uid, today, horizon) { mutableStateOf(emptySet<String>()) }
     var refsOpen by remember { mutableStateOf(false) }
@@ -154,23 +155,30 @@ fun PersonalForecastScreen(
     }
 
     // Explicit dated references, not automatic monthly budget or balance deductions.
-    val references = remember(state.reminders, state.debts, today, horizon) {
+    val references = remember(state.reminders, state.debts, state.transactions, today, horizon) {
         val month = YearMonth.from(today)
         val bills = state.reminders.filterNot { it.isFreeTrial }.mapNotNull {
             val cents = existingAmountCents(it.amount) ?: return@mapNotNull null
-            val handled = runCatching { YearMonth.parse(it.lastHandledMonthKey) }.getOrNull()
-                ?: month.takeIf { _ -> it.handled && it.lastHandledMonthKey.isBlank() }
+            val handled = month.takeIf { _ -> state.upcomingBillsThisMonth.none { bill -> bill.id == it.id } }
+                ?: runCatching { YearMonth.parse(it.lastHandledMonthKey) }.getOrNull()
             RecurringObligation(it.id, it.name, ObligationKind.BILL, it.dueDayOfMonth.toInt(), cents, listOfNotNull(handled).toSet())
         }
-        val debts = state.debts.filter { !it.paidOff && it.currentBalance > 0.0 }.mapNotNull {
-            val cents = existingAmountCents(minOf(it.minimumPayment, it.currentBalance)) ?: return@mapNotNull null
-            RecurringObligation(it.id, it.name, ObligationKind.DEBT_MINIMUM, it.dueDayOfMonth.toInt(), cents)
-        }
-        PaydayObligations.references(today, through, bills + debts)
+        (PaydayObligations.references(today, through, bills) +
+            com.example.finance.PersonalCashPlan.debtReferences(state.debts, state.transactions, state.asOfMillis, through)).sortedBy { it.date }
     }
     fun refKey(ref: DatedObligation) = "${ref.key}:${ref.source.amountCents}"
     val includedRefs = references.filter { refKey(it) in selections }
-    val flows = upcoming.map(PersonalForecast::eventFlow) + includedRefs.map { PersonalForecast.referenceFlow(it, today) }
+    val scheduledFlows = if (useSchedules && state.scheduleSyncStatus == FinancialSyncStatus.CONFIRMED) {
+        com.example.finance.PersonalCashPlan.scheduledFlows(state.schedules, today, through).filterNot { flow ->
+            // A manually selected obligation may describe the same monthly schedule.
+            val rule = state.schedules.firstOrNull { flow.key.startsWith("schedule:${it.id}:") }
+            rule != null && includedRefs.any { ref -> maxOf(today, ref.date) == flow.date &&
+                ref.source.name.equals(rule.title, true) && ref.source.amountCents == flow.amountCents } ||
+                rule != null && upcoming.any { event -> event.date == flow.date && event.title.equals(rule.title, true) &&
+                    event.amountCents == flow.amountCents && (event.kind == ForecastKind.INCOME) == flow.incoming }
+        }
+    } else emptyList()
+    val flows = upcoming.map(PersonalForecast::eventFlow) + includedRefs.map { PersonalForecast.referenceFlow(it, today) } + scheduledFlows
     val input = parseOpeningCents(opening)?.let { CashAssumptions(today, horizon, it, flows) }
     LaunchedEffect(input, confirmed, mainConfirmed) {
         if (calculated != null && (!confirmed || !mainConfirmed || calculated != input)) {
@@ -318,6 +326,17 @@ fun PersonalForecastScreen(
                         PlannerPage.CASH -> {
                             item {
                                 Text(stringResource(R.string.forecast_cash_hint))
+                                val observed = state.cashPosition.openingSpendableCents
+                                OutlinedButton(onClick = {
+                                    if (observed != null) opening = paydayAmountInput(observed)
+                                    selections = references.map(::refKey).toSet()
+                                    useSchedules = state.scheduleSyncStatus == FinancialSyncStatus.CONFIRMED
+                                }, enabled = mainConfirmed && (observed != null || references.isNotEmpty() ||
+                                    state.scheduleSyncStatus == FinancialSyncStatus.CONFIRMED && state.schedules.isNotEmpty()),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                    Text(stringResource(R.string.forecast_prefill_tracked))
+                                }
+                                Text(stringResource(R.string.forecast_prefill_hint), style = MaterialTheme.typography.bodySmall)
                                 OutlinedTextField(opening, { if (it.length <= 20) opening = it }, singleLine = true,
                                     label = { Text(stringResource(R.string.forecast_opening)) },
                                     isError = opening.isNotBlank() && input == null,
@@ -332,8 +351,16 @@ fun PersonalForecastScreen(
                             item {
                                 Text(stringResource(R.string.forecast_through, forecastDate(through)))
                                 Text(stringResource(R.string.forecast_items_count, upcoming.size))
+                                SelectRow(stringResource(R.string.forecast_use_schedules), useSchedules,
+                                    state.scheduleSyncStatus == FinancialSyncStatus.CONFIRMED) { useSchedules = !useSchedules }
+                                if (useSchedules) Text(stringResource(R.string.forecast_schedule_count, scheduledFlows.size))
                                 TextButton(onClick = { assumptionsOpen = !assumptionsOpen }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                                     Text(stringResource(if (assumptionsOpen) R.string.forecast_hide_assumptions else R.string.forecast_show_assumptions))
+                                }
+                                if (assumptionsOpen && useSchedules) scheduledFlows.forEach { flow ->
+                                    val title = state.schedules.firstOrNull { flow.key.startsWith("schedule:${it.id}:") }?.title ?: ""
+                                    Text(stringResource(R.string.forecast_assumption_line, title, forecastDate(flow.date),
+                                        registeredCurrency(if (flow.incoming) flow.amountCents else -flow.amountCents)))
                                 }
                                 if (assumptionsOpen) upcoming.forEach { e ->
                                     Text(stringResource(R.string.forecast_assumption_line, e.title, forecastDate(e.date),

@@ -435,7 +435,7 @@ class ScreenGlanceService : Service() {
             this, 5103, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(if (snapshotReady) R.string.coach_notification_snapshot_ready else R.string.coach_screen_active))
             .setContentText(getString(if (snapshotReady) R.string.coach_notification_snapshot_text else R.string.coach_notification_capture_text))
             .setOngoing(true)

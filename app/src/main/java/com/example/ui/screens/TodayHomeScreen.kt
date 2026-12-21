@@ -165,7 +165,8 @@ fun TodayHomeScreen(
     val urgentCount = state.radarSummary.urgentCount
     val next = HomeFocusPolicy.nextAction(hasPlan, urgentCount, state.remainingThisMonth, paydayReviewDue, forecastReviewDue)
     val accountSummary = remember(cashAccounts) { computeAccountSummary(cashAccounts) }
-    val nextPayday = remember(recurringRules) { findNextPayday(recurringRules) }
+    val nextPayday = if (state.scheduleSyncStatus == com.example.data.FinancialSyncStatus.CONFIRMED)
+        findNextPayday(recurringRules, state.asOfMillis) else null
     var toolsExpanded by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
     var planDetails by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
     var repeatFavorite by remember { mutableStateOf<FavoriteSpendTemplate?>(null) }
@@ -467,7 +468,7 @@ fun TodayHomeScreen(
                             }
                         }
 
-                        if (state.hasValidEstimate) {
+                        if (state.confirmedEstimate) {
                             Text(
                                 text = formatCurrency(state.safeToSpendToday),
                                 style = MaterialTheme.typography.displayLarge,
@@ -476,7 +477,8 @@ fun TodayHomeScreen(
                                 modifier = Modifier.testTag("home_daily_budget_amount")
                             )
                             Text(
-                                text = stringResource(R.string.personal_budget_estimate),
+                                text = stringResource(if (state.cashPosition.availableCents != null)
+                                    R.string.personal_budget_cash_capped else R.string.personal_budget_estimate),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = extended.onHero.copy(alpha = 0.85f)
                             )

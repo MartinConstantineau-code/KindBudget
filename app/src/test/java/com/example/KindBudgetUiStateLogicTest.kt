@@ -33,7 +33,8 @@ class KindBudgetUiStateLogicTest {
         debts: List<DebtItem> = emptyList(),
         impulseItems: List<ImpulseItem> = emptyList(),
         reminders: List<SubscriptionReminder> = emptyList(),
-        debtStrategy: DebtStrategy = DebtStrategy.SNOWBALL
+        debtStrategy: DebtStrategy = DebtStrategy.SNOWBALL,
+        asOfMillis: Long = System.currentTimeMillis()
     ) = KindBudgetUiState.Ready(
         profile = profile,
         budgets = budgets,
@@ -42,7 +43,8 @@ class KindBudgetUiStateLogicTest {
         debts = debts,
         impulseItems = impulseItems,
         reminders = reminders,
-        debtStrategy = debtStrategy
+        debtStrategy = debtStrategy,
+        asOfMillis = asOfMillis
     )
 
     @Test
@@ -148,7 +150,7 @@ class KindBudgetUiStateLogicTest {
         // Category net spent & unspent room
         assertEquals(160.0, state.spentForCategory(groceries), 0.01)
         assertEquals(240.0, state.spentForCategory(dining), 0.01)
-        assertEquals(400.0, state.unspentBucketRoom, 0.01) // (500-160) + (300-240)
+        assertEquals(220.0, state.unspentBucketRoom, 0.01) // capped by whole-plan room
 
         // Budget limit cues surface Dining (80% -> APPROACHING), not Groceries (32%)
         assertEquals(1, state.budgetLimitCues.size)
@@ -226,8 +228,8 @@ class KindBudgetUiStateLogicTest {
     }
 
     @Test
-    fun freshStart_resetsCurrentCycleWithoutErasingYtdTaxWriteOffs() {
-        val now = System.currentTimeMillis()
+    fun freshStart_preservesCurrentMonthAndYtdHistory() {
+        val now = Calendar.getInstance().apply { set(2026, Calendar.MAY, 10, 12, 0, 0) }.timeInMillis
         val twoHoursAgo = now - TimeUnit.HOURS.toMillis(2)
         val oneHourAgo = now - TimeUnit.HOURS.toMillis(1)
 
@@ -252,12 +254,13 @@ class KindBudgetUiStateLogicTest {
                 freshStartMillis = oneHourAgo,
                 taxAwareEnabled = true
             ),
-            transactions = listOf(beforeReset, afterReset)
+            transactions = listOf(beforeReset, afterReset),
+            asOfMillis = now
         )
 
-        // Only afterReset counts in the fresh-started cycle
-        assertEquals(1, state.thisMonthTransactions.size)
-        assertEquals(35.0, state.totalSpentThisMonth, 0.01)
+        // Fresh Start changes the routine, not financial history.
+        assertEquals(2, state.thisMonthTransactions.size)
+        assertEquals(80.0, state.totalSpentThisMonth, 0.01)
 
         // Both still count in YTD tax deductions (when both are within current year)
         if (twoHoursAgo >= state.yearStartMillis) {

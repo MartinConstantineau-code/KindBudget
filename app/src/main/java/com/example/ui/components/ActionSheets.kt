@@ -428,7 +428,12 @@ fun QuickSpendLogSheet(
                                 fontWeight = FontWeight.SemiBold
                             )
                             val reserveAmt = if (isPreTaxIncome && parsedAmount != null && parsedAmount > 0.0) {
-                                parsedAmount * (taxSetAsidePercent / 100.0)
+                                com.example.finance.BudgetMoney.dollars(
+                                    com.example.finance.BudgetMoney.reserve(
+                                        com.example.finance.BudgetMoney.cents(parsedAmount),
+                                        taxSetAsidePercent
+                                    )
+                                )
                             } else 0.0
                             Text(
                                 text = when {

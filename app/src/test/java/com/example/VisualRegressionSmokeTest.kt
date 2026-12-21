@@ -175,7 +175,7 @@ class VisualRegressionSmokeTest {
                 onOpenCalmSettings = {},
                 onSelectDebtStrategy = {},
                 onAddDebt = { _, _, _, _, _, _ -> },
-                onLogDebtPayment = { _, _, _, _, _ -> },
+                onLogDebtPayment = { _, _, _, _, _, _ -> },
                 onDeleteDebt = {}
             )
         }

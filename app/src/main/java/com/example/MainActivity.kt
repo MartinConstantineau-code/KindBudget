@@ -856,7 +856,7 @@ private fun KindBudgetAuthenticatedShell(
                                 previewLowStim = null
                                 viewModel.skipOnboardingWizard()
                             },
-                            onComplete = { palette, dyslexia, lowStim, income, cadence, hours, seedBuckets, jarName, jarTarget ->
+                            onComplete = { palette, dyslexia, lowStim, income, incomeBaseline, cadence, hours, seedBuckets, jarName, jarTarget ->
                                 localOnboardingDismissed = true
                                 previewPalette = null
                                 previewDyslexia = null
@@ -866,6 +866,7 @@ private fun KindBudgetAuthenticatedShell(
                                     dyslexiaSpacing = dyslexia,
                                     lowStimMode = lowStim,
                                     monthlyIncome = income,
+                                    incomeBaselineMonthly = incomeBaseline,
                                     paydayCadence = cadence,
                                     defaultCoolingHours = hours,
                                     loadStarterBuckets = seedBuckets,
@@ -965,6 +966,7 @@ private fun KindBudgetAuthenticatedShell(
                             },
                             onToggleReserveBills = { viewModel.updateReserveBillsInSafeToSpend(it) },
                             onUpdateMonthlyIncome = { viewModel.updateMonthlyIncome(it) },
+                            onUpdateIncomeBaseline = { viewModel.updateIncomeBaseline(it) },
                             onUpdateDefaultCoolingHours = { viewModel.updateDefaultCoolingHours(it) },
                             onToggleGentleReminders = { viewModel.updateGentleRemindersEnabled(it) },
                             onSendTestReminder = {
@@ -1367,15 +1369,17 @@ private fun KindBudgetAuthenticatedShell(
                                                         onAddDebt = { name, orig, curr, apr, minPay, due ->
                                                             viewModel.addDebt(name, orig, curr, apr, minPay, due)
                                                         },
-                                                        onLogDebtPayment = { debt, amt, fromAccountId, budgetCategoryId, budgetCategoryName ->
+                                                        onLogDebtPayment = { debt, amt, fromAccountId, budgetCategoryId, budgetCategoryName, reduction ->
                                                             viewModel.logDebtPayment(
                                                                 debt = debt,
                                                                 paymentAmount = amt,
                                                                 fromAccountId = fromAccountId,
                                                                 budgetCategoryId = budgetCategoryId,
-                                                                budgetCategoryName = budgetCategoryName
+                                                                budgetCategoryName = budgetCategoryName,
+                                                                balanceReductionAmount = reduction
                                                             )
                                                         },
+                                                        onRecordDebtStatement = { debt, closed, due, min -> viewModel.recordDebtStatement(debt, closed, due, min) },
                                                         onDeleteDebt = { viewModel.deleteDebt(it) },
                                                         undoStack = undoStack,
                                                         redoStack = redoStack,

@@ -103,6 +103,17 @@ test("UserProfile: owner can create, update preferences, award tokens, unlock an
     })
   );
 
+  // Actual income baseline is optional and separate from the legacy monthly-plan field.
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).update({
+    incomeBaselineMonthly: 3100.25, updatedAt: pastTimestamp(950),
+  }));
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({
+    incomeBaselineMonthly: -1, updatedAt: pastTimestamp(940),
+  }));
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({
+    incomeBaselineMonthly: "3100", updatedAt: pastTimestamp(930),
+  }));
+
   // Canadian province is optional, owner-set, and never an arbitrary value.
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).update({
     canadianProvinceCode: "QC", updatedAt: pastTimestamp(900),
@@ -887,6 +898,29 @@ test("Coach reviewed impulse pause: one card and one valid cooling record", asyn
   assert.equal((await card.get()).data().actionExecuted, true);
 });
 
+test("Credit card issuer credits remain signed and owner-only", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = pastTimestamp(5000);
+  const account = aliceDb.collection("users").doc(ALICE_UID).collection("cashAccounts").doc("card_credit");
+  const payload = {
+    userId: ALICE_UID,
+    name: "Visa",
+    accountType: "CREDIT_CARD",
+    balance: -30.0,
+    creditLimit: 3000.0,
+    defaultAccount: false,
+    lastReconciledAtMillis: 1,
+    createdAt: created,
+    updatedAt: created,
+  };
+  await assertSucceeds(account.set(payload));
+  await assertSucceeds(account.update({ balance: 20.0, updatedAt: pastTimestamp(900) }));
+  await assertSucceeds(account.update({ balance: -5.25, updatedAt: pastTimestamp(800) }));
+  await assertFails(account.update({ balance: -10000000.01, updatedAt: pastTimestamp(700) }));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("cashAccounts").doc("card_credit").get());
+});
+
 test("Linked account transactions: schema accepts atomic balance linkage and keeps account identity immutable", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = pastTimestamp(5000);
@@ -1002,4 +1036,136 @@ test("Linked account transactions: schema accepts atomic balance linkage and kee
     createdAt: created,
     updatedAt: created,
   }));
+});
+
+test("Debt statement dates and explicit balance reduction must be internally consistent", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const user = db.collection("users").doc(ALICE_UID);
+  const created = pastTimestamp(5000);
+  const debt = {
+    userId: ALICE_UID, name: "Card", originalBalance: 1000, currentBalance: 600,
+    aprPercent: 20, minimumPayment: 50, dueDayOfMonth: 21, paidOff: false,
+    createdAt: created, updatedAt: created,
+    statementClosedEpochDay: 20700, statementDueEpochDay: 20725,
+  };
+  await assertSucceeds(user.collection("debts").doc("d1").set(debt));
+  await assertFails(user.collection("debts").doc("bad").set({...debt, statementDueEpochDay: 20699}));
+  await assertFails(user.collection("debts").doc("bad2").set({...debt, statementDueEpochDay: 20800}));
+  const payment = {
+    userId: ALICE_UID, title: "Debt payment", amount: 50, categoryId: "transfer", categoryName: "Transfer",
+    moodTag: "PLANNED", entryType: "TRANSFER", occurredAtMillis: Date.now()-1000,
+    createdAt: created, updatedAt: created, linkedDebtId: "d1", debtBalanceReductionCents: 3500,
+  };
+  await assertSucceeds(user.collection("transactions").doc("p1").set(payment));
+  await assertFails(user.collection("transactions").doc("p2").set({...payment, debtBalanceReductionCents: 5001}));
+  await assertFails(user.collection("transactions").doc("p3").set({...payment, debtBalanceReductionCents: -1}));
+  await assertFails(user.collection("transactions").doc("p1").update({debtBalanceReductionCents: 3000}));
+});
+
+test("Atomic import receipt is owner-scoped and immutable except one undo transition", async () => {
+  const firebase = require("firebase/compat/app");
+  require("firebase/compat/firestore");
+  const stamp = () => firebase.firestore.FieldValue.serverTimestamp();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ref = alice.collection("users").doc(ALICE_UID).collection("smartDropReceipts").doc("receipt1");
+  const row = {fingerprint: "a".repeat(64), createdAt: stamp(), undone: false, changes: [{collection: "transactions", id: "sd_receipt1_tx", created: true, before: null}],
+    expenses: 1, bills: 0, savings: 0, debts: 0, buckets: 0, income: false};
+  const txRef = alice.collection("users").doc(ALICE_UID).collection("transactions").doc("sd_receipt1_tx");
+  const transaction = {userId: ALICE_UID,title: "Lunch",amount: 12.50,categoryId: "general",categoryName: "General",
+    moodTag: "PLANNED",occurredAtMillis: Date.now()-1000,createdAt: stamp(),updatedAt: stamp()};
+  const invalidBatch = alice.batch();
+  invalidBatch.set(ref,row);
+  invalidBatch.set(txRef,{...transaction,amount: -1});
+  await assertFails(invalidBatch.commit());
+  if ((await ref.get()).exists) throw new Error("Receipt committed without valid transaction");
+  const batch = alice.batch();
+  batch.set(ref,row);
+  batch.set(txRef,transaction);
+  await assertSucceeds(batch.commit());
+  await assertFails(bob.collection("users").doc(ALICE_UID).collection("smartDropReceipts").doc("receipt1").get());
+  await assertFails(ref.set(row)); // replay can't overwrite existing receipt
+  await assertFails(ref.update({expenses: 2}));
+  await assertSucceeds(ref.update({undone: true, undoneAt: stamp()}));
+  await assertFails(ref.update({undone: false}));
+  await assertFails(ref.delete());
+});
+
+test("Shared server timestamp sentinel resolves identically for atomic receipt freshness checks", async () => {
+  const firebase = require("firebase/compat/app");
+  require("firebase/compat/firestore");
+  const stamp = firebase.firestore.FieldValue.serverTimestamp();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const user = alice.collection("users").doc(ALICE_UID);
+  const receiptRef = user.collection("smartDropReceipts").doc("timestamp_receipt");
+  const txRef = user.collection("transactions").doc("sd_timestamp_receipt_tx");
+  const batch = alice.batch();
+  batch.set(receiptRef, {
+    fingerprint: "b".repeat(64), createdAt: stamp, undone: false,
+    changes: [{collection: "transactions", id: "sd_timestamp_receipt_tx", created: true, before: null}],
+    expenses: 1, bills: 0, savings: 0, debts: 0, buckets: 0, income: false,
+  });
+  batch.set(txRef, {
+    userId: ALICE_UID, title: "Lunch", amount: 12.5, categoryId: "general", categoryName: "General",
+    moodTag: "PLANNED", entryType: "EXPENSE", occurredAtMillis: Date.now() - 1000,
+    createdAt: stamp, updatedAt: stamp,
+  });
+  await assertSucceeds(batch.commit());
+  const receiptStamp = (await receiptRef.get()).get("createdAt");
+  const transactionStamp = (await txRef.get()).get("updatedAt");
+  if (!receiptStamp.isEqual(transactionStamp)) {
+    throw new Error(`server timestamps differ: receipt=${receiptStamp.toMillis()} transaction=${transactionStamp.toMillis()}`);
+  }
+});
+
+test("Operation journals are immutable owner-scoped batch receipts with validated shape", async () => {
+  const firebase = require("firebase/compat/app");
+  require("firebase/compat/firestore");
+  const stamp = () => firebase.firestore.FieldValue.serverTimestamp();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const user = alice.collection("users").doc(ALICE_UID);
+  const journal = user.collection("operationJournals").doc("batchop_valid");
+  const validJournal = {
+    userId: ALICE_UID,
+    kind: "transaction_batch",
+    itemCount: 1,
+    payloadHash: "c".repeat(64),
+    createdAt: stamp(),
+  };
+
+  await assertFails(bob.collection("users").doc(ALICE_UID).collection("operationJournals").doc("batchop_valid").set(validJournal));
+  await assertFails(journal.set({...validJournal, itemCount: 0}));
+  await assertFails(journal.set({...validJournal, itemCount: 101}));
+  await assertFails(journal.set({...validJournal, payloadHash: "not-a-sha256"}));
+  await assertFails(journal.set({...validJournal, kind: "other"}));
+  await assertFails(journal.set({...validJournal, extra: true}));
+
+  await assertSucceeds(user.set(validProfilePayload(ALICE_UID)));
+  const transactionRef = user.collection("transactions").doc("batch_valid_tx");
+  const batch = alice.batch();
+  batch.set(journal, validJournal);
+  batch.update(user, {
+    sparkTokens: 40,
+    totalTokensEarned: 40,
+    updatedAt: stamp(),
+  });
+  batch.set(transactionRef, {
+    userId: ALICE_UID,
+    title: "Lunch",
+    amount: 12.5,
+    categoryId: "general",
+    categoryName: "General",
+    moodTag: "PLANNED",
+    entryType: "EXPENSE",
+    occurredAtMillis: Date.now() - 1000,
+    createdAt: stamp(),
+    updatedAt: stamp(),
+  });
+  await assertSucceeds(batch.commit());
+  await assertSucceeds(journal.get());
+  await assertFails(bob.collection("users").doc(ALICE_UID).collection("operationJournals").doc("batchop_valid").get());
+  await assertFails(journal.set(validJournal));
+  await assertFails(journal.update({itemCount: 2}));
+  await assertFails(journal.delete());
 });

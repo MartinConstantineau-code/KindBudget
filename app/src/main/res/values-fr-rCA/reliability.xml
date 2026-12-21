@@ -12,4 +12,5 @@
     <string name="widget_safe_to_spend_eyebrow">Budget quotidien estimé</string>
     <string name="widget_default_amount">—</string>
     <string name="widget_default_subtitle">Ouvrir KindBudget pour actualiser</string>
+    <string name="backup_linked_conflict">Les soldes, activités ou opérations récurrentes liés ne peuvent pas être restaurés ensemble en toute sécurité. Les données existantes ne sont pas remplacées. Vérifiez les éléments liés ou utilisez une sauvegarde complète.</string>
 </resources>

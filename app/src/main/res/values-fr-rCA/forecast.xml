@@ -83,4 +83,8 @@
     <string name="forecast_tax_hint">Une réserve prévue n’est ni un calcul ni un paiement d’impôt.</string>
     <string name="forecast_sync">En attente des données confirmées. Les estimations et modifications sont suspendues.</string>
     <string name="forecast_load_failed">Impossible de charger les éléments prévus confirmés.</string>
+    <string name="forecast_prefill_tracked">Utiliser les données suivies</string>
+    <string name="forecast_prefill_hint">Préremplit les liquidités rapprochées récemment après les réserves pour cartes et épargne non couverte, ainsi que les factures et échéances connues. Vérifiez les hypothèses; ce n’est pas un solde bancaire.</string>
+    <string name="forecast_use_schedules">Inclure les revenus et dépenses prévus</string>
+    <string name="forecast_schedule_count">Opérations prévues incluses : %1$d</string>
 </resources>

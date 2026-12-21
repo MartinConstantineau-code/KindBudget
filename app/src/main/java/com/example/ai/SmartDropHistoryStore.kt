@@ -8,7 +8,8 @@ import java.util.UUID
 
 data class SmartDropDeltaRecord(
     val id: String,
-    val amount: Double
+    val amount: Double,
+    val linkedTransactionId: String? = null
 )
 
 data class SmartDropBatchRecord(
@@ -24,7 +25,8 @@ data class SmartDropBatchRecord(
     val createdDebtIds: List<String> = emptyList(),
     val savingsDepositDeltas: List<SmartDropDeltaRecord> = emptyList(),
     val debtPaymentDeltas: List<SmartDropDeltaRecord> = emptyList(),
-    val previousMonthlyIncome: Double? = null
+    val previousMonthlyIncome: Double? = null,
+    val atomicReceipt: Boolean = false
 )
 
 /**
@@ -74,6 +76,7 @@ class SmartDropHistoryStore(context: Context) {
         put("sourceSummary", r.sourceSummary)
         put("breakdownLine", r.breakdownLine)
         put("totalItems", r.totalItems)
+        put("atomicReceipt", r.atomicReceipt)
         put("createdTransactionIds", JSONArray(r.createdTransactionIds))
         put("createdReminderIds", JSONArray(r.createdReminderIds))
         put("createdBucketIds", JSONArray(r.createdBucketIds))
@@ -83,7 +86,7 @@ class SmartDropHistoryStore(context: Context) {
             "savingsDepositDeltas",
             JSONArray().apply {
                 r.savingsDepositDeltas.forEach { d ->
-                    put(JSONObject().apply { put("id", d.id); put("amount", d.amount) })
+                    put(JSONObject().apply { put("id", d.id); put("amount", d.amount); d.linkedTransactionId?.let { put("linkedTransactionId", it) } })
                 }
             }
         )
@@ -91,7 +94,7 @@ class SmartDropHistoryStore(context: Context) {
             "debtPaymentDeltas",
             JSONArray().apply {
                 r.debtPaymentDeltas.forEach { d ->
-                    put(JSONObject().apply { put("id", d.id); put("amount", d.amount) })
+                    put(JSONObject().apply { put("id", d.id); put("amount", d.amount); d.linkedTransactionId?.let { put("linkedTransactionId", it) } })
                 }
             }
         )
@@ -106,6 +109,7 @@ class SmartDropHistoryStore(context: Context) {
         sourceSummary = obj.optString("sourceSummary", "Smart Drop"),
         breakdownLine = obj.optString("breakdownLine", ""),
         totalItems = obj.optInt("totalItems", 0),
+        atomicReceipt = obj.optBoolean("atomicReceipt", false),
         createdTransactionIds = readStringList(obj.optJSONArray("createdTransactionIds")),
         createdReminderIds = readStringList(obj.optJSONArray("createdReminderIds")),
         createdBucketIds = readStringList(obj.optJSONArray("createdBucketIds")),
@@ -136,7 +140,7 @@ class SmartDropHistoryStore(context: Context) {
                 val id = o.optString("id", "").trim()
                 val amount = o.optDouble("amount", 0.0)
                 if (id.isNotEmpty() && amount > 0.0) {
-                    add(SmartDropDeltaRecord(id, amount))
+                    add(SmartDropDeltaRecord(id, amount, o.optString("linkedTransactionId", "").takeIf { it.isNotBlank() }))
                 }
             }
         }

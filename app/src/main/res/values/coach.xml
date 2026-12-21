@@ -157,4 +157,5 @@
     <string name="coach_account_label">Account (updates balance)</string>
     <string name="coach_account_none">Budget only</string>
     <string name="coach_account_selected">Account: %1$s</string>
+    <string name="coach_allocation_note">Bookkeeping allocation only — no bank transfer is made.</string>
 </resources>

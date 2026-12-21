@@ -29,8 +29,7 @@
         <item quantity="other">%1$d records restored. Existing records were kept.</item>
     </plurals>
     <string name="backup_partial">Restore did not finish or could not be confirmed. Some batches may have been saved. Re-check and resume safely without re-selecting the file.</string>
-    <string name="backup_rolled_back">Restore did not finish. All %1$d newly added records were rolled back so your account stays clean. You can re-check and resume below.</string>
-    <string name="backup_partial_counts">Restore did not finish. %1$d added records were rolled back, and %2$d could not be rolled back. Re-check and resume safely below.</string>
+    <string name="backup_partial_created">Restore did not finish. Confirmed additions kept: %1$d. Other writes may still need verification. Re-preview the same backup before retrying.</string>
     <string name="backup_resume_review">Re-check &amp; resume</string>
     <string name="backup_cancel">Cancel</string>
 </resources>

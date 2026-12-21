@@ -164,4 +164,5 @@
     <string name="coach_account_label">Compte (met à jour le solde)</string>
     <string name="coach_account_none">Budget seulement</string>
     <string name="coach_account_selected">Compte : %1$s</string>
+    <string name="coach_allocation_note">Allocation comptable seulement — aucun virement bancaire n’est effectué.</string>
 </resources>

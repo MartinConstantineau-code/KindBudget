@@ -29,25 +29,29 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
     private fun rulesCollection(userId: String) =
         db.collection("users").document(userId).collection("recurringRules")
 
-    fun observeRules(userId: String): Flow<List<RecurringRule>> =
+    fun observeRules(userId: String): Flow<List<RecurringRule>> = observeRulesSnapshot(userId).map { it.value }
+
+    fun observeRulesSnapshot(userId: String): Flow<FinancialSnapshot<List<RecurringRule>>> =
         rulesCollection(userId)
             .orderBy("nextDueAtMillis", Query.Direction.ASCENDING)
             .snapshots(MetadataChanges.INCLUDE)
             .map { snapshot ->
-                snapshot.documents.mapNotNull { doc ->
+                val value = snapshot.documents.mapNotNull { doc ->
                     doc.toObject(RecurringRule::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
+                FinancialSnapshot(value, snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())
             }
             .catch { error ->
                 Log.w(TAG, "Recurring rules stream paused", error)
-                emit(emptyList())
+                emit(FinancialSnapshot(emptyList(), true, false))
             }
 
 
     /** One-shot rules read for background auto-log workers; unlike the UI stream, errors are not hidden. */
     suspend fun getRulesOnce(userId: String): List<RecurringRule> {
         requireUserId()
-        return rulesCollection(userId).get().await().documents.mapNotNull { doc ->
+        require(requireUserId() == userId)
+        return rulesCollection(userId).get(com.google.firebase.firestore.Source.SERVER).await().documents.mapNotNull { doc ->
             doc.toObject(RecurringRule::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
         }
     }
@@ -61,7 +65,7 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
         accountId: String,
         cadence: RecurringCadence,
         nextDueAtMillis: Long,
-        autoLogEnabled: Boolean = true
+        autoLogEnabled: Boolean = false
     ): String {
         val uid = requireUserId()
         val cleanTitle = title.trim().take(80)

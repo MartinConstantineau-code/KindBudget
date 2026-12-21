@@ -83,4 +83,8 @@
     <string name="forecast_tax_hint">A planning reserve is not a tax calculation or payment.</string>
     <string name="forecast_sync">Waiting for confirmed records. Estimates and changes are paused.</string>
     <string name="forecast_load_failed">Could not load confirmed planned items.</string>
+    <string name="forecast_prefill_tracked">Use tracked information</string>
+    <string name="forecast_prefill_hint">Prefills recently reconciled cash after card and uncovered savings reserves, plus tracked bills and schedules when available. Review the assumptions; this is not a bank balance.</string>
+    <string name="forecast_use_schedules">Include expected scheduled income and expenses</string>
+    <string name="forecast_schedule_count">Scheduled occurrences included: %1$d</string>
 </resources>

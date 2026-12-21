@@ -66,8 +66,6 @@ import com.example.data.MoodTag
 import com.example.ui.ReceiptScanUiState
 import com.example.ui.ReceiptSplitEntry
 import com.example.ui.theme.LocalKindBudgetColors
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 private data class EditableSplitRow(
     val rowId: Int,
@@ -121,11 +119,14 @@ fun ReceiptScannerSheet(
         val secondBucket = budgets.firstOrNull {
             !it.name.equals(firstBucket, ignoreCase = true)
         }?.name ?: "General"
-        val firstHalf = ((total / 2.0) * 100.0).roundToInt() / 100.0
-        val secondHalf = ((total - firstHalf).coerceAtLeast(0.0) * 100.0).roundToInt() / 100.0
+        val totalCents = com.example.finance.BudgetMoney.positiveCents(total)
+        val firstCents = (totalCents + 1L) / 2L
+        val secondCents = totalCents - firstCents
+        val firstHalf = com.example.finance.BudgetMoney.dollars(firstCents)
+        val secondHalf = com.example.finance.BudgetMoney.dollars(secondCents)
         splitRows = listOf(
-            EditableSplitRow(1, firstBucket, if (firstHalf > 0.0) "%.2f".format(firstHalf) else ""),
-            EditableSplitRow(2, secondBucket, if (secondHalf > 0.0) "%.2f".format(secondHalf) else "")
+            EditableSplitRow(1, firstBucket, if (firstCents > 0L) "%.2f".format(firstHalf) else ""),
+            EditableSplitRow(2, secondBucket, if (secondCents > 0L) "%.2f".format(secondHalf) else "")
         )
         nextRowId = 3
     }
@@ -403,9 +404,15 @@ fun ReceiptScannerSheet(
                         )
                     }
 
+                    val splitSumCents = splitRows.fold(0L) { sum, row ->
+                        parseCanadianAmount(row.amountText)?.let { sum + com.example.finance.BudgetMoney.cents(it) } ?: sum
+                    }
+                    val parsedAmountCents = runCatching { com.example.finance.BudgetMoney.cents(parsedAmount) }.getOrDefault(0L)
+                    val remainingCents = parsedAmountCents - splitSumCents
+                    val splitSum = com.example.finance.BudgetMoney.dollars(splitSumCents)
+                    val remaining = com.example.finance.BudgetMoney.dollars(remainingCents)
+
                     if (splitMode && budgets.size >= 2) {
-                        val splitSum = splitRows.sumOf { parseCanadianAmount(it.amountText) ?: 0.0 }
-                        val remaining = parsedAmount - splitSum
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant,
@@ -428,15 +435,15 @@ fun ReceiptScannerSheet(
                                     Text(
                                         text = when {
                                             parsedAmount <= 0.0 -> "Enter amounts"
-                                            abs(remaining) < 0.01 -> "Matches total"
-                                            remaining > 0.0 -> "${formatCurrency(remaining)} left"
-                                            else -> "${formatCurrency(abs(remaining))} over"
+                                            remainingCents == 0L -> "Matches total"
+                                            remainingCents > 0L -> "${formatCurrency(remaining)} left"
+                                            else -> "${formatCurrency(kotlin.math.abs(remaining))} over"
                                         },
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = when {
-                                            abs(remaining) < 0.01 -> MaterialTheme.colorScheme.primary
-                                            remaining < 0.0 -> extended.gentleAlert
+                                            remainingCents == 0L -> MaterialTheme.colorScheme.primary
+                                            remainingCents < 0L -> extended.gentleAlert
                                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                                         }
                                     )
@@ -512,7 +519,7 @@ fun ReceiptScannerSheet(
                                             val suggestedBucket = budgets.firstOrNull {
                                                 it.name.lowercase() !in usedNames
                                             }?.name ?: budgets.first().name
-                                            val prefill = if (remaining > 0.01) "%.2f".format(remaining) else ""
+                                            val prefill = if (remainingCents > 0L) "%.2f".format(remaining) else ""
                                             splitRows = splitRows + EditableSplitRow(
                                                 rowId = nextRowId,
                                                 categoryName = suggestedBucket,
@@ -592,7 +599,7 @@ fun ReceiptScannerSheet(
                         }
                     }
                     val canConfirm = if (splitMode) {
-                        merchant.isNotBlank() && validSplitEntries.size >= 2
+                        merchant.isNotBlank() && validSplitEntries.size >= 2 && remainingCents == 0L
                     } else {
                         merchant.isNotBlank() && parsedAmount > 0.0
                     }

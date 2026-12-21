@@ -123,10 +123,12 @@ fun GoalsDebtScreen(
         amount: Double,
         fromAccountId: String?,
         budgetCategoryId: String?,
-        budgetCategoryName: String?
+        budgetCategoryName: String?,
+        balanceReduction: Double
     ) -> Unit,
-    onDeleteDebt: (debtId: String) -> Unit,
     modifier: Modifier = Modifier,
+    onRecordDebtStatement: (DebtItem, Long, Long, Double) -> Unit = { _, _, _, _ -> },
+    onDeleteDebt: (debtId: String) -> Unit,
     undoStack: List<UndoRecord> = emptyList(),
     redoStack: List<UndoRecord> = emptyList(),
     isApplyingUndoRedo: Boolean = false,
@@ -143,6 +145,7 @@ fun GoalsDebtScreen(
     var customDepositGoal by remember { mutableStateOf<SavingsGoal?>(null) }
     var showAddDebtDialog by remember { mutableStateOf(false) }
     var payingDebt by remember { mutableStateOf<DebtItem?>(null) }
+    var statementDebt by remember { mutableStateOf<DebtItem?>(null) }
     var showSavingsSimulator by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
 
     var registeredOpen by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
@@ -592,6 +595,8 @@ fun GoalsDebtScreen(
                             debt = debt,
                             isTopPriority = index == 0 && !debt.paidOff,
                             onPay = { payingDebt = debt },
+                            minimum = com.example.finance.PersonalCashPlan.debtMinimum(debt, state.transactions, state.asOfMillis),
+                            onStatement = { statementDebt = debt },
                             onDelete = { onDeleteDebt(debt.id) }
                         )
                     }
@@ -638,16 +643,24 @@ fun GoalsDebtScreen(
     payingDebt?.let { debt ->
         DebtPaymentDialog(
             debt = debt,
+            suggestedMinimum = com.example.finance.PersonalCashPlan.outstandingMinimum(debt, state.transactions, state.asOfMillis)?.let { it / 100.0 },
             sourceAccounts = cashAccounts.filter { !it.parsedType().isLiability },
             defaultAccountId = defaultAccountId,
             budgets = state.budgets,
             onDismiss = { payingDebt = null },
-            onConfirm = { amt, fromAccountId, budgetCategoryId, budgetCategoryName ->
-                onLogDebtPayment(debt, amt, fromAccountId, budgetCategoryId, budgetCategoryName)
+            onConfirm = { amt, fromAccountId, budgetCategoryId, budgetCategoryName, reduction ->
+                onLogDebtPayment(debt, amt, fromAccountId, budgetCategoryId, budgetCategoryName, reduction)
                 payingDebt = null
             }
         )
     }
+    statementDebt?.let { debt ->
+        DebtStatementDialog(debt, onDismiss = { statementDebt = null }) { closed, due, min ->
+            onRecordDebtStatement(debt, closed, due, min)
+            statementDebt = null
+        }
+    }
+
 }
 
 
@@ -657,10 +670,12 @@ private fun DebtCard(
     debt: DebtItem,
     isTopPriority: Boolean,
     onPay: () -> Unit,
+    minimum: com.example.finance.PersonalCashPlan.DebtMinimum?,
+    onStatement: () -> Unit,
     onDelete: () -> Unit
 ) {
     val extended = LocalKindBudgetColors.current
-    val daysUntilDue = daysUntilDayOfMonth(debt.dueDayOfMonth)
+    val daysUntilDue = minimum?.let { java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), it.due).toInt().coerceAtLeast(0) } ?: daysUntilDayOfMonth(debt.dueDayOfMonth)
     val paidPct = (debt.paidFraction() * 100f).toInt()
 
     Surface(
@@ -779,10 +794,12 @@ private fun DebtCard(
                     Text(
                         text = if (debt.paidOff) {
                             stringResource(R.string.ui_debt_zero_balance_done)
-                        } else if (daysUntilDue == 0) {
-                            stringResource(R.string.ui_debt_due_today_format, ordinalDay(debt.dueDayOfMonth))
+                        } else if (minimum?.refreshNeeded == true) {
+                            stringResource(R.string.ui_debt_statement_refresh)
+                        } else if (minimum?.statementBased == true) {
+                            stringResource(R.string.ui_debt_statement_due, minimum.due.toString())
                         } else {
-                            stringResource(R.string.ui_debt_due_in_days_format, ordinalDay(debt.dueDayOfMonth), daysUntilDue)
+                            stringResource(R.string.ui_debt_due_estimate)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (!debt.paidOff && daysUntilDue <= 5) extended.gentleAlert else MaterialTheme.colorScheme.onSurfaceVariant
@@ -800,6 +817,11 @@ private fun DebtCard(
                         Text(stringResource(R.string.ui_log_payment))
                     }
                 }
+            }
+            if (!debt.paidOff) {
+                TextButton(onClick = onStatement) { Text(stringResource(R.string.ui_debt_record_statement)) }
+                if (minimum != null) Text(stringResource(R.string.ui_debt_min_remaining, formatCurrency(minimum.remainingCents / 100.0)),
+                    style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -1189,6 +1211,7 @@ private fun AmountInputDialog(
 @Composable
 private fun DebtPaymentDialog(
     debt: DebtItem,
+    suggestedMinimum: Double?,
     sourceAccounts: List<CashAccount>,
     defaultAccountId: String?,
     budgets: List<BudgetCategory>,
@@ -1197,11 +1220,14 @@ private fun DebtPaymentDialog(
         amount: Double,
         fromAccountId: String?,
         budgetCategoryId: String?,
-        budgetCategoryName: String?
+        budgetCategoryName: String?,
+        balanceReduction: Double
     ) -> Unit
 ) {
     val initialAmount = remember(debt.id) {
         val suggested = when {
+            suggestedMinimum != null && suggestedMinimum > 0.0 -> suggestedMinimum.coerceAtMost(debt.currentBalance)
+            suggestedMinimum == 0.0 -> 0.0
             debt.minimumPayment > 0.0 -> debt.minimumPayment.coerceAtMost(debt.currentBalance)
             debt.currentBalance > 0.0 -> debt.currentBalance
             else -> 0.0
@@ -1209,6 +1235,8 @@ private fun DebtPaymentDialog(
         if (suggested > 0.0) "%.2f".format(suggested) else ""
     }
     var amountText by remember(debt.id) { mutableStateOf(initialAmount) }
+    var separateReduction by remember(debt.id) { mutableStateOf(false) }
+    var reductionText by remember(debt.id) { mutableStateOf("") }
     var selectedAccountId by remember(debt.id, sourceAccounts, defaultAccountId) {
         mutableStateOf(
             defaultAccountId?.takeIf { id -> sourceAccounts.any { it.id == id } }
@@ -1218,8 +1246,9 @@ private fun DebtPaymentDialog(
     var selectedBudget by remember(debt.id, budgets) { mutableStateOf(budgets.firstOrNull()) }
 
     val amount = parseCanadianAmount(amountText)
-    val exceedsBalance = amount != null && amount > debt.currentBalance + 0.0001
-    val valid = amount != null && amount > 0.0 && !exceedsBalance && (!countInBudget || selectedBudget != null)
+    val reduction = if (separateReduction) parseCanadianAmount(reductionText) else amount
+    val exceedsBalance = reduction != null && reduction > debt.currentBalance + 0.0001
+    val valid = amount != null && amount > 0.0 && reduction != null && reduction >= 0 && reduction <= amount && !exceedsBalance && (!countInBudget || selectedBudget != null)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1250,6 +1279,17 @@ private fun DebtPaymentDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .toggleable(value = separateReduction, role = Role.Checkbox, onValueChange = { separateReduction = it })) {
+                    Checkbox(checked = separateReduction, onCheckedChange = null)
+                    Text(stringResource(R.string.ui_debt_split_payment))
+                }
+                if (separateReduction) OutlinedTextField(reductionText, { reductionText = it },
+                    label = { Text(stringResource(R.string.ui_debt_balance_reduction)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.ui_debt_split_hint), style = MaterialTheme.typography.bodySmall)
                 if (sourceAccounts.isNotEmpty()) {
                     Text(
                         text = stringResource(R.string.ui_debt_from_account_label),
@@ -1330,7 +1370,7 @@ private fun DebtPaymentDialog(
                 onClick = {
                     val parsed = amount ?: return@Button
                     val bucket = if (countInBudget) selectedBudget else null
-                    onConfirm(parsed, selectedAccountId, bucket?.id, bucket?.name)
+                    onConfirm(parsed, selectedAccountId, bucket?.id, bucket?.name, requireNotNull(reduction))
                 },
                 enabled = valid,
                 modifier = Modifier.heightIn(min = 48.dp)
@@ -1345,4 +1385,26 @@ private fun DebtPaymentDialog(
             ) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
+}
+
+@Composable
+private fun DebtStatementDialog(debt: DebtItem, onDismiss: () -> Unit, onSave: (Long, Long, Double) -> Unit) {
+    var closed by remember(debt.id) { mutableStateOf(debt.statementClosedEpochDay?.let { java.time.LocalDate.ofEpochDay(it).toString() }.orEmpty()) }
+    var due by remember(debt.id) { mutableStateOf(debt.statementDueEpochDay?.let { java.time.LocalDate.ofEpochDay(it).toString() }.orEmpty()) }
+    var min by remember(debt.id) { mutableStateOf(debt.minimumPayment.toString()) }
+    val c = runCatching { java.time.LocalDate.parse(closed).toEpochDay() }.getOrNull()
+    val d = runCatching { java.time.LocalDate.parse(due).toEpochDay() }.getOrNull()
+    val m = parseCanadianAmount(min)
+    val valid = c != null && d != null && m != null && c in 10957L..java.time.LocalDate.now().toEpochDay() &&
+        d > c && d <= c + 90 && m >= 0 && m <= 1_000_000
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.ui_debt_record_statement)) },
+        text = { Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.ui_debt_statement_hint))
+            OutlinedTextField(closed, { closed = it }, label = { Text(stringResource(R.string.ui_debt_statement_closed)) }, singleLine = true)
+            OutlinedTextField(due, { due = it }, label = { Text(stringResource(R.string.ui_debt_statement_due_input)) }, singleLine = true)
+            OutlinedTextField(min, { min = it }, label = { Text(stringResource(R.string.ui_debt_statement_minimum)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        } }, confirmButton = { Button(enabled = valid, onClick = { onSave(requireNotNull(c), requireNotNull(d), requireNotNull(m)) }) {
+            Text(stringResource(R.string.ui_save))
+        } }, dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) } })
 }
