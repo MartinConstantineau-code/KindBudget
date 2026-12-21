@@ -106,5 +106,4 @@
   <string name="home_payday_today">Jour de paie</string>
   <string name="home_days_to_payday">Paie dans %1$d j</string>
   <string name="home_days_left_short">Reste %1$d j</string>
-  <string name="home_payday_pace_estimate">Rythme de %1$s/j jusqu’à %2$s · %3$s</string>
 </resources>

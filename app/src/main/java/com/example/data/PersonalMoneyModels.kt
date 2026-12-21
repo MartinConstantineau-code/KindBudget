@@ -11,10 +11,8 @@ import java.util.Locale
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToLong
 
 enum class CashAccountType(val label: String, val shortLabel: String) {
     CHEQUING("Chequing", "Chequing"),
@@ -135,6 +133,33 @@ fun applyTransactionToAccountBalance(
 
 fun reverseTransactionAccountDelta(account: CashAccount, deltaCents: Long): Double =
     BudgetMoney.dollars(BudgetMoney.signedCents(account.balance) - deltaCents)
+
+private fun reminderMatchName(raw: String): String =
+    raw.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")
+
+/**
+ * Finds one unambiguous monthly Radar reminder for an exact recurring-bill occurrence.
+ * Matching is deliberately conservative: same normalized visible name, exact cents,
+ * and same calendar due day. Duplicate candidates are never inferred.
+ */
+fun findExactBillReminderMatch(
+    reminders: List<SubscriptionReminder>,
+    title: String,
+    amount: Double,
+    dueAtMillis: Long
+): SubscriptionReminder? {
+    if (title.isBlank() || dueAtMillis <= 0L) return null
+    val amountCents = runCatching { BudgetMoney.exactSignedCents(amount) }.getOrNull()
+        ?.takeIf { it > 0L } ?: return null
+    val wantedName = reminderMatchName(title)
+    val dueDay = localDayOfMonth(dueAtMillis)
+    return reminders.filter { reminder ->
+        !reminder.isFreeTrial &&
+            reminder.dueDayOfMonth.toInt() == dueDay &&
+            reminderMatchName(reminder.name) == wantedName &&
+            runCatching { BudgetMoney.exactSignedCents(reminder.amount) }.getOrNull() == amountCents
+    }.singleOrNull()
+}
 
 enum class RecurringCadence(val label: String, val shortLabel: String) {
     WEEKLY("Weekly", "Weekly"),
@@ -300,25 +325,6 @@ fun findNextPayday(
 }
 
 /**
- * Computes a payday-aware daily Safe-to-Spend estimate when the user has scheduled a paycheck
- * sooner than month-end, while never inflating beyond the remaining budget.
- */
-fun computePaydayAwareDailyPace(
-    remainingThisMonth: Double,
-    daysLeftInMonth: Int,
-    daysUntilNextPayday: Int?
-): Double {
-    if (!remainingThisMonth.isFinite() || remainingThisMonth <= 0.0) return 0.0
-    val safeMonthDays = daysLeftInMonth.coerceAtLeast(1)
-    val windowDays = if (daysUntilNextPayday != null && daysUntilNextPayday in 0 until safeMonthDays) {
-        (daysUntilNextPayday + 1).coerceAtLeast(1)
-    } else {
-        safeMonthDays
-    }
-    return roundCents(remainingThisMonth / windowDays.toDouble())
-}
-
-/**
  * Returns rules that are due on or before today (local end-of-day) and have not yet logged for their due date.
  */
 fun findDueAutoLogRules(
@@ -334,10 +340,4 @@ fun findDueAutoLogRules(
             startOfLocalDayMillis(rule.nextDueAtMillis) <= todayStart &&
             rule.lastLoggedPeriodKey != recurringPeriodKey(rule.nextDueAtMillis)
     }
-}
-
-private fun roundCents(value: Double): Double {
-    if (!value.isFinite()) return 0.0
-    val rounded = (value * 100.0).roundToLong() / 100.0
-    return if (abs(rounded) < 0.005) 0.0 else rounded
 }

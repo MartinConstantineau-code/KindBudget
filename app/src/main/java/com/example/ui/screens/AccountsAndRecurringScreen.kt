@@ -81,8 +81,10 @@ import com.example.data.CashAccount
 import com.example.data.CashAccountType
 import com.example.data.RecurringCadence
 import com.example.data.RecurringRule
+import com.example.data.SubscriptionReminder
 import com.example.data.TransactionEntryType
 import com.example.data.computeAccountSummary
+import com.example.data.findExactBillReminderMatch
 import com.example.data.findNextPayday
 import com.example.data.noonOfLocalDayMillis
 import com.example.ui.components.CalmProgressBar
@@ -101,6 +103,7 @@ import java.util.Calendar
 fun AccountsAndRecurringScreen(
     accounts: List<CashAccount>,
     recurringRules: List<RecurringRule>,
+    reminders: List<SubscriptionReminder>,
     budgets: List<BudgetCategory>,
     onAddAccount: (name: String, type: CashAccountType, balance: Double, creditLimit: Double) -> Unit,
     onReconcileAccount: (account: CashAccount, actualBalance: Double, logAdjustment: Boolean) -> Unit,
@@ -400,7 +403,11 @@ fun AccountsAndRecurringScreen(
                                             color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                         Text(
-                                            text = "${nextPayday.title} • ${formatCurrency(nextPayday.amount)} • synced to Home Safe-to-Spend",
+                                            text = stringResource(
+                                                R.string.ui_payday_home_countdown_format,
+                                                nextPayday.title,
+                                                formatCurrency(nextPayday.amount)
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                                         )
@@ -452,6 +459,10 @@ fun AccountsAndRecurringScreen(
                             RecurringRuleCard(
                                 rule = rule,
                                 accountName = accounts.firstOrNull { it.id == rule.accountId }?.name,
+                                radarMatchName = if (rule.parsedEntryType() == TransactionEntryType.EXPENSE &&
+                                    rule.parsedCadence() == RecurringCadence.MONTHLY) {
+                                    findExactBillReminderMatch(reminders, rule.title, rule.amount, rule.nextDueAtMillis)?.name
+                                } else null,
                                 onToggleAutoLog = { onToggleRecurringAutoLog(rule, it) },
                                 onLogNow = { onLogRecurringNow(rule) },
                                 onSkip = { onSkipRecurring(rule) },
@@ -555,6 +566,7 @@ fun AccountsAndRecurringScreen(
         AddRecurringRuleDialog(
             budgets = budgets,
             accounts = accounts,
+            reminders = reminders,
             onDismiss = { showAddRecurringDialog = false },
             onSave = { title, amt, type, catId, catName, acctId, cadence, nextDue, autoLog ->
                 onAddRecurringRule(title, amt, type, catId, catName, acctId, cadence, nextDue, autoLog)
@@ -705,6 +717,7 @@ private fun AccountCard(
 private fun RecurringRuleCard(
     rule: RecurringRule,
     accountName: String?,
+    radarMatchName: String?,
     onToggleAutoLog: (Boolean) -> Unit,
     onLogNow: () -> Unit,
     onSkip: () -> Unit,
@@ -750,6 +763,13 @@ private fun RecurringRuleCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (radarMatchName != null) {
+                        Text(
+                            text = stringResource(R.string.ui_recurring_radar_match_warning, radarMatchName),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
                 Text(
                     text = (if (isIncome) "+" else "") + formatCurrency(rule.amount),
@@ -1018,6 +1038,7 @@ private fun PayCreditCardDialog(
 private fun AddRecurringRuleDialog(
     budgets: List<BudgetCategory>,
     accounts: List<CashAccount>,
+    reminders: List<SubscriptionReminder>,
     onDismiss: () -> Unit,
     onSave: (
         title: String,
@@ -1058,6 +1079,11 @@ private fun AddRecurringRuleDialog(
         rawNextDueMillis
     }
     val valid = title.trim().isNotEmpty() && amount != null && amount > 0.0
+    val radarMatch = remember(reminders, title, amount, nextDueMillis, entryType, cadence) {
+        if (entryType == TransactionEntryType.EXPENSE && cadence == RecurringCadence.MONTHLY && amount != null) {
+            findExactBillReminderMatch(reminders, title, amount, nextDueMillis)
+        } else null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1121,6 +1147,13 @@ private fun AddRecurringRuleDialog(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (radarMatch != null) {
+                    Text(
+                        text = stringResource(R.string.ui_recurring_radar_match_warning, radarMatch.name),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0 to "Today", 1 to "Tomorrow", 3 to "In 3d", 7 to "In 7d", 14 to "In 14d").forEach { (d, label) ->
                         FilterChip(
