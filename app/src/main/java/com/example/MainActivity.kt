@@ -865,6 +865,7 @@ private fun KindBudgetAuthenticatedShell(
                         AccountsAndRecurringScreen(
                             accounts = cashAccounts,
                             recurringRules = recurringRules,
+                            reminders = current.reminders,
                             budgets = current.budgets,
                             initialTab = accountsInitialTab,
                             onAddAccount = { name, type, balance, creditLimit ->

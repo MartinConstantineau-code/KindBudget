@@ -93,7 +93,6 @@ import com.example.data.SavingsGoal
 import com.example.data.SpendTransaction
 import com.example.data.TransactionEntryType
 import com.example.data.computeAccountSummary
-import com.example.data.computePaydayAwareDailyPace
 import com.example.data.findNextPayday
 import com.example.finance.CanadianLocale
 import com.example.ui.FavoriteSpendTemplate
@@ -166,13 +165,6 @@ fun TodayHomeScreen(
     val next = HomeFocusPolicy.nextAction(hasPlan, urgentCount, state.remainingThisMonth, paydayReviewDue, forecastReviewDue)
     val accountSummary = remember(cashAccounts) { computeAccountSummary(cashAccounts) }
     val nextPayday = remember(recurringRules) { findNextPayday(recurringRules) }
-    val paydayDailyPace = remember(state.remainingThisMonth, state.daysLeftInMonth, nextPayday) {
-        computePaydayAwareDailyPace(
-            remainingThisMonth = state.remainingThisMonth,
-            daysLeftInMonth = state.daysLeftInMonth,
-            daysUntilNextPayday = nextPayday?.daysUntil
-        )
-    }
     var toolsExpanded by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
     var planDetails by rememberSaveable(state.profile.userId) { mutableStateOf(false) }
     var repeatFavorite by remember { mutableStateOf<FavoriteSpendTemplate?>(null) }
@@ -483,16 +475,7 @@ fun TodayHomeScreen(
                                 modifier = Modifier.testTag("home_daily_budget_amount")
                             )
                             Text(
-                                text = if (nextPayday != null && nextPayday.daysUntil in 1 until state.daysLeftInMonth) {
-                                    stringResource(
-                                        R.string.home_payday_pace_estimate,
-                                        formatCurrency(paydayDailyPace),
-                                        nextPayday.title,
-                                        stringResource(R.string.personal_budget_estimate)
-                                    )
-                                } else {
-                                    stringResource(R.string.personal_budget_estimate)
-                                },
+                                text = stringResource(R.string.personal_budget_estimate),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = extended.onHero.copy(alpha = 0.85f)
                             )

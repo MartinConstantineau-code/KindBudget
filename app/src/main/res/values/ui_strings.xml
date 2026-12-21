@@ -292,4 +292,6 @@
     <string name="ui_pre_tax_badge" formatted="false">Pre-Tax</string>
     <string name="ui_income_badge" formatted="false">Income</string>
     <string name="ui_tax_badge" formatted="false">Tax</string>
+    <string name="ui_recurring_radar_match_warning" formatted="false">Radar also tracks %1$s. Auto-logging doesn’t verify payment — review the Radar bill before marking it handled, or it may be reserved twice.</string>
+    <string name="ui_payday_home_countdown_format" formatted="false">%1$s • %2$s • shown as the Home payday countdown</string>
 </resources>

@@ -15,8 +15,9 @@ import com.example.data.applyTransactionToAccountBalance
 import com.example.data.reverseTransactionAccountDelta
 import com.example.data.transactionAccountBalanceDeltaCents
 import com.example.data.computeAccountSummary
-import com.example.data.computePaydayAwareDailyPace
+import com.example.data.SubscriptionReminder
 import com.example.data.findDueAutoLogRules
+import com.example.data.findExactBillReminderMatch
 import com.example.data.findNextPayday
 import com.example.data.localDayDifference
 import com.example.data.recurringPeriodKey
@@ -204,16 +205,28 @@ class PersonalMoneyFeaturesTest {
         assertNotNull(advancedPayday)
         assertTrue(advancedPayday!!.dueAtMillis >= startOfLocalDayMillis(now))
 
-        // Inclusive of today: 5 days until payday -> 6 days window -> 300 / 6 = 50.00
-        val pace = computePaydayAwareDailyPace(
-            remainingThisMonth = 300.0,
-            daysLeftInMonth = 20,
-            daysUntilNextPayday = 5
-        )
-        assertEquals(50.0, pace, 0.01)
-
         val dueRules = findDueAutoLogRules(listOf(paycheck, dueBill, alreadyLoggedBill), nowMillis = now)
         assertEquals(listOf("r2"), dueRules.map { it.id })
+    }
+
+    @Test
+    fun exactBillReminderMatch_requiresOneExactNameAmountAndDueDay() {
+        val dueAt = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 15, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val reminder = SubscriptionReminder(
+            id = "bill1",
+            name = "Rogers Internet",
+            amount = 79.99,
+            dueDayOfMonth = 15L
+        )
+
+        assertEquals("bill1", findExactBillReminderMatch(listOf(reminder), " rogers   internet ", 79.99, dueAt)?.id)
+        assertNull(findExactBillReminderMatch(listOf(reminder.copy(amount = 79.98)), "Rogers Internet", 79.99, dueAt))
+        assertNull(findExactBillReminderMatch(listOf(reminder.copy(dueDayOfMonth = 16L)), "Rogers Internet", 79.99, dueAt))
+        assertNull(findExactBillReminderMatch(listOf(reminder.copy(isFreeTrial = true)), "Rogers Internet", 79.99, dueAt))
+        assertNull(findExactBillReminderMatch(listOf(reminder, reminder.copy(id = "bill2")), "Rogers Internet", 79.99, dueAt))
     }
 
     @Test

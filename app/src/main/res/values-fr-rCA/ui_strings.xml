@@ -293,4 +293,6 @@
     <string name="ui_pre_tax_badge" formatted="false">Avant impôt</string>
     <string name="ui_income_badge" formatted="false">Revenu</string>
     <string name="ui_tax_badge" formatted="false">Impôt</string>
+    <string name="ui_recurring_radar_match_warning" formatted="false">Le radar suit aussi %1$s. L’enregistrement automatique ne vérifie pas le paiement — examinez la facture avant de la marquer traitée, sinon elle peut être réservée deux fois.</string>
+    <string name="ui_payday_home_countdown_format" formatted="false">%1$s • %2$s • affiché comme compte à rebours de paie</string>
 </resources>
