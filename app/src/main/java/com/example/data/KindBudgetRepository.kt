@@ -1120,28 +1120,105 @@ class KindBudgetRepository(
         }
     }
 
+    data class DebtPaymentOutcome(
+        val paidOff: Boolean,
+        val createdTransactionId: String? = null
+    )
+
     /**
-     * Logs a debt payment and returns true if this payment completely paid off the debt!
+     * Logs a debt payment atomically with optional source account balance debit and/or budget
+     * category tracking, returning whether this payment completely paid off the debt and any
+     * linked transaction ID for atomic Undo.
      */
-    suspend fun logDebtPayment(userId: String, debt: DebtItem, paymentAmount: Double): Result<Boolean> {
+    suspend fun logDebtPayment(
+        userId: String,
+        debt: DebtItem,
+        paymentAmount: Double,
+        fromAccountId: String? = null,
+        budgetCategoryId: String? = null,
+        budgetCategoryName: String? = null
+    ): Result<DebtPaymentOutcome> {
         val path = "users/$userId/debts/${debt.id}"
         return try {
             val uid = requireUserId(userId)
             require(debt.id.isNotBlank()) { "Debt ID is required" }
             val paid = BudgetMoney.positiveCents(paymentAmount)
             require(paid <= 100_000_000L)
+            val cleanAccountId = fromAccountId?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanBudgetId = budgetCategoryId?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanBudgetName = budgetCategoryName?.trim()?.takeIf { it.isNotEmpty() }
+            val hasBudget = cleanBudgetId != null && cleanBudgetName != null
             val ref = userDoc(uid).collection("debts").document(debt.id)
-            val newlyPaidOff = withTimeout(FIRESTORE_TIMEOUT_MS) {
+            val accountRef = cleanAccountId?.let { userDoc(uid).collection("cashAccounts").document(it) }
+            val txRef = if (hasBudget || cleanAccountId != null) {
+                userDoc(uid).collection("transactions").document()
+            } else null
+            val outcome = withTimeout(FIRESTORE_TIMEOUT_MS) {
                 db.runTransaction { tx ->
-                    val current = BudgetMoney.cents(requireNotNull(tx.get(ref).getDouble("currentBalance")))
+                    val debtSnap = tx.get(ref)
+                    val current = BudgetMoney.cents(requireNotNull(debtSnap.getDouble("currentBalance")))
+                    val debtName = debtSnap.getString("name")?.trim()?.takeIf { it.isNotEmpty() } ?: debt.name
                     require(paid <= current) { "Payment exceeds the latest debt balance. Review the amount." }
+                    val account = accountRef?.let { aRef ->
+                        val aSnap = tx.get(aRef)
+                        val loaded = aSnap.takeIf { it.exists() }?.toObject(CashAccount::class.java)
+                            ?: throw IllegalStateException("Selected account no longer exists.")
+                        require(!loaded.parsedType().isLiability) {
+                            "Choose a chequing, savings, or cash account to pay this debt."
+                        }
+                        loaded
+                    }
+                    val updatedAccountCents = account?.let {
+                        val nextCents = BudgetMoney.signedCents(it.balance) - paid
+                        require(kotlin.math.abs(nextCents) <= 1_000_000_000L) { "Account balance is too large." }
+                        nextCents
+                    }
                     val updated = current - paid
-                    tx.update(ref, mapOf("currentBalance" to BudgetMoney.dollars(updated), "paidOff" to (updated == 0L),
-                        "updatedAt" to FieldValue.serverTimestamp()))
-                    updated == 0L
+                    val timestamp = FieldValue.serverTimestamp()
+                    tx.update(
+                        ref,
+                        mapOf(
+                            "currentBalance" to BudgetMoney.dollars(updated),
+                            "paidOff" to (updated == 0L),
+                            "updatedAt" to timestamp
+                        )
+                    )
+                    if (accountRef != null && updatedAccountCents != null) {
+                        tx.update(
+                            accountRef,
+                            mapOf(
+                                "balance" to BudgetMoney.dollars(updatedAccountCents),
+                                "updatedAt" to timestamp
+                            )
+                        )
+                    }
+                    if (txRef != null) {
+                        val entryType = if (hasBudget) TransactionEntryType.EXPENSE else TransactionEntryType.TRANSFER
+                        val txPayload = mutableMapOf<String, Any>(
+                            "userId" to uid,
+                            "title" to "Debt payment: $debtName".take(80),
+                            "amount" to BudgetMoney.dollars(paid),
+                            "categoryId" to (if (hasBudget) cleanBudgetId.take(128) else "transfer"),
+                            "categoryName" to (if (hasBudget) cleanBudgetName.take(40) else "Transfer"),
+                            "moodTag" to MoodTag.PLANNED.name,
+                            "note" to "Logged from Debt Plan",
+                            "occurredAtMillis" to System.currentTimeMillis(),
+                            "entryType" to entryType.name,
+                            "isPreTaxIncome" to false,
+                            "isTaxDeductible" to false,
+                            "createdAt" to timestamp,
+                            "updatedAt" to timestamp
+                        )
+                        if (cleanAccountId != null) {
+                            txPayload["accountId"] = cleanAccountId
+                            txPayload["accountBalanceDeltaCents"] = -paid
+                        }
+                        tx.set(txRef, txPayload)
+                    }
+                    DebtPaymentOutcome(paidOff = updated == 0L, createdTransactionId = txRef?.id)
                 }.await()
             }
-            Result.success(newlyPaidOff)
+            Result.success(outcome)
         } catch (e: TimeoutCancellationException) {
             Result.failure(IllegalStateException("Debt payment timed out — check your connection."))
         } catch (e: CancellationException) {
@@ -1152,19 +1229,51 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun revertDebtPayment(userId: String, debtId: String, amountToAddBack: Double): Result<Unit> {
+    suspend fun revertDebtPayment(
+        userId: String,
+        debtId: String,
+        amountToAddBack: Double,
+        linkedTransactionId: String? = null
+    ): Result<Unit> {
         val path = "users/$userId/debts/$debtId"
         return try {
             val uid = requireUserId(userId)
             val docRef = userDoc(uid).collection("debts").document(debtId)
             val add = BudgetMoney.positiveCents(amountToAddBack)
+            val linkedTxRef = linkedTransactionId?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                userDoc(uid).collection("transactions").document(it)
+            }
             withTimeout(FIRESTORE_TIMEOUT_MS) {
                 db.runTransaction { tx ->
                     val current = BudgetMoney.cents(requireNotNull(tx.get(docRef).getDouble("currentBalance")))
                     require(current <= 1_000_000_000L - add) { "Undo would exceed the debt balance limit." }
+                    val linkedTxSnap = linkedTxRef?.let(tx::get)
+                    val linkedAccountId = linkedTxSnap?.takeIf { it.exists() }?.getString("accountId")?.takeIf { it.isNotBlank() }
+                    val linkedDeltaCents = linkedTxSnap?.takeIf { it.exists() }?.getLong("accountBalanceDeltaCents")
+                    val linkedAccountRef = linkedAccountId?.let { userDoc(uid).collection("cashAccounts").document(it) }
+                    val linkedAccount = linkedAccountRef?.let(tx::get)?.takeIf { it.exists() }?.toObject(CashAccount::class.java)
                     val updated = current + add
-                    tx.update(docRef, mapOf("currentBalance" to BudgetMoney.dollars(updated), "paidOff" to false,
-                        "updatedAt" to FieldValue.serverTimestamp()))
+                    val timestamp = FieldValue.serverTimestamp()
+                    tx.update(
+                        docRef,
+                        mapOf(
+                            "currentBalance" to BudgetMoney.dollars(updated),
+                            "paidOff" to false,
+                            "updatedAt" to timestamp
+                        )
+                    )
+                    if (linkedTxRef != null && linkedTxSnap?.exists() == true) {
+                        tx.delete(linkedTxRef)
+                    }
+                    if (linkedAccountRef != null && linkedAccount != null && linkedDeltaCents != null) {
+                        tx.update(
+                            linkedAccountRef,
+                            mapOf(
+                                "balance" to reverseTransactionAccountDelta(linkedAccount, linkedDeltaCents),
+                                "updatedAt" to timestamp
+                            )
+                        )
+                    }
                 }.await()
             }
             Result.success(Unit)
@@ -1588,18 +1697,45 @@ class KindBudgetRepository(
                         }
                     } else target.name
 
+                    var accountBalanceDeltaCents: Long? = null
                     when (draft.type) {
                         CoachActionType.LOG_SPEND, CoachActionType.IMPULSE_PAUSE -> {
                             val collection = if (draft.type == CoachActionType.LOG_SPEND) "transactions" else "impulseItems"
                             val ref = user.collection(collection).document(actionId)
                             require(!tx.get(ref).exists()) { "This Coach record already exists." }
+                            val selectedAccountRef = if (draft.type == CoachActionType.LOG_SPEND && draft.accountId != null) {
+                                user.collection("cashAccounts").document(draft.accountId)
+                            } else null
+                            val selectedAccount = selectedAccountRef?.let { aRef ->
+                                val snap = tx.get(aRef)
+                                val loaded = snap.takeIf { it.exists() }?.toObject(CashAccount::class.java)
+                                require(loaded != null && loaded.name == draft.accountName) {
+                                    "The selected account changed. Review again."
+                                }
+                                loaded
+                            }
                             if (draft.type == CoachActionType.IMPULSE_PAUSE) {
                                 require(rewardProfile?.exists() == true &&
                                     rewardProfile.getLong("defaultCoolingHours") == draft.coolingHours) {
                                     "The pause duration changed. Review again."
                                 }
                             }
-                            tx.set(ref, coachCreatedRecord(uid, draft, category, now))
+                            if (selectedAccountRef != null && selectedAccount != null) {
+                                val delta = transactionAccountBalanceDeltaCents(
+                                    selectedAccount,
+                                    draft.amount,
+                                    TransactionEntryType.EXPENSE
+                                )
+                                accountBalanceDeltaCents = delta
+                                tx.update(
+                                    selectedAccountRef,
+                                    mapOf(
+                                        "balance" to BudgetMoney.dollars(BudgetMoney.signedCents(selectedAccount.balance) + delta),
+                                        "updatedAt" to timestamp
+                                    )
+                                )
+                            }
+                            tx.set(ref, coachCreatedRecord(uid, draft, category, now, accountBalanceDeltaCents))
                         }
                         CoachActionType.SAVINGS_DEPOSIT -> {
                             val ref = user.collection("savingsGoals").document(target.id)
@@ -1656,7 +1792,7 @@ class KindBudgetRepository(
                             "totalTokensEarned" to total + earned, "updatedAt" to timestamp))
                     }
                     tx.update(messageRef, mapOf("actionExecuted" to true, "updatedAt" to timestamp))
-                    CoachActionReceipt(actionId, now, savingsMajor, savingsGoalCents)
+                    CoachActionReceipt(actionId, now, savingsMajor, savingsGoalCents, accountBalanceDeltaCents)
                 }.await()
             }.let { Result.success(it) }
         } catch (e: TimeoutCancellationException) {
@@ -1669,17 +1805,36 @@ class KindBudgetRepository(
         }
     }
 
-    private fun coachCreatedRecord(uid: String, draft: CoachConfirmation, category: String, now: Long): Map<String, Any> {
+    private fun coachCreatedRecord(
+        uid: String,
+        draft: CoachConfirmation,
+        category: String,
+        now: Long,
+        accountBalanceDeltaCents: Long? = null
+    ): Map<String, Any> {
         val timestamp = FieldValue.serverTimestamp()
         return when (draft.type) {
-            CoachActionType.LOG_SPEND -> mapOf(
-                "userId" to uid, "title" to draft.title.trim(), "amount" to draft.amount,
-                "categoryId" to draft.target.id, "categoryName" to category,
-                "moodTag" to MoodTag.PLANNED.name, "note" to "Logged from Calm Coach",
-                "occurredAtMillis" to now, "entryType" to TransactionEntryType.EXPENSE.name,
-                "isPreTaxIncome" to false, "isTaxDeductible" to false,
-                "createdAt" to timestamp, "updatedAt" to timestamp
-            )
+            CoachActionType.LOG_SPEND -> buildMap {
+                put("userId", uid)
+                put("title", draft.title.trim())
+                put("amount", draft.amount)
+                put("categoryId", draft.target.id)
+                put("categoryName", category)
+                put("moodTag", MoodTag.PLANNED.name)
+                put("note", "Logged from Calm Coach")
+                put("occurredAtMillis", now)
+                put("entryType", TransactionEntryType.EXPENSE.name)
+                put("isPreTaxIncome", false)
+                put("isTaxDeductible", false)
+                if (draft.accountId != null) {
+                    put("accountId", draft.accountId)
+                    if (accountBalanceDeltaCents != null) {
+                        put("accountBalanceDeltaCents", accountBalanceDeltaCents)
+                    }
+                }
+                put("createdAt", timestamp)
+                put("updatedAt", timestamp)
+            }
             CoachActionType.IMPULSE_PAUSE -> mapOf(
                 "userId" to uid, "itemName" to draft.title.trim(), "estimatedPrice" to draft.amount,
                 "categoryName" to category, "reasonOne" to "Paused from Calm Coach",
@@ -1712,7 +1867,19 @@ class KindBudgetRepository(
                         val collection = if (draft.type == CoachActionType.LOG_SPEND) "transactions" else "impulseItems"
                         val ref = user.collection(collection).document(receipt.id)
                         val existing = tx.get(ref)
-                        val expected = coachCreatedRecord(uid, draft, target.name, receipt.occurredAtMillis)
+                        val accountRef = if (draft.type == CoachActionType.LOG_SPEND &&
+                            draft.accountId != null && receipt.accountBalanceDeltaCents != null
+                        ) {
+                            user.collection("cashAccounts").document(draft.accountId)
+                        } else null
+                        val accountSnap = accountRef?.let(tx::get)
+                        val expected = coachCreatedRecord(
+                            uid,
+                            draft,
+                            target.name,
+                            receipt.occurredAtMillis,
+                            receipt.accountBalanceDeltaCents
+                        )
                         if (undo) {
                             require(existing.exists() && expected.filterKeys { it != "createdAt" && it != "updatedAt" }
                                 .all { (key, value) ->
@@ -1721,11 +1888,36 @@ class KindBudgetRepository(
                                     else actual == value
                                 } && existing.data?.keys == expected.keys) { changed }
                             tx.delete(ref)
+                            if (accountRef != null && receipt.accountBalanceDeltaCents != null && accountSnap?.exists() == true) {
+                                val account = accountSnap.toObject(CashAccount::class.java)
+                                if (account != null) {
+                                    tx.update(
+                                        accountRef,
+                                        mapOf(
+                                            "balance" to reverseTransactionAccountDelta(account, receipt.accountBalanceDeltaCents),
+                                            "updatedAt" to FieldValue.serverTimestamp()
+                                        )
+                                    )
+                                }
+                            }
                         } else {
                             require(!existing.exists()) { changed }
                             if (target.id != "general") {
                                 val category = tx.get(user.collection("budgets").document(target.id))
                                 require(category.exists() && category.getString("name") == target.name) { changed }
+                            }
+                            if (accountRef != null && receipt.accountBalanceDeltaCents != null) {
+                                val account = accountSnap?.takeIf { it.exists() }?.toObject(CashAccount::class.java)
+                                require(account != null && account.name == draft.accountName) { changed }
+                                tx.update(
+                                    accountRef,
+                                    mapOf(
+                                        "balance" to BudgetMoney.dollars(
+                                            BudgetMoney.signedCents(account.balance) + receipt.accountBalanceDeltaCents
+                                        ),
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
                             }
                             tx.set(ref, expected)
                         }

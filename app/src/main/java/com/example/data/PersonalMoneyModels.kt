@@ -111,12 +111,12 @@ fun transactionAccountBalanceDeltaCents(
         val owedCents = balanceCents.coerceAtLeast(0L)
         when (entryType) {
             TransactionEntryType.EXPENSE -> owedCents + amountCents
-            TransactionEntryType.REFUND, TransactionEntryType.INCOME ->
+            TransactionEntryType.REFUND, TransactionEntryType.INCOME, TransactionEntryType.TRANSFER ->
                 (owedCents - amountCents).coerceAtLeast(0L)
         }
     } else {
         when (entryType) {
-            TransactionEntryType.EXPENSE -> balanceCents - amountCents
+            TransactionEntryType.EXPENSE, TransactionEntryType.TRANSFER -> balanceCents - amountCents
             TransactionEntryType.REFUND, TransactionEntryType.INCOME -> balanceCents + amountCents
         }
     }

@@ -54,7 +54,10 @@ class RecurringAutoLogReceiver : BroadcastReceiver() {
                             categoryId = rule.categoryId.ifBlank { "general" },
                             categoryName = rule.categoryName.ifBlank { "General" },
                             moodTag = MoodTag.ESSENTIAL,
-                            note = "Auto-logged on schedule (${rule.parsedCadence().shortLabel})",
+                            note = context.applicationContext.getString(
+                                R.string.notif_recurring_auto_note,
+                                rule.parsedCadence().shortLabel
+                            ),
                             occurredAtMillis = rule.nextDueAtMillis,
                             entryType = rule.parsedEntryType(),
                             accountId = rule.accountId.takeIf { it.isNotBlank() },

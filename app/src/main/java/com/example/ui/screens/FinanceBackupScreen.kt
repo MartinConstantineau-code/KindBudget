@@ -33,7 +33,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.BackupPartialRestoreException
 import com.example.data.BackupPreview
+import com.example.data.FinanceBackup
 import com.example.data.FinanceBackupCodec
 import com.example.data.FinanceBackupRepository
 import kotlinx.coroutines.CancellationException
@@ -56,6 +58,7 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
     var repeat by remember(userId) { mutableStateOf("") }
     var bytes by remember(userId) { mutableStateOf<ByteArray?>(null) }
     var preview by remember(userId) { mutableStateOf<BackupPreview?>(null) }
+    var resumableBackup by remember(userId) { mutableStateOf<FinanceBackup?>(null) }
     var busy by remember(userId) { mutableStateOf(false) }
     var confirm by remember(userId) { mutableStateOf(false) }
     var message by remember(userId) { mutableStateOf<String?>(null) }
@@ -66,6 +69,7 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
         passphrase = ""
         repeat = ""
         preview = null
+        resumableBackup = null
         confirm = false
         message = null
         mode = null
@@ -123,6 +127,7 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
                         finally { encrypted.fill(0) }
                     }
                     preview = repository.preview(backup)
+                    resumableBackup = null
                     message = null
                 } catch (e: TimeoutCancellationException) {
                     message = resources.getString(R.string.backup_failed)
@@ -202,6 +207,34 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
             message?.let {
                 Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
                     Text(it, modifier = Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                }
+            }
+            val pendingResume = resumableBackup
+            if (pendingResume != null && !busy && preview == null) {
+                Button(
+                    onClick = {
+                        busy = true
+                        message = null
+                        scope.launch {
+                            try {
+                                mode = BackupMode.RESTORE
+                                preview = repository.preview(pendingResume)
+                                resumableBackup = null
+                            } catch (e: TimeoutCancellationException) {
+                                message = resources.getString(R.string.backup_failed)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                message = resources.getString(R.string.backup_open_failed)
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
+                    Text(stringResource(R.string.backup_resume_review))
                 }
             }
             if (busy) {
@@ -300,11 +333,23 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
                             val count = repository.restore(backup)
                             reset()
                             message = resources.getQuantityString(R.plurals.backup_restored, count, count)
+                        } catch (e: BackupPartialRestoreException) {
+                            resumableBackup = backup
+                            message = when {
+                                e.rolledBackCount > 0 && e.remainingCount == 0 ->
+                                    resources.getString(R.string.backup_rolled_back, e.rolledBackCount)
+                                e.remainingCount > 0 ->
+                                    resources.getString(R.string.backup_partial_counts, e.rolledBackCount, e.remainingCount)
+                                else ->
+                                    resources.getString(R.string.backup_partial)
+                            }
                         } catch (e: TimeoutCancellationException) {
+                            resumableBackup = backup
                             message = resources.getString(R.string.backup_partial)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
+                            resumableBackup = backup
                             message = resources.getString(R.string.backup_partial)
                         } finally { busy = false }
                     }

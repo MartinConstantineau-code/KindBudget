@@ -31,8 +31,6 @@ import kotlin.math.abs
 
 object GentleReminderManager {
     const val CHANNEL_ID = "kindbudget_gentle_nudges"
-    private const val CHANNEL_NAME = "Gentle Nudges"
-    private const val CHANNEL_DESC = "Opt-in, shame-free heads-ups for budget cushions, Impulse Shield timers, upcoming bills, and savings milestones."
 
     private val IMPULSE_REQUEST_CODES = listOf(4101, 4102, 4103)
     private val RADAR_REQUEST_CODES = listOf(4201, 4202, 4203)
@@ -48,17 +46,14 @@ object GentleReminderManager {
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
-        val existing = manager.getNotificationChannel(CHANNEL_ID)
-        if (existing == null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = CHANNEL_DESC
-            }
-            manager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            context.getString(R.string.notif_channel_name),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = context.getString(R.string.notif_channel_desc)
         }
+        manager.createNotificationChannel(channel)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -99,8 +94,8 @@ object GentleReminderManager {
                     alarmManager = alarmManager,
                     requestCode = reqCode,
                     triggerAtMillis = item.unlockAtMillis,
-                    title = "Impulse Shield Complete: ${item.itemName}",
-                    body = "Your cooling pause finished. Still want it, or skip it for +50 Spark Tokens?"
+                    title = context.getString(R.string.notif_impulse_title, item.itemName),
+                    body = context.getString(R.string.notif_impulse_body)
                 )
             }
 
@@ -119,14 +114,17 @@ object GentleReminderManager {
                 } else {
                     now + TimeUnit.HOURS.toMillis(6)
                 }
-                val label = if (alert.kind == RadarKind.FREE_TRIAL) "Free trial heads-up" else "Bill renewal heads-up"
+                val label = context.getString(
+                    if (alert.kind == RadarKind.FREE_TRIAL) R.string.notif_radar_trial_label
+                    else R.string.notif_radar_bill_label
+                )
                 scheduleInexact(
                     context = context,
                     alarmManager = alarmManager,
                     requestCode = reqCode,
                     triggerAtMillis = triggerAt,
-                    title = "$label: ${alert.title}",
-                    body = "${alert.subtitle}. Tap to mark handled & dodge ADHD tax."
+                    title = context.getString(R.string.notif_radar_title, label, alert.title),
+                    body = context.getString(R.string.notif_radar_body, alert.subtitle)
                 )
             }
 
@@ -146,8 +144,14 @@ object GentleReminderManager {
                 alarmManager = alarmManager,
                 requestCode = SAVINGS_CHECKIN_REQUEST_CODE,
                 triggerAtMillis = now + TimeUnit.DAYS.toMillis(3),
-                title = "Gentle wave from ${goal.name}",
-                body = "You're $pct% there — ${formatCurrency(needed, false)} unlocks ${nextMilestone.title} (${nextMilestone.percent}%). No rush, even $5 keeps the spark glowing."
+                title = context.getString(R.string.notif_savings_title, goal.name),
+                body = context.getString(
+                    R.string.notif_savings_body,
+                    pct,
+                    formatCurrency(needed, false),
+                    nextMilestone.title,
+                    nextMilestone.percent
+                )
             )
         }
     }
@@ -194,11 +198,11 @@ object GentleReminderManager {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentTitle("Gentle KindBudget Nudge")
-            .setContentText("You're all set — quiet taps for budget cushions, timers, bills, and savings.")
+            .setContentTitle(context.getString(R.string.notif_test_title))
+            .setContentText(context.getString(R.string.notif_test_short))
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "You're all set — we'll quietly tap your shoulder when a budget bucket nears its cushion, when Impulse Shield timers finish, or when bills and savings milestones approach."
+                    context.getString(R.string.notif_test_big)
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -245,27 +249,29 @@ object GentleReminderManager {
         // Cap simultaneous pings to avoid sensory overload: group if 3+ buckets crossed at once
         if (newlyCrossed.size >= 3) {
             val names = newlyCrossed.take(3).joinToString(", ") { it.bucket.name }
-            val extra = if (newlyCrossed.size > 3) " +${newlyCrossed.size - 3} more" else ""
+            val extra = if (newlyCrossed.size > 3) {
+                context.getString(R.string.notif_budget_group_extra, newlyCrossed.size - 3)
+            } else ""
             postGentleBudgetNotification(
                 context = context,
                 notificationId = BUDGET_GROUP_NOTIFICATION_ID,
-                title = "Gentle cushion check across ${newlyCrossed.size} buckets",
-                body = "$names$extra are nearing their monthly cushion. Zero guilt — tap to pace gently or move room between buckets."
+                title = context.getString(R.string.notif_budget_group_title, newlyCrossed.size),
+                body = context.getString(R.string.notif_budget_group_body, names, extra)
             )
         } else {
             newlyCrossed.forEach { cue ->
                 val title = when (cue.tier) {
-                    BudgetLimitTier.SHIFTED -> "Plan shifted in ${cue.bucket.name} — zero guilt"
-                    BudgetLimitTier.NEAR_CAP -> "Soft cushion check: ${cue.bucket.name}"
-                    BudgetLimitTier.APPROACHING -> "Gentle heads-up: ${cue.bucket.name} (${cue.percent}%)"
+                    BudgetLimitTier.SHIFTED -> context.getString(R.string.notif_budget_shifted_title, cue.bucket.name)
+                    BudgetLimitTier.NEAR_CAP -> context.getString(R.string.notif_budget_near_title, cue.bucket.name)
+                    BudgetLimitTier.APPROACHING -> context.getString(R.string.notif_budget_approaching_title, cue.bucket.name, cue.percent)
                 }
                 val body = when (cue.tier) {
                     BudgetLimitTier.SHIFTED ->
-                        "${cue.bucket.name} went ${formatCurrency(abs(cue.remaining), false)} past target. Tap to borrow room from another bucket in 1 tap."
+                        context.getString(R.string.notif_budget_shifted_body, cue.bucket.name, formatCurrency(abs(cue.remaining), false))
                     BudgetLimitTier.NEAR_CAP ->
-                        "${cue.bucket.name} has ${formatCurrency(cue.remaining.coerceAtLeast(0.0), false)} left this month — slow down or shift room gently."
+                        context.getString(R.string.notif_budget_near_body, cue.bucket.name, formatCurrency(cue.remaining.coerceAtLeast(0.0), false))
                     BudgetLimitTier.APPROACHING ->
-                        "You've got ${formatCurrency(cue.remaining, false)} left in ${cue.bucket.name} this month — plenty of room to pace comfortably."
+                        context.getString(R.string.notif_budget_approaching_body, formatCurrency(cue.remaining, false), cue.bucket.name)
                 }
                 val stableId = BUDGET_GROUP_NOTIFICATION_ID + 1 + (cue.bucket.id.hashCode() and 0x3FF)
                 postGentleBudgetNotification(

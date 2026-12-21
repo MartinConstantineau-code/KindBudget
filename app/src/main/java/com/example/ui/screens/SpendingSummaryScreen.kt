@@ -221,7 +221,10 @@ fun InsightsSectionColumn(
 
     val categorySlices = remember(windowTransactions, state.budgets, chartPalette) {
         val grouped = windowTransactions
-            .filter { it.parsedEntryType() != TransactionEntryType.INCOME }
+            .filter {
+                val type = it.parsedEntryType()
+                type == TransactionEntryType.EXPENSE || type == TransactionEntryType.REFUND
+            }
             .groupBy { it.categoryName.ifBlank { "General" } }
             .mapValues { (_, list) ->
                 val exp = list.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
@@ -673,7 +676,10 @@ fun SpendingSummaryScreen(
     // Category slices for gentle donut chart (net of refunds, excluding income)
     val categorySlices = remember(windowTransactions, state.budgets, chartPalette) {
         val grouped = windowTransactions
-            .filter { it.parsedEntryType() != TransactionEntryType.INCOME }
+            .filter {
+                val type = it.parsedEntryType()
+                type == TransactionEntryType.EXPENSE || type == TransactionEntryType.REFUND
+            }
             .groupBy { it.categoryName.ifBlank { "General" } }
             .mapValues { (_, list) ->
                 val exp = list.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }

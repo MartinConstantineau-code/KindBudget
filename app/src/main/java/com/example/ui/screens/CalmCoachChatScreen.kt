@@ -18,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,6 +69,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,7 +88,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,6 +120,7 @@ import com.example.ai.AiInferenceSource
 import com.example.ai.LocalAiStatus
 import com.example.coach.ScreenGlanceService
 import com.example.coach.ScreenGlanceSnapshot
+import com.example.data.CashAccount
 import com.example.data.CoachActionType
 import com.example.data.CoachConfirmation
 import com.example.data.FinancialSyncStatus
@@ -147,7 +150,6 @@ fun CalmCoachChatScreen(
     state: KindBudgetUiState.Ready,
     messages: List<CoachChatMessage>,
     isResponding: Boolean,
-    modifier: Modifier = Modifier,
     isClearingChat: Boolean = false,
     historyUnavailable: Boolean = false,
     hasEarlierMessages: Boolean = false,
@@ -170,20 +172,12 @@ fun CalmCoachChatScreen(
     onLoadEarlierMessages: () -> Unit = {},
     onStopResponse: () -> Unit,
     onClearChat: () -> Unit,
-    onClose: (() -> Unit)? = null
+    cashAccounts: List<CashAccount> = emptyList(),
+    defaultAccountId: String? = null,
+    onClose: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val localVoiceUnavailableText = stringResource(R.string.coach_local_voice_unavailable)
-    val screenNotificationRequiredText = stringResource(R.string.coach_screen_notification_required)
-    val screenStartFailedText = stringResource(R.string.coach_screen_start_failed)
-    val screenUnsupportedText = stringResource(R.string.coach_screen_unsupported)
-    val attachmentLimitText = stringResource(R.string.coach_attachment_limit)
-    val inputTooLongText = stringResource(R.string.coach_input_too_long)
-    val attachmentSeparateText = stringResource(R.string.coach_attachment_separate)
-    val defaultScreenPromptText = stringResource(R.string.coach_default_screen_prompt)
-    val defaultFilePromptText = stringResource(R.string.coach_default_file_prompt)
-    val dictatePromptText = stringResource(R.string.coach_dictate_prompt)
-    val dictateUnavailableText = stringResource(R.string.coach_dictate_unavailable)
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -196,7 +190,7 @@ fun CalmCoachChatScreen(
     var localNotice by remember { mutableStateOf<String?>(null) }
     var autoReadAloud by rememberSaveable { mutableStateOf(false) }
     var lastAutoSpokenId by remember { mutableStateOf<String?>(null) }
-    var userSendScrollTick by remember { mutableIntStateOf(0) }
+    var userSendScrollTick by remember { mutableStateOf(0) }
     val observedStreamingIds = remember { mutableStateListOf<String>() }
 
     LaunchedEffect(draftToRestore?.id) {
@@ -285,13 +279,13 @@ fun CalmCoachChatScreen(
         if (ttsReady && ttsHasOfflineVoice) {
             ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "coach_${System.nanoTime()}")
         } else if (ttsReady) {
-            localNotice = localVoiceUnavailableText
+            localNotice = context.getString(R.string.coach_local_voice_unavailable)
         }
     }
 
     LaunchedEffect(ttsReady, ttsHasOfflineVoice, autoReadAloud) {
         if (autoReadAloud && ttsReady && !ttsHasOfflineVoice) {
-            localNotice = localVoiceUnavailableText
+            localNotice = context.getString(R.string.coach_local_voice_unavailable)
         }
     }
 
@@ -316,13 +310,13 @@ fun CalmCoachChatScreen(
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
             if (!ScreenGlanceService.notificationsAvailable(context)) {
-                localNotice = screenNotificationRequiredText
+                localNotice = context.getString(R.string.coach_screen_notification_required)
             } else {
                 runCatching {
                     ScreenGlanceService.start(context, result.resultCode, data)
                     showContextDrawer = true
                 }.onFailure {
-                    localNotice = screenStartFailedText
+                    localNotice = context.getString(R.string.coach_screen_start_failed)
                 }
             }
         }
@@ -330,13 +324,13 @@ fun CalmCoachChatScreen(
 
     val launchScreenProjection: () -> Unit = {
         if (!ScreenGlanceService.notificationsAvailable(context)) {
-            localNotice = screenNotificationRequiredText
+            localNotice = context.getString(R.string.coach_screen_notification_required)
         } else {
             val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
             if (manager != null) {
                 projectionLauncher.launch(manager.createScreenCaptureIntent())
             } else {
-                localNotice = screenUnsupportedText
+                localNotice = context.getString(R.string.coach_screen_unsupported)
             }
         }
     }
@@ -347,7 +341,7 @@ fun CalmCoachChatScreen(
         if (granted && ScreenGlanceService.notificationsAvailable(context)) {
             launchScreenProjection()
         } else {
-            localNotice = screenNotificationRequiredText
+            localNotice = context.getString(R.string.coach_screen_notification_required)
         }
     }
 
@@ -382,7 +376,7 @@ fun CalmCoachChatScreen(
         if (incoming.isNotEmpty()) {
             val combined = (pendingAttachments + incoming).distinct()
             if (combined.size > MAX_COACH_ATTACHMENTS) {
-                localNotice = attachmentLimitText
+                localNotice = context.getString(R.string.coach_attachment_limit)
             } else {
                 pendingAttachments = combined
                 localNotice = null
@@ -408,7 +402,7 @@ fun CalmCoachChatScreen(
             total <= 1 || lastVisible >= total - 2
         }
     }
-    var lastMessageCount by remember { mutableIntStateOf(messages.size) }
+    var lastMessageCount by remember { mutableStateOf(messages.size) }
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty() && messages.size > lastMessageCount && isNearBottom) {
             listState.animateScrollToItem(messages.lastIndex)
@@ -431,10 +425,10 @@ fun CalmCoachChatScreen(
         when {
             isResponding || isClearingChat -> Unit
             trimmed.length > MAX_COACH_INPUT_CHARS -> {
-                localNotice = inputTooLongText
+                localNotice = context.getString(R.string.coach_input_too_long)
             }
             pendingAttachments.isNotEmpty() && screenGlanceSnapshot != null -> {
-                localNotice = attachmentSeparateText
+                localNotice = context.getString(R.string.coach_attachment_separate)
             }
             trimmed.isNotEmpty() || pendingAttachments.isNotEmpty() || screenGlanceSnapshot != null -> {
                 ttsEngine?.stop()
@@ -442,8 +436,8 @@ fun CalmCoachChatScreen(
                 val snap = screenGlanceSnapshot
                 val prompt = when {
                     trimmed.isNotEmpty() -> trimmed
-                    snap != null -> defaultScreenPromptText
-                    else -> defaultFilePromptText
+                    snap != null -> context.getString(R.string.coach_default_screen_prompt)
+                    else -> context.getString(R.string.coach_default_file_prompt)
                 }
                 if (onSendMessage(prompt, files, snap)) {
                     inputText = ""
@@ -577,7 +571,7 @@ fun CalmCoachChatScreen(
                         if (!autoReadAloud) {
                             ttsEngine?.stop()
                         } else if (ttsReady && !ttsHasOfflineVoice) {
-                            localNotice = localVoiceUnavailableText
+                            localNotice = context.getString(R.string.coach_local_voice_unavailable)
                         }
                     },
                     modifier = Modifier.testTag("coach_read_aloud_toggle")
@@ -734,6 +728,8 @@ fun CalmCoachChatScreen(
                         ChatBubbleRow(
                             state = state,
                             message = msg,
+                            cashAccounts = cashAccounts,
+                            defaultAccountId = defaultAccountId,
                             isClearingChat = isClearingChat,
                             onExecuteAction = { confirmation -> onExecuteAction(msg, confirmation) },
                             onSpeakMessage = { speakText(msg.text) },
@@ -1016,13 +1012,13 @@ fun CalmCoachChatScreen(
                                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
                                     putExtra(
                                         RecognizerIntent.EXTRA_PROMPT,
-                                        dictatePromptText
+                                        context.getString(R.string.coach_dictate_prompt)
                                     )
                                 }
                                 try {
                                     voiceLauncher.launch(intent)
                                 } catch (_: Exception) {
-                                    localNotice = dictateUnavailableText
+                                    localNotice = context.getString(R.string.coach_dictate_unavailable)
                                 }
                             },
                             enabled = !isClearingChat,
@@ -1118,10 +1114,13 @@ fun CalmCoachChatScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatBubbleRow(
     state: KindBudgetUiState.Ready,
     message: CoachChatMessage,
+    cashAccounts: List<CashAccount>,
+    defaultAccountId: String?,
     isClearingChat: Boolean,
     onExecuteAction: (CoachConfirmation) -> Unit,
     onSpeakMessage: () -> Unit,
@@ -1281,8 +1280,20 @@ private fun ChatBubbleRow(
                     // Audited Tap-to-Confirm Action Card
                     val action = message.suggestedAction
                     if (action != null && !message.isStreaming) {
-                        val confirmation = remember(message, state) {
-                            resolveCoachAction(message, state)
+                        var selectedAccountId by remember(message.id, cashAccounts, defaultAccountId) {
+                            mutableStateOf(
+                                if (action.type == CoachActionType.LOG_SPEND) {
+                                    defaultAccountId?.takeIf { id -> cashAccounts.any { it.id == id } }
+                                } else null
+                            )
+                        }
+                        val selectedAccount = remember(selectedAccountId, cashAccounts, action.type) {
+                            if (action.type == CoachActionType.LOG_SPEND) {
+                                selectedAccountId?.let { id -> cashAccounts.firstOrNull { it.id == id } }
+                            } else null
+                        }
+                        val confirmation = remember(message, state, selectedAccount) {
+                            resolveCoachAction(message, state, selectedAccount)
                         }
                         val (actionLabel, actionIcon) = when (action.type) {
                             CoachActionType.LOG_SPEND -> stringResource(R.string.coach_log_expense) to Icons.Rounded.Add
@@ -1347,10 +1358,19 @@ private fun ChatBubbleRow(
                                             }
                                             if (confirmation.type == CoachActionType.IMPULSE_PAUSE) {
                                                 Text(
-                                                    text = pluralStringResource(
-                                                        R.plurals.coach_pause_duration,
-                                                        confirmation.coolingHours.toInt(),
+                                                    text = stringResource(
+                                                        R.string.coach_pause_duration,
                                                         confirmation.coolingHours
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                                )
+                                            }
+                                            if (confirmation.type == CoachActionType.LOG_SPEND && confirmation.accountName != null) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.coach_account_selected,
+                                                        confirmation.accountName
                                                     ),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
@@ -1365,6 +1385,55 @@ private fun ChatBubbleRow(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
+                                }
+
+                                if (action.type == CoachActionType.LOG_SPEND &&
+                                    !message.actionExecuted &&
+                                    message.isPersisted &&
+                                    state.syncStatus == FinancialSyncStatus.CONFIRMED &&
+                                    cashAccounts.isNotEmpty() &&
+                                    confirmation != null
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.coach_account_label),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = selectedAccountId == null,
+                                            onClick = { selectedAccountId = null },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(R.string.coach_account_none),
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("coach_account_chip_none")
+                                        )
+                                        cashAccounts.forEach { account ->
+                                            FilterChip(
+                                                selected = selectedAccountId == account.id,
+                                                onClick = { selectedAccountId = account.id },
+                                                label = {
+                                                    Text(
+                                                        text = account.name,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("coach_account_chip_${account.id}")
+                                            )
+                                        }
+                                    }
                                 }
 
                                 when {

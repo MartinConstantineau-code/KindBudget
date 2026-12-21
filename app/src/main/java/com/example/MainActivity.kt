@@ -1367,8 +1367,14 @@ private fun KindBudgetAuthenticatedShell(
                                                         onAddDebt = { name, orig, curr, apr, minPay, due ->
                                                             viewModel.addDebt(name, orig, curr, apr, minPay, due)
                                                         },
-                                                        onLogDebtPayment = { debt, amt ->
-                                                            viewModel.logDebtPayment(debt, amt)
+                                                        onLogDebtPayment = { debt, amt, fromAccountId, budgetCategoryId, budgetCategoryName ->
+                                                            viewModel.logDebtPayment(
+                                                                debt = debt,
+                                                                paymentAmount = amt,
+                                                                fromAccountId = fromAccountId,
+                                                                budgetCategoryId = budgetCategoryId,
+                                                                budgetCategoryName = budgetCategoryName
+                                                            )
                                                         },
                                                         onDeleteDebt = { viewModel.deleteDebt(it) },
                                                         undoStack = undoStack,
@@ -1378,6 +1384,8 @@ private fun KindBudgetAuthenticatedShell(
                                                         onRedo = { viewModel.redoLastAction() },
                                                         onOpenActionHistory = { showActionHistorySheet = true },
                                                         accountsSummary = accountsSummary,
+                                                        cashAccounts = cashAccounts,
+                                                        defaultAccountId = defaultAccountId,
                                                         onOpenAccounts = {
                                                             accountsInitialTab = 0
                                                             showAccountsScreen = true
@@ -1488,14 +1496,16 @@ private fun KindBudgetAuthenticatedShell(
                                         onConsumeDraftToRestore = { viewModel.consumeCoachDraftToRestore() },
                                         onRetryHistory = { viewModel.retryCoachHistory() },
                                         onLoadEarlierMessages = { viewModel.loadEarlierCoachMessages() },
-                                        onStopResponse = { viewModel.stopCoachResponse() },
-                                        onClearChat = { viewModel.clearCoachChat() },
-                                        onClose = { showCoach = false },
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .statusBarsPadding()
-                                            .navigationBarsPadding()
-                                    )
+                                         onStopResponse = { viewModel.stopCoachResponse() },
+                                         onClearChat = { viewModel.clearCoachChat() },
+                                         cashAccounts = cashAccounts,
+                                         defaultAccountId = defaultAccountId,
+                                         onClose = { showCoach = false },
+                                         modifier = Modifier
+                                             .fillMaxSize()
+                                             .statusBarsPadding()
+                                             .navigationBarsPadding()
+                                     )
                                 }
                             }
                         }

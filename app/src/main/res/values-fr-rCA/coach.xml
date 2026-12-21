@@ -161,4 +161,7 @@
     <string name="coach_history_sync_wait">En attente de synchronisation de l’historique du coach. Vérifiez votre connexion ou appuyez sur Réessayer ci-dessus.</string>
     <string name="coach_retry_save">Réessayer l’enregistrement</string>
     <string name="coach_action_destination_hint">Essayez de demander au coach d’utiliser un nom existant exact : %1$s.</string>
+    <string name="coach_account_label">Compte (met à jour le solde)</string>
+    <string name="coach_account_none">Budget seulement</string>
+    <string name="coach_account_selected">Compte : %1$s</string>
 </resources>

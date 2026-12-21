@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WbSunny
@@ -1688,8 +1689,14 @@ private fun RecentActivityRow(
     tx: SpendTransaction,
     buckets: List<com.example.data.BudgetCategory>
 ) {
-    val isExpense = tx.parsedEntryType() == TransactionEntryType.EXPENSE
-    val sign = if (isExpense) "−" else "+"
+    val entryType = tx.parsedEntryType()
+    val isExpense = entryType == TransactionEntryType.EXPENSE
+    val isTransfer = entryType == TransactionEntryType.TRANSFER
+    val sign = when (entryType) {
+        TransactionEntryType.EXPENSE -> "−"
+        TransactionEntryType.TRANSFER -> "⇄ "
+        TransactionEntryType.REFUND, TransactionEntryType.INCOME -> "+"
+    }
     val iconKey = buckets.firstOrNull {
         it.id == tx.categoryId || it.name.equals(tx.categoryName, ignoreCase = true)
     }?.iconKey ?: "wallet"
@@ -1706,15 +1713,15 @@ private fun RecentActivityRow(
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(
-                    if (isExpense) MaterialTheme.colorScheme.surfaceVariant
+                    if (isExpense || isTransfer) MaterialTheme.colorScheme.surfaceVariant
                     else MaterialTheme.colorScheme.primaryContainer
                 ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = iconForKey(iconKey),
+                imageVector = if (isTransfer) Icons.Rounded.SwapHoriz else iconForKey(iconKey),
                 contentDescription = null,
-                tint = if (isExpense) MaterialTheme.colorScheme.onSurfaceVariant
+                tint = if (isExpense || isTransfer) MaterialTheme.colorScheme.onSurfaceVariant
                 else MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(20.dp)
             )
@@ -1742,8 +1749,11 @@ private fun RecentActivityRow(
             text = "$sign${formatCurrency(tx.amount)}",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = if (isExpense) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.primary
+            color = when {
+                isTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
+                isExpense -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.primary
+            }
         )
     }
 }

@@ -29,8 +29,8 @@ class GentleReminderReceiver : BroadcastReceiver() {
 
         GentleReminderManager.ensureChannel(context)
 
-        val title = intent.getStringExtra(EXTRA_TITLE) ?: "Gentle KindBudget Check-in"
-        val body = intent.getStringExtra(EXTRA_BODY) ?: "Zero pressure — tap when you have a calm moment."
+        val title = intent.getStringExtra(EXTRA_TITLE) ?: context.getString(R.string.notif_fallback_title)
+        val body = intent.getStringExtra(EXTRA_BODY) ?: context.getString(R.string.notif_fallback_body)
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 4000)
 
         val tapIntent = Intent(context, MainActivity::class.java).apply {

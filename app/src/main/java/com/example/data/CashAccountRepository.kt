@@ -151,6 +151,10 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
                 }
                 val nextFromCents = fromCents - paymentCents
                 val nextCardCents = cardCents - paymentCents
+                val fromName = fromSnap.getString("name")?.trim().orEmpty().ifBlank { "Account" }
+                val toName = toSnap.getString("name")?.trim().orEmpty().ifBlank { "Credit Card" }
+                val txRef = db.collection("users").document(uid).collection("transactions").document()
+                val nowMillis = System.currentTimeMillis()
                 tx.update(
                     fromRef,
                     mapOf(
@@ -162,6 +166,25 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
                     toRef,
                     mapOf(
                         "balance" to BudgetMoney.dollars(nextCardCents),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "userId" to uid,
+                        "title" to "Card payment: $toName".take(80),
+                        "amount" to BudgetMoney.dollars(paymentCents),
+                        "categoryId" to "transfer",
+                        "categoryName" to "Transfer",
+                        "moodTag" to MoodTag.PLANNED.name,
+                        "note" to "Paid $toName from $fromName".take(200),
+                        "occurredAtMillis" to nowMillis,
+                        "entryType" to TransactionEntryType.TRANSFER.name,
+                        "isPreTaxIncome" to false,
+                        "isTaxDeductible" to false,
+                        "accountId" to fromLiquidAccountId,
+                        "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )

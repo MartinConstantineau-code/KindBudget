@@ -3,7 +3,11 @@ package com.example.ui
 import com.example.data.*
 
 /** Resolve only exact, unique existing destinations. This object is also the data shown by the card. */
-fun resolveCoachAction(message: CoachChatMessage, state: KindBudgetUiState.Ready): CoachConfirmation? {
+fun resolveCoachAction(
+    message: CoachChatMessage,
+    state: KindBudgetUiState.Ready,
+    selectedAccount: CashAccount? = null
+): CoachConfirmation? {
     val action = message.suggestedAction ?: return null
     if (message.isUser || !message.isPersisted || message.actionExecuted || state.syncStatus != FinancialSyncStatus.CONFIRMED) return null
     val amount = exactCoachCents(action.amount) ?: return null
@@ -36,8 +40,18 @@ fun resolveCoachAction(message: CoachChatMessage, state: KindBudgetUiState.Ready
                 CoachTarget("monthlyIncome", "Monthly income", exactStoredCoachCents(state.profile.monthlyIncome))
         }
     } ?: return null
+    val chosenAccount = if (action.type == CoachActionType.LOG_SPEND) selectedAccount else null
     return runCatching {
-        CoachConfirmation(message.id, action.type, action.title, amount, action.categoryName, target,
-            state.profile.defaultCoolingHours).validate()
+        CoachConfirmation(
+            messageId = message.id,
+            type = action.type,
+            title = action.title,
+            amountCents = amount,
+            proposedCategory = action.categoryName,
+            target = target,
+            coolingHours = state.profile.defaultCoolingHours,
+            accountId = chosenAccount?.id,
+            accountName = chosenAccount?.name
+        ).validate()
     }.getOrNull()
 }

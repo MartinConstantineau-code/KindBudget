@@ -31,6 +31,9 @@
         <item quantity="other">%1$d enregistrements restaurés. Les données existantes ont été conservées.</item>
         <item quantity="many">%1$d enregistrements restaurés. Les données existantes ont été conservées.</item>
     </plurals>
-    <string name="backup_partial">La restauration est incomplète ou non confirmée. Certains lots ont peut-être été enregistrés. Ouvrez le même fichier et vérifiez avant de réessayer.</string>
+    <string name="backup_partial">La restauration est incomplète ou non confirmée. Certains lots ont peut-être été enregistrés. Revérifiez et reprenez en toute sécurité sans rouvrir le fichier.</string>
+    <string name="backup_rolled_back">La restauration a été interrompue. Les %1$d nouveaux enregistrements ajoutés ont été annulés pour garder votre compte propre. Vous pouvez revérifier et reprendre ci-dessous.</string>
+    <string name="backup_partial_counts">La restauration a été interrompue. %1$d enregistrements ajoutés ont été annulés et %2$d n’ont pas pu être annulés. Revérifiez et reprenez en toute sécurité ci-dessous.</string>
+    <string name="backup_resume_review">Revérifier et reprendre</string>
     <string name="backup_cancel">Annuler</string>
 </resources>

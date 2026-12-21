@@ -31,7 +31,9 @@ data class CoachConfirmation(
     val amountCents: Long,
     val proposedCategory: String,
     val target: CoachTarget,
-    val coolingHours: Long = 24
+    val coolingHours: Long = 24,
+    val accountId: String? = null,
+    val accountName: String? = null
 ) {
     val amount: Double get() = BudgetMoney.dollars(amountCents)
 
@@ -50,11 +52,22 @@ data class CoachConfirmation(
             require(requireNotNull(target.expectedCents) <= 1_000_000_000L - amountCents)
         }
         if (type == CoachActionType.IMPULSE_PAUSE) require(coolingHours in 1L..168L)
+        if (accountId != null || accountName != null) {
+            require(type == CoachActionType.LOG_SPEND)
+            require(accountId != null && accountId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
+            require(!accountName.isNullOrBlank() && accountName.length <= 60)
+        }
         return this
     }
 }
 
-data class CoachActionReceipt(val id: String, val occurredAtMillis: Long, val savingsMajorMilestone: Long = 0, val savingsGoalCents: Long? = null)
+data class CoachActionReceipt(
+    val id: String,
+    val occurredAtMillis: Long,
+    val savingsMajorMilestone: Long = 0,
+    val savingsGoalCents: Long? = null,
+    val accountBalanceDeltaCents: Long? = null
+)
 
 fun uniqueCoachTarget(targets: List<CoachTarget>, name: String): CoachTarget? =
     targets.filter { it.name.equals(name.trim(), ignoreCase = true) }.distinctBy { it.id }.singleOrNull()

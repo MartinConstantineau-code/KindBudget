@@ -81,10 +81,8 @@ import com.example.data.CashAccount
 import com.example.data.CashAccountType
 import com.example.data.RecurringCadence
 import com.example.data.RecurringRule
-import com.example.data.SubscriptionReminder
 import com.example.data.TransactionEntryType
 import com.example.data.computeAccountSummary
-import com.example.data.findExactBillReminderMatch
 import com.example.data.findNextPayday
 import com.example.data.noonOfLocalDayMillis
 import com.example.ui.components.CalmProgressBar
@@ -103,7 +101,6 @@ import java.util.Calendar
 fun AccountsAndRecurringScreen(
     accounts: List<CashAccount>,
     recurringRules: List<RecurringRule>,
-    reminders: List<SubscriptionReminder>,
     budgets: List<BudgetCategory>,
     onAddAccount: (name: String, type: CashAccountType, balance: Double, creditLimit: Double) -> Unit,
     onReconcileAccount: (account: CashAccount, actualBalance: Double, logAdjustment: Boolean) -> Unit,
@@ -162,16 +159,19 @@ fun AccountsAndRecurringScreen(
                             onClick = onBack,
                             modifier = Modifier.testTag("accounts_screen_back")
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.ui_acct_back_cd)
+                            )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Balances & Auto-Log",
+                                text = stringResource(R.string.ui_acct_header_title),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Real balances, card reserve & scheduled entries",
+                                text = stringResource(R.string.ui_acct_header_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -181,7 +181,10 @@ fun AccountsAndRecurringScreen(
 
                 item(key = "tabs") {
                     PersonalSectionTabs(
-                        labels = listOf("Real Balances", "Auto-Log Schedule"),
+                        labels = listOf(
+                            stringResource(R.string.ui_acct_tab_balances),
+                            stringResource(R.string.ui_acct_tab_schedule)
+                        ),
                         tags = listOf("segment_real_balances", "segment_auto_log"),
                         selectedIndex = selectedTab,
                         onSelect = { selectedTab = it }
@@ -207,7 +210,7 @@ fun AccountsAndRecurringScreen(
                                 ) {
                                     Column {
                                         Text(
-                                            text = "NET SPENDABLE CASH",
+                                            text = stringResource(R.string.ui_acct_net_spendable_cap),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -229,7 +232,10 @@ fun AccountsAndRecurringScreen(
                                             }
                                         ) {
                                             Text(
-                                                text = if (summary.isCreditCardCovered) "Card Covered" else "Reserve Short",
+                                                text = stringResource(
+                                                    if (summary.isCreditCardCovered) R.string.ui_acct_card_covered
+                                                    else R.string.ui_acct_reserve_short
+                                                ),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (summary.isCreditCardCovered) {
@@ -248,18 +254,18 @@ fun AccountsAndRecurringScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     MiniStatPill(
-                                        label = "Chequing & Cash",
+                                        label = stringResource(R.string.ui_acct_chequing_cash),
                                         value = formatCurrency(summary.totalLiquidCash, false),
                                         modifier = Modifier.weight(1f)
                                     )
                                     MiniStatPill(
-                                        label = "Credit Cards",
+                                        label = stringResource(R.string.ui_acct_credit_cards),
                                         value = formatCurrency(summary.totalCreditCardOwed, false),
                                         modifier = Modifier.weight(1f)
                                     )
                                     if (summary.totalSavingsCash > 0.0) {
                                         MiniStatPill(
-                                            label = "Savings",
+                                            label = stringResource(R.string.ui_acct_savings),
                                             value = formatCurrency(summary.totalSavingsCash, false),
                                             modifier = Modifier.weight(1f)
                                         )
@@ -274,7 +280,7 @@ fun AccountsAndRecurringScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Text(
-                                                text = "Credit Card Payoff Reserve",
+                                                text = stringResource(R.string.ui_acct_payoff_reserve),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold
                                             )
@@ -300,9 +306,12 @@ fun AccountsAndRecurringScreen(
                                         )
                                         Text(
                                             text = if (summary.isCreditCardCovered) {
-                                                "Your chequing & cash fully covers paying off your credit card balance in full."
+                                                stringResource(R.string.ui_acct_covered_msg)
                                             } else {
-                                                "Add ${formatCurrency(summary.creditCardShortfall)} to chequing to cover your card in full."
+                                                stringResource(
+                                                    R.string.ui_acct_shortfall_msg,
+                                                    formatCurrency(summary.creditCardShortfall)
+                                                )
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -315,8 +324,8 @@ fun AccountsAndRecurringScreen(
 
                     item(key = "accounts_header") {
                         SectionHeader(
-                            title = "Your Accounts",
-                            subtitle = "Tap Match Bank anytime to reconcile in 1 step",
+                            title = stringResource(R.string.ui_acct_your_accounts),
+                            subtitle = stringResource(R.string.ui_acct_your_accounts_sub),
                             trailing = {
                                 FilledTonalButton(
                                     onClick = { showAddAccountDialog = true },
@@ -337,8 +346,8 @@ fun AccountsAndRecurringScreen(
                         item(key = "empty_accounts") {
                             EmptyCalmCard(
                                 icon = Icons.Rounded.AccountBalance,
-                                title = "Track Real Chequing, Card & Cash",
-                                message = "Keep a calm, manual snapshot of what is actually in your chequing account, cash wallet, and credit cards — no bank password needed.",
+                                title = stringResource(R.string.ui_acct_empty_title),
+                                message = stringResource(R.string.ui_acct_empty_msg),
                                 action = {
                                     Button(
                                         onClick = { showAddAccountDialog = true },
@@ -392,9 +401,9 @@ fun AccountsAndRecurringScreen(
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
                                         val whenText = when (nextPayday.daysUntil) {
-                                            0 -> "Payday is today!"
-                                            1 -> "Payday is tomorrow"
-                                            else -> "${nextPayday.daysUntil} days until payday"
+                                            0 -> stringResource(R.string.ui_acct_payday_today)
+                                            1 -> stringResource(R.string.ui_acct_payday_tomorrow)
+                                            else -> stringResource(R.string.ui_acct_payday_days, nextPayday.daysUntil)
                                         }
                                         Text(
                                             text = whenText,
@@ -404,7 +413,7 @@ fun AccountsAndRecurringScreen(
                                         )
                                         Text(
                                             text = stringResource(
-                                                R.string.ui_payday_home_countdown_format,
+                                                R.string.ui_acct_payday_meta,
                                                 nextPayday.title,
                                                 formatCurrency(nextPayday.amount)
                                             ),
@@ -419,8 +428,8 @@ fun AccountsAndRecurringScreen(
 
                     item(key = "recurring_header") {
                         SectionHeader(
-                            title = "Scheduled Paychecks & Bills",
-                            subtitle = "Due items auto-log once per cycle when enabled",
+                            title = stringResource(R.string.ui_acct_sched_title),
+                            subtitle = stringResource(R.string.ui_acct_sched_sub),
                             trailing = {
                                 FilledTonalButton(
                                     onClick = { showAddRecurringDialog = true },
@@ -441,8 +450,8 @@ fun AccountsAndRecurringScreen(
                         item(key = "empty_recurring") {
                             EmptyCalmCard(
                                 icon = Icons.Rounded.Autorenew,
-                                title = "Put Paychecks & Rent on Autopilot",
-                                message = "Schedule your biweekly paycheck, rent, phone bill, or subscriptions once. KindBudget logs them automatically when due and powers your payday countdown.",
+                                title = stringResource(R.string.ui_acct_sched_empty_title),
+                                message = stringResource(R.string.ui_acct_sched_empty_msg),
                                 action = {
                                     Button(
                                         onClick = { showAddRecurringDialog = true },
@@ -459,10 +468,6 @@ fun AccountsAndRecurringScreen(
                             RecurringRuleCard(
                                 rule = rule,
                                 accountName = accounts.firstOrNull { it.id == rule.accountId }?.name,
-                                radarMatchName = if (rule.parsedEntryType() == TransactionEntryType.EXPENSE &&
-                                    rule.parsedCadence() == RecurringCadence.MONTHLY) {
-                                    findExactBillReminderMatch(reminders, rule.title, rule.amount, rule.nextDueAtMillis)?.name
-                                } else null,
                                 onToggleAutoLog = { onToggleRecurringAutoLog(rule, it) },
                                 onLogNow = { onLogRecurringNow(rule) },
                                 onSkip = { onSkipRecurring(rule) },
@@ -566,7 +571,6 @@ fun AccountsAndRecurringScreen(
         AddRecurringRuleDialog(
             budgets = budgets,
             accounts = accounts,
-            reminders = reminders,
             onDismiss = { showAddRecurringDialog = false },
             onSave = { title, amt, type, catId, catName, acctId, cadence, nextDue, autoLog ->
                 onAddRecurringRule(title, amt, type, catId, catName, acctId, cadence, nextDue, autoLog)
@@ -654,10 +658,15 @@ private fun AccountCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val typeLabel = type.localizedLabel()
                     val checkedLabel = if (account.lastReconciledAtMillis > 0L) {
-                        "${type.label} • Checked ${formatShortDate(account.lastReconciledAtMillis)}"
+                        stringResource(
+                            R.string.ui_acct_checked_format,
+                            typeLabel,
+                            formatShortDate(account.lastReconciledAtMillis)
+                        )
                     } else {
-                        type.label
+                        typeLabel
                     }
                     Text(
                         text = checkedLabel,
@@ -717,7 +726,6 @@ private fun AccountCard(
 private fun RecurringRuleCard(
     rule: RecurringRule,
     accountName: String?,
-    radarMatchName: String?,
     onToggleAutoLog: (Boolean) -> Unit,
     onLogNow: () -> Unit,
     onSkip: () -> Unit,
@@ -747,12 +755,15 @@ private fun RecurringRuleCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val sourceLabel = if (isIncome) stringResource(R.string.ui_paycheck) else rule.categoryName
+                    val cadenceLabel = rule.parsedCadence().localizedShortLabel()
+                    val nextLabel = stringResource(R.string.ui_acct_sched_next_format, formatShortDate(rule.nextDueAtMillis))
                     val meta = buildString {
-                        append(if (isIncome) "Paycheck" else rule.categoryName)
+                        append(sourceLabel)
                         append(" • ")
-                        append(rule.parsedCadence().shortLabel)
-                        append(" • Next ")
-                        append(formatShortDate(rule.nextDueAtMillis))
+                        append(cadenceLabel)
+                        append(" • ")
+                        append(nextLabel)
                         if (!accountName.isNullOrBlank()) {
                             append(" • ")
                             append(accountName)
@@ -763,13 +774,6 @@ private fun RecurringRuleCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (radarMatchName != null) {
-                        Text(
-                            text = stringResource(R.string.ui_recurring_radar_match_warning, radarMatchName),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
                 }
                 Text(
                     text = (if (isIncome) "+" else "") + formatCurrency(rule.amount),
@@ -789,7 +793,7 @@ private fun RecurringRuleCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Auto-log",
+                        text = stringResource(R.string.ui_acct_sched_autolog),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -808,7 +812,7 @@ private fun RecurringRuleCard(
                     IconButton(onClick = onDelete) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete ${rule.title}",
+                            contentDescription = stringResource(R.string.ui_acct_sched_delete_cd, rule.title),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -845,13 +849,14 @@ private fun AddCashAccountDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     CashAccountType.entries.forEach { option ->
+                        val optionLabel = option.localizedLabel()
                         FilterChip(
                             selected = type == option,
                             onClick = {
                                 type = option
-                                if (name.isBlank()) name = option.label
+                                if (name.isBlank()) name = optionLabel
                             },
-                            label = { Text(option.label) },
+                            label = { Text(optionLabel) },
                             modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
@@ -869,7 +874,10 @@ private fun AddCashAccountDialog(
                     onValueChange = { balanceText = it },
                     label = {
                         Text(
-                            if (type.isLiability) "Current balance owed ($)" else "Current balance ($)"
+                            stringResource(
+                                if (type.isLiability) R.string.ui_acct_balance_owed
+                                else R.string.ui_acct_balance_current
+                            )
                         )
                     },
                     placeholder = { Text(stringResource(R.string.ui_0_00)) },
@@ -916,11 +924,11 @@ private fun ReconcileAccountDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Match ${account.name}") },
+        title = { Text(stringResource(R.string.ui_acct_match_title, account.name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Tracked right now: ${formatCurrency(account.balance)}. Enter what your bank app shows.",
+                    text = stringResource(R.string.ui_acct_match_tracked, formatCurrency(account.balance)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -934,7 +942,11 @@ private fun ReconcileAccountDialog(
                 )
                 if (parsed != null && kotlin.math.abs(diff) >= 0.01) {
                     Text(
-                        text = "Difference: ${if (diff > 0) "+" else "-"}${formatCurrency(kotlin.math.abs(diff))}",
+                        text = stringResource(
+                            R.string.ui_acct_match_diff,
+                            if (diff > 0) "+" else "-",
+                            formatCurrency(kotlin.math.abs(diff))
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
@@ -952,7 +964,7 @@ private fun ReconcileAccountDialog(
                     ) {
                         Checkbox(checked = logAdjustment, onCheckedChange = null)
                         Text(
-                            text = "Also log difference in Activity",
+                            text = stringResource(R.string.ui_acct_match_log_adj),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -986,11 +998,11 @@ private fun PayCreditCardDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pay ${card.name}") },
+        title = { Text(stringResource(R.string.ui_acct_pay_card_title, card.name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Pay from:",
+                    text = stringResource(R.string.ui_acct_pay_card_from),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1018,6 +1030,11 @@ private fun PayCreditCardDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Text(
+                    text = stringResource(R.string.ui_acct_pay_card_transfer_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         confirmButton = {
@@ -1038,7 +1055,6 @@ private fun PayCreditCardDialog(
 private fun AddRecurringRuleDialog(
     budgets: List<BudgetCategory>,
     accounts: List<CashAccount>,
-    reminders: List<SubscriptionReminder>,
     onDismiss: () -> Unit,
     onSave: (
         title: String,
@@ -1079,11 +1095,6 @@ private fun AddRecurringRuleDialog(
         rawNextDueMillis
     }
     val valid = title.trim().isNotEmpty() && amount != null && amount > 0.0
-    val radarMatch = remember(reminders, title, amount, nextDueMillis, entryType, cadence) {
-        if (entryType == TransactionEntryType.EXPENSE && cadence == RecurringCadence.MONTHLY && amount != null) {
-            findExactBillReminderMatch(reminders, title, amount, nextDueMillis)
-        } else null
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1093,13 +1104,14 @@ private fun AddRecurringRuleDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val defaultPaycheckTitle = stringResource(R.string.ui_paycheck)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = entryType == TransactionEntryType.INCOME,
                         onClick = {
                             entryType = TransactionEntryType.INCOME
                             cadence = RecurringCadence.BIWEEKLY
-                            if (title.isBlank()) title = "Paycheck"
+                            if (title.isBlank()) title = defaultPaycheckTitle
                         },
                         label = { Text(stringResource(R.string.ui_paycheck)) },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
@@ -1109,7 +1121,7 @@ private fun AddRecurringRuleDialog(
                         onClick = {
                             entryType = TransactionEntryType.EXPENSE
                             cadence = RecurringCadence.MONTHLY
-                            if (title == "Paycheck") title = ""
+                            if (title == defaultPaycheckTitle || title == "Paycheck") title = ""
                         },
                         label = { Text(stringResource(R.string.ui_recurring_bill)) },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
@@ -1118,8 +1130,22 @@ private fun AddRecurringRuleDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it.take(80) },
-                    label = { Text(if (entryType == TransactionEntryType.INCOME) "Paycheck name" else "Bill name") },
-                    placeholder = { Text(if (entryType == TransactionEntryType.INCOME) "e.g., Main Paycheck" else "e.g., Rent, Hydro, Phone") },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (entryType == TransactionEntryType.INCOME) R.string.ui_acct_sched_paycheck_name
+                                else R.string.ui_acct_sched_bill_name
+                            )
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            stringResource(
+                                if (entryType == TransactionEntryType.INCOME) R.string.ui_acct_sched_paycheck_hint
+                                else R.string.ui_acct_sched_bill_hint
+                            )
+                        )
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1137,25 +1163,25 @@ private fun AddRecurringRuleDialog(
                         FilterChip(
                             selected = cadence == option,
                             onClick = { cadence = option },
-                            label = { Text(option.shortLabel) },
+                            label = { Text(option.localizedShortLabel()) },
                             modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }
                 Text(
-                    text = "Next date: ${formatShortDate(nextDueMillis)}",
+                    text = stringResource(R.string.ui_acct_sched_next_date_label, formatShortDate(nextDueMillis)),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (radarMatch != null) {
-                    Text(
-                        text = stringResource(R.string.ui_recurring_radar_match_warning, radarMatch.name),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                val dayPresets = listOf(
+                    0 to stringResource(R.string.ui_acct_sched_today),
+                    1 to stringResource(R.string.ui_acct_sched_tomorrow),
+                    3 to stringResource(R.string.ui_acct_sched_in_days, 3),
+                    7 to stringResource(R.string.ui_acct_sched_in_days, 7),
+                    14 to stringResource(R.string.ui_acct_sched_in_days, 14)
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(0 to "Today", 1 to "Tomorrow", 3 to "In 3d", 7 to "In 7d", 14 to "In 14d").forEach { (d, label) ->
+                    dayPresets.forEach { (d, label) ->
                         FilterChip(
                             selected = customDateMillis == null && daysAhead == d,
                             onClick = {
@@ -1275,4 +1301,20 @@ private fun alignToSemiMonthlyDate(dueMillis: Long): Long {
         cal.get(Calendar.MONTH) + 1,
         cal.get(Calendar.DAY_OF_MONTH)
     )
+}
+
+@Composable
+private fun CashAccountType.localizedLabel(): String = when (this) {
+    CashAccountType.CHEQUING -> stringResource(R.string.ui_acct_type_chequing)
+    CashAccountType.CREDIT_CARD -> stringResource(R.string.ui_acct_type_credit_card)
+    CashAccountType.SAVINGS -> stringResource(R.string.ui_acct_type_savings)
+    CashAccountType.CASH -> stringResource(R.string.ui_acct_type_cash)
+}
+
+@Composable
+private fun RecurringCadence.localizedShortLabel(): String = when (this) {
+    RecurringCadence.WEEKLY -> stringResource(R.string.ui_acct_cadence_short_weekly)
+    RecurringCadence.BIWEEKLY -> stringResource(R.string.ui_acct_cadence_short_biweekly)
+    RecurringCadence.SEMIMONTHLY -> stringResource(R.string.ui_acct_cadence_short_semimonthly)
+    RecurringCadence.MONTHLY -> stringResource(R.string.ui_acct_cadence_short_monthly)
 }

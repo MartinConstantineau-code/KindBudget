@@ -151,6 +151,7 @@ fun QuickSpendLogSheet(
                     TransactionEntryType.EXPENSE -> "Quick Money Log"
                     TransactionEntryType.REFUND -> "Log Refund or Credit"
                     TransactionEntryType.INCOME -> "Log Income"
+                    TransactionEntryType.TRANSFER -> "Log Transfer"
                 },
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface
@@ -161,7 +162,11 @@ fun QuickSpendLogSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TransactionEntryType.entries.forEach { mode ->
+                listOf(
+                    TransactionEntryType.EXPENSE,
+                    TransactionEntryType.REFUND,
+                    TransactionEntryType.INCOME
+                ).forEach { mode ->
                     FilterChip(
                         selected = entryType == mode,
                         onClick = { entryType = mode },
@@ -247,6 +252,7 @@ fun QuickSpendLogSheet(
                             TransactionEntryType.EXPENSE -> "What was it?"
                             TransactionEntryType.REFUND -> "What was refunded?"
                             TransactionEntryType.INCOME -> "Income source"
+                            TransactionEntryType.TRANSFER -> "Transfer description"
                         }
                     )
                 },
@@ -256,6 +262,7 @@ fun QuickSpendLogSheet(
                             TransactionEntryType.EXPENSE -> "e.g., Iced matcha, Groceries, Bus pass"
                             TransactionEntryType.REFUND -> "e.g., Amazon return, Split dinner credit"
                             TransactionEntryType.INCOME -> "e.g., Freelance design, Bonus, Sold bike"
+                            TransactionEntryType.TRANSFER -> "e.g., Card payment, Savings transfer"
                         }
                     )
                 },
@@ -545,6 +552,7 @@ fun QuickSpendLogSheet(
                         TransactionEntryType.EXPENSE -> "Log Spend (+15 Sparks)"
                         TransactionEntryType.REFUND -> "Credit Refund (+15 Sparks)"
                         TransactionEntryType.INCOME -> "Log Income (+15 Sparks)"
+                        TransactionEntryType.TRANSFER -> "Log Transfer (+15 Sparks)"
                     },
                     maxLines = 1,
                     softWrap = false,

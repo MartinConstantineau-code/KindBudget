@@ -63,7 +63,8 @@ enum class ThemeMode(val label: String) {
 enum class TransactionEntryType(val label: String) {
     EXPENSE("Expense"),
     REFUND("Refund"),
-    INCOME("Income");
+    INCOME("Income"),
+    TRANSFER("Transfer");
 
     companion object {
         fun fromRaw(raw: String): TransactionEntryType =

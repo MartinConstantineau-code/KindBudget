@@ -101,6 +101,11 @@ class PersonalMoneyFeaturesTest {
 
         val legacy = CashAccount(id = "legacy", accountType = CashAccountType.CHEQUING.name, balance = 10.005)
         assertEquals(-99L, transactionAccountBalanceDeltaCents(legacy, 0.99, TransactionEntryType.EXPENSE))
+
+        // Transfer debits chequing/asset accounts and reduces credit card balances owed
+        assertEquals(-12500L, transactionAccountBalanceDeltaCents(chequing, 125.0, TransactionEntryType.TRANSFER))
+        assertEquals(-2000L, transactionAccountBalanceDeltaCents(visa, 25.0, TransactionEntryType.TRANSFER))
+        assertEquals(TransactionEntryType.TRANSFER, TransactionEntryType.fromRaw("TRANSFER"))
     }
 
     @Test

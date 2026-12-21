@@ -292,6 +292,127 @@
     <string name="ui_pre_tax_badge" formatted="false">Pre-Tax</string>
     <string name="ui_income_badge" formatted="false">Income</string>
     <string name="ui_tax_badge" formatted="false">Tax</string>
-    <string name="ui_recurring_radar_match_warning" formatted="false">Radar also tracks %1$s. Auto-logging doesn’t verify payment — review the Radar bill before marking it handled, or it may be reserved twice.</string>
-    <string name="ui_payday_home_countdown_format" formatted="false">%1$s • %2$s • shown as the Home payday countdown</string>
+    <string name="ui_expense_badge" formatted="false">Expense</string>
+    <string name="ui_transfer_badge" formatted="false">Transfer</string>
+    <string name="ui_filter_transfers" formatted="false">Transfers</string>
+    <string name="ui_date_label_format" formatted="false">Date: %1$s</string>
+    <string name="ui_credit_back_bucket" formatted="false">Credit Back To Bucket</string>
+    <string name="ui_budget_bucket" formatted="false">Budget Bucket</string>
+    <string name="ui_mood_tag_label" formatted="false">Mood Tag</string>
+    <string name="ui_flag_tax_review" formatted="false">Flag for tax review</string>
+    <string name="ui_untaxed_income_title" formatted="false">Untaxed or self-employment income</string>
+    <string name="ui_untaxed_income_sub" formatted="false">Reserves your chosen budgeting percentage, not an assessed tax bill</string>
+    <string name="ui_more_actions_cd" formatted="false">More actions for %1$s</string>
+
+    <string name="ui_debt_total_remaining" formatted="false">TOTAL DEBT REMAINING</string>
+    <string name="ui_debt_payoff_order" formatted="false">Payoff Order</string>
+    <string name="ui_debt_snowball" formatted="false">Snowball</string>
+    <string name="ui_debt_avalanche" formatted="false">Avalanche</string>
+    <string name="ui_debt_snowball_sub" formatted="false">Smallest balance first for faster momentum</string>
+    <string name="ui_debt_avalanche_sub" formatted="false">Highest APR first to save more on interest</string>
+    <string name="ui_debt_active_title" formatted="false">Active Debts</string>
+    <string name="ui_debt_active_subtitle" formatted="false">Clear due dates prevent ADHD late fees</string>
+    <string name="ui_debt_empty_title" formatted="false">No Debts Tracked Yet</string>
+    <string name="ui_debt_empty_message" formatted="false">Add credit cards, loans, or BNPL balances to see due dates at a glance and celebrate every payment with Spark Tokens.</string>
+    <string name="ui_debt_paid_off" formatted="false">PAID OFF</string>
+    <string name="ui_debt_focus_next" formatted="false">FOCUS NEXT</string>
+    <string name="ui_debt_apr_min_format" formatted="false">%1$.1f%% APR • Min %2$s</string>
+    <string name="ui_debt_crushed_format" formatted="false">%1$d%% crushed</string>
+    <string name="ui_debt_zero_balance_done" formatted="false">Zero balance — celebration earned!</string>
+    <string name="ui_debt_due_today_format" formatted="false">Due %1$s (today)</string>
+    <string name="ui_debt_due_in_days_format" formatted="false">Due %1$s (in %2$dd)</string>
+    <string name="ui_debt_pay_title" formatted="false">Pay %1$s</string>
+    <string name="ui_debt_pay_subtitle" formatted="false">Remaining: %1$s • Min: %2$s</string>
+    <string name="ui_debt_pay_confirm" formatted="false">Log Payment (+25 Sparks)</string>
+    <string name="ui_debt_pay_exceeds_balance" formatted="false">Payment cannot exceed the remaining debt balance.</string>
+    <string name="ui_debt_from_account_label" formatted="false">Pay from account (optional)</string>
+    <string name="ui_debt_no_account" formatted="false">Debt only</string>
+    <string name="ui_debt_also_budget_label" formatted="false">Also count in a monthly budget bucket</string>
+    <string name="ui_debt_transfer_hint" formatted="false">Account-only payments log as a Transfer in Activity so monthly spending is not double-counted.</string>
+    <string name="ui_debt_delete_cd" formatted="false">Delete %1$s</string>
+    <string name="ui_savings_add_title" formatted="false">Add to %1$s</string>
+    <string name="ui_savings_add_subtitle" formatted="false">Earn +20 Spark Tokens (plus milestone bonuses!)</string>
+    <string name="ui_savings_add_confirm" formatted="false">Add Deposit</string>
+
+    <string name="ui_acct_header_title" formatted="false">Balances &amp; Auto-Log</string>
+    <string name="ui_acct_header_subtitle" formatted="false">Real balances, card reserve &amp; scheduled entries</string>
+    <string name="ui_acct_back_cd" formatted="false">Back</string>
+    <string name="ui_acct_tab_balances" formatted="false">Real Balances</string>
+    <string name="ui_acct_tab_schedule" formatted="false">Auto-Log Schedule</string>
+    <string name="ui_acct_net_spendable_cap" formatted="false">NET SPENDABLE CASH</string>
+    <string name="ui_acct_card_covered" formatted="false">Card Covered</string>
+    <string name="ui_acct_reserve_short" formatted="false">Reserve Short</string>
+    <string name="ui_acct_chequing_cash" formatted="false">Chequing &amp; Cash</string>
+    <string name="ui_acct_credit_cards" formatted="false">Credit Cards</string>
+    <string name="ui_acct_savings" formatted="false">Savings</string>
+    <string name="ui_acct_payoff_reserve" formatted="false">Credit Card Payoff Reserve</string>
+    <string name="ui_acct_covered_msg" formatted="false">Your chequing &amp; cash fully covers paying off your credit card balance in full.</string>
+    <string name="ui_acct_shortfall_msg" formatted="false">Add %1$s to chequing to cover your card in full.</string>
+    <string name="ui_acct_your_accounts" formatted="false">Your Accounts</string>
+    <string name="ui_acct_your_accounts_sub" formatted="false">Tap Match Bank anytime to reconcile in 1 step</string>
+    <string name="ui_acct_empty_title" formatted="false">Track Real Chequing, Card &amp; Cash</string>
+    <string name="ui_acct_empty_msg" formatted="false">Keep a calm, manual snapshot of what is actually in your chequing account, cash wallet, and credit cards — no bank password needed.</string>
+    <string name="ui_acct_checked_format" formatted="false">%1$s • Checked %2$s</string>
+    <string name="ui_acct_type_chequing" formatted="false">Chequing</string>
+    <string name="ui_acct_type_credit_card" formatted="false">Credit Card</string>
+    <string name="ui_acct_type_savings" formatted="false">Savings</string>
+    <string name="ui_acct_type_cash" formatted="false">Cash</string>
+    <string name="ui_acct_balance_owed" formatted="false">Current balance owed ($)</string>
+    <string name="ui_acct_balance_current" formatted="false">Current balance ($)</string>
+    <string name="ui_acct_match_title" formatted="false">Match %1$s</string>
+    <string name="ui_acct_match_tracked" formatted="false">Tracked right now: %1$s. Enter what your bank app shows.</string>
+    <string name="ui_acct_match_diff" formatted="false">Difference: %1$s%2$s</string>
+    <string name="ui_acct_match_log_adj" formatted="false">Also log difference in Activity</string>
+    <string name="ui_acct_pay_card_title" formatted="false">Pay %1$s</string>
+    <string name="ui_acct_pay_card_from" formatted="false">Pay from:</string>
+    <string name="ui_acct_pay_card_transfer_note" formatted="false">Logged as a Transfer in Activity so your monthly spending is never double-counted.</string>
+    <string name="ui_acct_payday_today" formatted="false">Payday is today!</string>
+    <string name="ui_acct_payday_tomorrow" formatted="false">Payday is tomorrow</string>
+    <string name="ui_acct_payday_days" formatted="false">%1$d days until payday</string>
+    <string name="ui_acct_payday_meta" formatted="false">%1$s • %2$s • synced to Home Safe-to-Spend</string>
+    <string name="ui_acct_sched_title" formatted="false">Scheduled Paychecks &amp; Bills</string>
+    <string name="ui_acct_sched_sub" formatted="false">Due items auto-log once per cycle when enabled</string>
+    <string name="ui_acct_sched_empty_title" formatted="false">Put Paychecks &amp; Rent on Autopilot</string>
+    <string name="ui_acct_sched_empty_msg" formatted="false">Schedule your biweekly paycheck, rent, phone bill, or subscriptions once. KindBudget logs them automatically when due and powers your payday countdown.</string>
+    <string name="ui_acct_sched_next_format" formatted="false">Next %1$s</string>
+    <string name="ui_acct_sched_next_date_label" formatted="false">Next date: %1$s</string>
+    <string name="ui_acct_sched_autolog" formatted="false">Auto-log</string>
+    <string name="ui_acct_sched_delete_cd" formatted="false">Delete %1$s</string>
+    <string name="ui_acct_sched_paycheck_name" formatted="false">Paycheck name</string>
+    <string name="ui_acct_sched_bill_name" formatted="false">Bill name</string>
+    <string name="ui_acct_sched_paycheck_hint" formatted="false">e.g., Main Paycheck</string>
+    <string name="ui_acct_sched_bill_hint" formatted="false">e.g., Rent, Hydro, Phone</string>
+    <string name="ui_acct_sched_today" formatted="false">Today</string>
+    <string name="ui_acct_sched_tomorrow" formatted="false">Tomorrow</string>
+    <string name="ui_acct_sched_in_days" formatted="false">In %1$dd</string>
+    <string name="ui_acct_cadence_short_weekly" formatted="false">Weekly</string>
+    <string name="ui_acct_cadence_short_biweekly" formatted="false">Biweekly</string>
+    <string name="ui_acct_cadence_short_semimonthly" formatted="false">1st &amp; 15th</string>
+    <string name="ui_acct_cadence_short_monthly" formatted="false">Monthly</string>
+
+    <string name="notif_channel_name" formatted="false">Gentle Nudges</string>
+    <string name="notif_channel_desc" formatted="false">Opt-in, shame-free heads-ups for budget cushions, Impulse Shield timers, upcoming bills, and savings milestones.</string>
+    <string name="notif_impulse_title" formatted="false">Impulse Shield Complete: %1$s</string>
+    <string name="notif_impulse_body" formatted="false">Your cooling pause finished. Still want it, or skip it for +50 Spark Tokens?</string>
+    <string name="notif_radar_trial_label" formatted="false">Free trial heads-up</string>
+    <string name="notif_radar_bill_label" formatted="false">Bill renewal heads-up</string>
+    <string name="notif_radar_title" formatted="false">%1$s: %2$s</string>
+    <string name="notif_radar_body" formatted="false">%1$s. Tap to mark handled &amp; dodge ADHD tax.</string>
+    <string name="notif_savings_title" formatted="false">Gentle wave from %1$s</string>
+    <string name="notif_savings_body" formatted="false">You’re %1$d%% there — %2$s unlocks %3$s (%4$d%%). No rush, even $5 keeps the spark glowing.</string>
+    <string name="notif_test_title" formatted="false">Gentle KindBudget Nudge</string>
+    <string name="notif_test_short" formatted="false">You’re all set — quiet taps for budget cushions, timers, bills, and savings.</string>
+    <string name="notif_test_big" formatted="false">You’re all set — we’ll quietly tap your shoulder when a budget bucket nears its cushion, when Impulse Shield timers finish, or when bills and savings milestones approach.</string>
+    <string name="notif_budget_group_title" formatted="false">Gentle cushion check across %1$d buckets</string>
+    <string name="notif_budget_group_extra" formatted="false"> +%1$d more</string>
+    <string name="notif_budget_group_body" formatted="false">%1$s%2$s are nearing their monthly cushion. Zero guilt — tap to pace gently or move room between buckets.</string>
+    <string name="notif_budget_shifted_title" formatted="false">Plan shifted in %1$s — zero guilt</string>
+    <string name="notif_budget_near_title" formatted="false">Soft cushion check: %1$s</string>
+    <string name="notif_budget_approaching_title" formatted="false">Gentle heads-up: %1$s (%2$d%%)</string>
+    <string name="notif_budget_shifted_body" formatted="false">%1$s went %2$s past target. Tap to borrow room from another bucket in 1 tap.</string>
+    <string name="notif_budget_near_body" formatted="false">%1$s has %2$s left this month — slow down or shift room gently.</string>
+    <string name="notif_budget_approaching_body" formatted="false">You’ve got %1$s left in %2$s this month — plenty of room to pace comfortably.</string>
+    <string name="notif_fallback_title" formatted="false">Gentle KindBudget Check-in</string>
+    <string name="notif_fallback_body" formatted="false">Zero pressure — tap when you have a calm moment.</string>
+    <string name="notif_recurring_auto_note" formatted="false">Auto-logged on schedule (%1$s)</string>
 </resources>

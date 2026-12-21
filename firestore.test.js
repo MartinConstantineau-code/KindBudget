@@ -969,4 +969,37 @@ test("Linked account transactions: schema accepts atomic balance linkage and kee
     createdAt: created,
     updatedAt: created,
   }));
+
+  await assertSucceeds(user.collection("transactions").doc("tx_transfer").set({
+    userId: ALICE_UID,
+    title: "Card payment",
+    amount: 75.0,
+    categoryId: "transfer",
+    categoryName: "Transfer",
+    moodTag: "ESSENTIAL",
+    entryType: "TRANSFER",
+    occurredAtMillis: Date.now() - 1000,
+    accountId: "acct_chequing",
+    accountBalanceDeltaCents: -7500,
+    createdAt: created,
+    updatedAt: created,
+  }));
+
+  await assertFails(user.collection("recurringRules").doc("rule_transfer").set({
+    userId: ALICE_UID,
+    title: "Invalid transfer rule",
+    amount: 50.0,
+    entryType: "TRANSFER",
+    categoryId: "transfer",
+    categoryName: "Transfer",
+    accountId: "acct_chequing",
+    cadence: "MONTHLY",
+    nextDueAtMillis: Date.now() + 86400000,
+    anchorDayOfMonth: 15,
+    autoLogEnabled: true,
+    active: true,
+    lastLoggedPeriodKey: "",
+    createdAt: created,
+    updatedAt: created,
+  }));
 });

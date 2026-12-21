@@ -230,7 +230,11 @@ fun InstantInteracLogSheet(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TransactionEntryType.entries.forEach { t ->
+                            listOf(
+                                TransactionEntryType.EXPENSE,
+                                TransactionEntryType.REFUND,
+                                TransactionEntryType.INCOME
+                            ).forEach { t ->
                                 FilterChip(
                                     selected = editableType == t,
                                     onClick = { editableType = t },

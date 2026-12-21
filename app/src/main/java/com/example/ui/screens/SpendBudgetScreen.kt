@@ -148,7 +148,7 @@ import java.util.Locale
 
 private enum class LogSortMode { NEWEST, HIGHEST, LOWEST }
 
-private enum class LogTypeFilter { ALL, EXPENSES, REFUNDS, INCOME, TAX_ONLY }
+private enum class LogTypeFilter { ALL, EXPENSES, REFUNDS, INCOME, TRANSFERS, TAX_ONLY }
 
 @Composable
 private fun LogSortMode.localizedLabel(): String = when (this) {
@@ -163,6 +163,7 @@ private fun LogTypeFilter.localizedLabel(): String = when (this) {
     LogTypeFilter.EXPENSES -> stringResource(R.string.ui_filter_expenses)
     LogTypeFilter.REFUNDS -> stringResource(R.string.ui_filter_refunds)
     LogTypeFilter.INCOME -> stringResource(R.string.ui_filter_income)
+    LogTypeFilter.TRANSFERS -> stringResource(R.string.ui_filter_transfers)
     LogTypeFilter.TAX_ONLY -> stringResource(R.string.ui_filter_tax_review)
 }
 
@@ -283,7 +284,10 @@ fun SpendBudgetScreen(
     }
     val monthCredits = remember(monthTransactions) {
         monthTransactions
-            .filter { it.parsedEntryType() != TransactionEntryType.EXPENSE }
+            .filter {
+                val type = it.parsedEntryType()
+                type == TransactionEntryType.INCOME || type == TransactionEntryType.REFUND
+            }
             .sumOf { it.amount }
     }
 
@@ -346,6 +350,7 @@ fun SpendBudgetScreen(
                 LogTypeFilter.EXPENSES -> tx.parsedEntryType() == TransactionEntryType.EXPENSE
                 LogTypeFilter.REFUNDS -> tx.parsedEntryType() == TransactionEntryType.REFUND
                 LogTypeFilter.INCOME -> tx.parsedEntryType() == TransactionEntryType.INCOME
+                LogTypeFilter.TRANSFERS -> tx.parsedEntryType() == TransactionEntryType.TRANSFER
                 LogTypeFilter.TAX_ONLY -> tx.isTaxDeductible
             }
             val matchesQuery = q.isEmpty() ||
@@ -1851,9 +1856,11 @@ private fun SpendTransactionCard(
     val extended = LocalKindBudgetColors.current
     var menuExpanded by remember { mutableStateOf(false) }
     val entryType = tx.parsedEntryType()
-    val isCredit = entryType != TransactionEntryType.EXPENSE
+    val isTransfer = entryType == TransactionEntryType.TRANSFER
+    val isCredit = entryType == TransactionEntryType.INCOME || entryType == TransactionEntryType.REFUND
     val mood = tx.parsedMoodTag()
     val pillBg = when {
+        isTransfer -> MaterialTheme.colorScheme.surfaceVariant
         isCredit -> MaterialTheme.colorScheme.primaryContainer
         mood == MoodTag.PLANNED -> MaterialTheme.colorScheme.primaryContainer
         mood == MoodTag.ESSENTIAL -> MaterialTheme.colorScheme.surfaceVariant
@@ -1861,6 +1868,7 @@ private fun SpendTransactionCard(
         else -> extended.shieldLavenderContainer
     }
     val pillFg = when {
+        isTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
         isCredit -> MaterialTheme.colorScheme.onPrimaryContainer
         mood == MoodTag.PLANNED -> MaterialTheme.colorScheme.onPrimaryContainer
         mood == MoodTag.ESSENTIAL -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -1870,11 +1878,13 @@ private fun SpendTransactionCard(
     val badgeText = when (entryType) {
         TransactionEntryType.REFUND -> stringResource(R.string.ui_refund_badge)
         TransactionEntryType.INCOME -> stringResource(if (tx.isPreTaxIncome) R.string.ui_pre_tax_badge else R.string.ui_income_badge)
+        TransactionEntryType.TRANSFER -> stringResource(R.string.ui_transfer_badge)
         TransactionEntryType.EXPENSE -> mood.localizedLabel()
     }
     val leadingIcon = when (entryType) {
         TransactionEntryType.REFUND -> Icons.Rounded.Replay
         TransactionEntryType.INCOME -> Icons.Rounded.Savings
+        TransactionEntryType.TRANSFER -> Icons.Rounded.SwapHoriz
         TransactionEntryType.EXPENSE -> iconForKey(iconKey ?: "wallet")
     }
 
@@ -1987,10 +1997,18 @@ private fun SpendTransactionCard(
             Spacer(modifier = Modifier.width(8.dp))
 
             Text(
-                text = if (isCredit) "+${formatCurrency(tx.amount)}" else formatCurrency(tx.amount),
+                text = when {
+                    isTransfer -> "⇄ ${formatCurrency(tx.amount)}"
+                    isCredit -> "+${formatCurrency(tx.amount)}"
+                    else -> formatCurrency(tx.amount)
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (isCredit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = when {
+                    isTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
+                    isCredit -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
                 maxLines = 1,
                 softWrap = false
             )
@@ -2003,7 +2021,7 @@ private fun SpendTransactionCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "More actions for ${tx.title}",
+                            contentDescription = stringResource(R.string.ui_more_actions_cd, tx.title),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp)
                         )
@@ -2269,14 +2287,31 @@ private fun EditTransactionDialog(
                     }
                 }
 
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    TransactionEntryType.entries.forEachIndexed { idx, type ->
-                        SegmentedButton(
-                            selected = selectedEntryType == type,
-                            onClick = { selectedEntryType = type },
-                            shape = SegmentedButtonDefaults.itemShape(idx, TransactionEntryType.entries.size)
-                        ) {
-                            Text(type.label, maxLines = 1, softWrap = false)
+                val editableTypes = if (tx.parsedEntryType() == TransactionEntryType.TRANSFER) {
+                    listOf(TransactionEntryType.TRANSFER)
+                } else {
+                    listOf(
+                        TransactionEntryType.EXPENSE,
+                        TransactionEntryType.REFUND,
+                        TransactionEntryType.INCOME
+                    )
+                }
+                if (editableTypes.size > 1) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        editableTypes.forEachIndexed { idx, type ->
+                            val typeLabel = when (type) {
+                                TransactionEntryType.EXPENSE -> stringResource(R.string.ui_expense_badge)
+                                TransactionEntryType.REFUND -> stringResource(R.string.ui_refund_badge)
+                                TransactionEntryType.INCOME -> stringResource(R.string.ui_income_badge)
+                                TransactionEntryType.TRANSFER -> stringResource(R.string.ui_transfer_badge)
+                            }
+                            SegmentedButton(
+                                selected = selectedEntryType == type,
+                                onClick = { selectedEntryType = type },
+                                shape = SegmentedButtonDefaults.itemShape(idx, editableTypes.size)
+                            ) {
+                                Text(typeLabel, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }
@@ -2313,7 +2348,7 @@ private fun EditTransactionDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Date: ${formatShortDate(occurredAtMillis)}",
+                        text = stringResource(R.string.ui_date_label_format, formatShortDate(occurredAtMillis)),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -2326,9 +2361,15 @@ private fun EditTransactionDialog(
                         Text(stringResource(R.string.ui_change_date), maxLines = 1, softWrap = false)
                     }
                 }
-                if (selectedEntryType != TransactionEntryType.INCOME && budgets.isNotEmpty()) {
+                if (selectedEntryType != TransactionEntryType.INCOME &&
+                    selectedEntryType != TransactionEntryType.TRANSFER &&
+                    budgets.isNotEmpty()
+                ) {
                     Text(
-                        text = if (selectedEntryType == TransactionEntryType.REFUND) "Credit Back To Bucket" else "Budget Bucket",
+                        text = stringResource(
+                            if (selectedEntryType == TransactionEntryType.REFUND) R.string.ui_credit_back_bucket
+                            else R.string.ui_budget_bucket
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -2354,7 +2395,7 @@ private fun EditTransactionDialog(
                 }
                 if (selectedEntryType == TransactionEntryType.EXPENSE) {
                     Text(
-                        text = "Mood Tag",
+                        text = stringResource(R.string.ui_mood_tag_label),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -2366,7 +2407,7 @@ private fun EditTransactionDialog(
                             FilterChip(
                                 selected = selectedMood == tag,
                                 onClick = { selectedMood = tag },
-                                label = { Text(tag.label, maxLines = 1, softWrap = false) },
+                                label = { Text(tag.localizedLabel(), maxLines = 1, softWrap = false) },
                                 modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
@@ -2378,7 +2419,7 @@ private fun EditTransactionDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Flag for tax review",
+                                text = stringResource(R.string.ui_flag_tax_review),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -2411,12 +2452,12 @@ private fun EditTransactionDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Untaxed or self-employment income",
+                                text = stringResource(R.string.ui_untaxed_income_title),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Reserves your chosen budgeting percentage, not an assessed tax bill",
+                                text = stringResource(R.string.ui_untaxed_income_sub),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -2444,8 +2485,16 @@ private fun EditTransactionDialog(
                     val matched = budgets.firstOrNull {
                         it.name.equals(selectedCategoryName, ignoreCase = true)
                     }
-                    val catId = if (selectedEntryType == TransactionEntryType.INCOME) "income" else (matched?.id ?: "general")
-                    val catName = if (selectedEntryType == TransactionEntryType.INCOME) "Income" else (matched?.name ?: selectedCategoryName.ifBlank { "General" })
+                    val catId = when (selectedEntryType) {
+                        TransactionEntryType.INCOME -> "income"
+                        TransactionEntryType.TRANSFER -> "transfer"
+                        else -> matched?.id ?: "general"
+                    }
+                    val catName = when (selectedEntryType) {
+                        TransactionEntryType.INCOME -> "Income"
+                        TransactionEntryType.TRANSFER -> "Transfer"
+                        else -> matched?.name ?: selectedCategoryName.ifBlank { "General" }
+                    }
                     onSave(
                         title.trim(),
                         amt,

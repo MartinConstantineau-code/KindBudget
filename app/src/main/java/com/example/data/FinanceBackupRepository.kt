@@ -4,14 +4,24 @@ import android.content.Context
 import com.example.R
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import java.util.Date
 
 internal data class BackupPreview(val backup: FinanceBackup, val missing: Int, val existing: Int)
+
+internal class BackupPartialRestoreException(
+    val createdCount: Int,
+    val rolledBackCount: Int,
+    val remainingCount: Int,
+    cause: Throwable
+) : Exception(cause)
 
 internal fun backupRestorePayload(record: BackupRecord, uid: String): Map<String, Any?> {
     val decoded = record.fields.mapValues { (key, value) ->
@@ -92,31 +102,61 @@ internal class FinanceBackupRepository(context: Context, private val uid: String
         checkOwner()
         backup.validate()
         require(backup.owner == uid)
-        var created = 0
-        for ((type, rows) in backup.records.groupBy { it.collection }.toSortedMap()) {
-            val records = collection(type.path)
-            for (chunk in rows.chunked(if (type == BackupCollection.REGISTERED_ENTRIES) 1 else 50)) {
-                checkOwner()
-                val count = withTimeout(30_000) {
-                    db.runTransaction { tx ->
-                        checkOwner()
-                        val missing = chunk.filter { !tx.get(records.document(it.id)).exists() }
-                        if (type == BackupCollection.REGISTERED_ENTRIES && missing.isNotEmpty()) {
-                            val row = missing.single()
-                            val account = tx.get(records.document(row.fields.getValue("accountId") as String))
-                            require(account.getString("recordType") == "account" && account.getString("type") == row.fields["type"])
-                            val room = records.document("room_" + row.fields["type"])
-                            tx.get(room)
-                            tx.delete(room)
-                        }
-                        missing.forEach { row -> tx.set(records.document(row.id), backupRestorePayload(row, uid)) }
-                        missing.size
-                    }.await()
+        val createdRefs = mutableListOf<DocumentReference>()
+        try {
+            for ((type, rows) in backup.records.groupBy { it.collection }.toSortedMap()) {
+                val records = collection(type.path)
+                for (chunk in rows.chunked(if (type == BackupCollection.REGISTERED_ENTRIES) 1 else 50)) {
+                    checkOwner()
+                    val addedRefs = withTimeout(30_000) {
+                        db.runTransaction { tx ->
+                            checkOwner()
+                            val missing = chunk.filter { !tx.get(records.document(it.id)).exists() }
+                            if (type == BackupCollection.REGISTERED_ENTRIES && missing.isNotEmpty()) {
+                                val row = missing.single()
+                                val account = tx.get(records.document(row.fields.getValue("accountId") as String))
+                                require(account.getString("recordType") == "account" && account.getString("type") == row.fields["type"])
+                                val room = records.document("room_" + row.fields["type"])
+                                tx.get(room)
+                                tx.delete(room)
+                            }
+                            missing.map { row ->
+                                val ref = records.document(row.id)
+                                tx.set(ref, backupRestorePayload(row, uid))
+                                ref
+                            }
+                        }.await()
+                    }
+                    createdRefs.addAll(addedRefs)
                 }
-                created += count
             }
+            checkOwner()
+            return createdRefs.size
+        } catch (e: Exception) {
+            if (e is CancellationException && e !is TimeoutCancellationException) throw e
+            if (createdRefs.isNotEmpty()) {
+                var rolledBack = 0
+                try {
+                    checkOwner()
+                    createdRefs.asReversed().chunked(400).forEach { batchRefs ->
+                        val batch = db.batch()
+                        batchRefs.forEach { batch.delete(it) }
+                        withTimeout(20_000) { batch.commit().await() }
+                        rolledBack += batchRefs.size
+                    }
+                } catch (rollbackError: Exception) {
+                    if (rollbackError is CancellationException && rollbackError !is TimeoutCancellationException) {
+                        throw rollbackError
+                    }
+                }
+                throw BackupPartialRestoreException(
+                    createdCount = createdRefs.size,
+                    rolledBackCount = rolledBack,
+                    remainingCount = (createdRefs.size - rolledBack).coerceAtLeast(0),
+                    cause = e
+                )
+            }
+            throw e
         }
-        checkOwner()
-        return created
     }
 }

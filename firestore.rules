@@ -59,7 +59,7 @@ service cloud.firestore {
     }
 
     function isValidEntryType(t) {
-      return t in ['EXPENSE', 'INCOME', 'REFUND'];
+      return t in ['EXPENSE', 'INCOME', 'REFUND', 'TRANSFER'];
     }
 
     function isValidUserProfile(data, userId) {
@@ -305,7 +305,7 @@ service cloud.firestore {
              data.userId is string && data.userId == userId &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
              data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
-             data.entryType is string && isValidEntryType(data.entryType) &&
+             data.entryType is string && data.entryType in ['EXPENSE', 'INCOME', 'REFUND'] &&
              data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128 &&
              data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 40 &&
              data.accountId is string && data.accountId.size() <= 128 &&

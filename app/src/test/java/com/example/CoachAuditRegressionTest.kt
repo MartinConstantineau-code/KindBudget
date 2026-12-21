@@ -209,4 +209,23 @@ class CoachAuditRegressionTest {
         assertEquals("g1", resolved.target.id)
     }
 
+    @Test fun logSpendConfirmationIncludesOptionalSelectedAccountOnlyForLogSpend() {
+        val budget = BudgetCategory(id = "food", name = "Food", monthlyLimit = 300.0)
+        val goal = SavingsGoal(id = "g1", name = "Trip", currentAmount = 50.0, targetAmount = 500.0)
+        val ready = state(budgets = listOf(budget), goals = listOf(goal))
+        val account = CashAccount(id = "cheq_1", name = "TD Chequing", accountType = CashAccountType.CHEQUING.name, balance = 800.0)
+
+        val withAccount = requireNotNull(
+            resolveCoachAction(card(CoachActionType.LOG_SPEND, "Lunch", 14.50, "Food"), ready, selectedAccount = account)
+        )
+        assertEquals("cheq_1", withAccount.accountId)
+        assertEquals("TD Chequing", withAccount.accountName)
+
+        val depositWithAccount = requireNotNull(
+            resolveCoachAction(card(CoachActionType.SAVINGS_DEPOSIT, "Trip", 25.0, "Savings"), ready, selectedAccount = account)
+        )
+        assertNull(depositWithAccount.accountId)
+        assertNull(depositWithAccount.accountName)
+    }
+
 }

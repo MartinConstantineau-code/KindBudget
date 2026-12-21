@@ -75,9 +75,8 @@ import com.example.data.UserProfile
 import com.example.data.advanceNextDueMillis
 import com.example.data.currentCalendarMonthKey
 import com.example.data.findDueAutoLogRules
-import com.example.data.recurringPeriodKey
 import com.example.data.recurrenceAnchorDay
-import com.example.notifications.RecurringAutoLogScheduler
+import com.example.data.recurringPeriodKey
 import com.example.ui.components.BudgetLimitCue
 import com.example.ui.components.computeBudgetLimitCues
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -379,12 +378,7 @@ sealed interface KindBudgetUiState {
             get() = remainderCents?.let { BudgetMoney.dollars(BudgetMoney.daily(it, daysLeftInMonth)) } ?: Double.NaN
 
         val unspentBucketRoom: Double
-            get() = amountOrUnavailable {
-                budgets.fold(0L) { sum, budget ->
-                    val room = BudgetMoney.cents(budget.monthlyLimit) - BudgetMoney.cents(spentForCategory(budget))
-                    Math.addExact(sum, room.coerceAtLeast(0L))
-                }
-            }
+            get() = budgets.sumOf { (it.monthlyLimit - spentForCategory(it)).coerceAtLeast(0.0) }
 
         val adhdPatterns: List<AdhdSpendingPattern>
             get() = AdhdPatternDetector.analyze(transactions, profile.taxAwareEnabled)
@@ -462,13 +456,13 @@ sealed interface KindBudgetUiState {
             get() = profile.recentCheckInDays.contains(todayDayKey)
 
         val totalSavedAcrossJars: Double
-            get() = amountOrUnavailable { sumCents(savingsGoals.map { it.currentAmount }) }
+            get() = savingsGoals.sumOf { it.currentAmount }
 
         val totalSavingsTarget: Double
-            get() = amountOrUnavailable { sumCents(savingsGoals.map { it.targetAmount }) }
+            get() = savingsGoals.sumOf { it.targetAmount }
 
         val totalDebtRemaining: Double
-            get() = amountOrUnavailable { sumCents(debts.filter { !it.paidOff }.map { it.currentBalance }) }
+            get() = debts.filter { !it.paidOff }.sumOf { it.currentBalance }
 
         val activeCoolingItems: List<ImpulseItem>
             get() = impulseItems.filter { it.parsedStatus() == ImpulseStatus.COOLING }
@@ -489,10 +483,10 @@ sealed interface KindBudgetUiState {
 
         fun spentForCategory(budget: BudgetCategory): Double {
             val matching = thisMonthTransactions.filter {
-                val categoryIdIsLive = budgets.any { b -> b.id == it.categoryId }
-                it.categoryId == budget.id || (!categoryIdIsLive &&
-                    budgets.count { b -> b.name.equals(it.categoryName, ignoreCase = true) } == 1 &&
-                    it.categoryName.equals(budget.name, ignoreCase = true))
+                it.categoryId == budget.id ||
+                    ((it.categoryId.isBlank() || budgets.none { b -> b.id == it.categoryId }) &&
+                        budgets.count { b -> b.name.equals(it.categoryName, ignoreCase = true) } == 1 &&
+                        it.categoryName.equals(budget.name, ignoreCase = true))
             }
             return amountOrUnavailable {
                 val expenses = sumCents(matching.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.map { it.amount })
@@ -739,7 +733,6 @@ class KindBudgetViewModel(
         if (recurringRuleRepository == null) return
         viewModelScope.launch {
             recurringRules.collect { rules ->
-                coachAppContext?.let { RecurringAutoLogScheduler.sync(it, rules) }
                 val dueRules = findDueAutoLogRules(rules)
                 if (dueRules.isEmpty()) return@collect
                 var loggedCount = 0
@@ -757,12 +750,13 @@ class KindBudgetViewModel(
                             moodTag = MoodTag.ESSENTIAL,
                             note = "Auto-logged on schedule (${rule.parsedCadence().shortLabel})",
                             entryType = rule.parsedEntryType(),
-                            occurredAtMillis = rule.nextDueAtMillis,
+                            occurredAtMillis = System.currentTimeMillis(),
                             accountId = rule.accountId.takeIf { it.isNotBlank() },
                             recurringRuleId = rule.id,
                             recurringPeriodKey = periodKey,
                             recurringNextDueAtMillis = nextDue,
-                            recurringExpectedDueAtMillis = rule.nextDueAtMillis
+                            recurringExpectedDueAtMillis = rule.nextDueAtMillis,
+                            silentFailure = true
                         )
                         if (ok) {
                             loggedCount += 1
@@ -893,10 +887,7 @@ class KindBudgetViewModel(
                 if (_defaultAccountId.value == accountId) {
                     setDefaultAccountId(cashAccounts.value.firstOrNull { it.id != accountId }?.id)
                 }
-                emitToast(
-                    if (linkedRuleIds.isEmpty()) "Account removed."
-                    else "Account and ${linkedRuleIds.size} linked schedule${if (linkedRuleIds.size == 1) "" else "s"} removed."
-                )
+                emitToast("Account removed.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -940,7 +931,7 @@ class KindBudgetViewModel(
     }
 
     fun logRecurringRuleNow(rule: RecurringRule) {
-        val repo = recurringRuleRepository ?: return
+        if (recurringRuleRepository == null) return
         viewModelScope.launch {
             try {
                 val periodKey = recurringPeriodKey(rule.nextDueAtMillis)
@@ -1736,11 +1727,7 @@ class KindBudgetViewModel(
         isTaxDeductible: Boolean = false,
         taxCategory: String? = null,
         occurredAtMillis: Long = System.currentTimeMillis(),
-        accountId: String? = null,
-        recurringRuleId: String? = null,
-        recurringPeriodKey: String? = null,
-        recurringNextDueAtMillis: Long? = null,
-        recurringExpectedDueAtMillis: Long? = null
+        accountId: String? = null
     ) {
         viewModelScope.launch {
             logTransactionInternal(
@@ -1755,11 +1742,7 @@ class KindBudgetViewModel(
                 isTaxDeductible = isTaxDeductible,
                 taxCategory = taxCategory,
                 occurredAtMillis = occurredAtMillis,
-                accountId = accountId,
-                recurringRuleId = recurringRuleId,
-                recurringPeriodKey = recurringPeriodKey,
-                recurringNextDueAtMillis = recurringNextDueAtMillis,
-                recurringExpectedDueAtMillis = recurringExpectedDueAtMillis
+                accountId = accountId
             )
         }
     }
@@ -1780,7 +1763,8 @@ class KindBudgetViewModel(
         recurringRuleId: String? = null,
         recurringPeriodKey: String? = null,
         recurringNextDueAtMillis: Long? = null,
-        recurringExpectedDueAtMillis: Long? = null
+        recurringExpectedDueAtMillis: Long? = null,
+        silentFailure: Boolean = false
     ): Boolean {
         val ready = uiState.value as? KindBudgetUiState.Ready
         val safeOccurredAt = occurredAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
@@ -1819,11 +1803,13 @@ class KindBudgetViewModel(
                 entryType = entryType.name,
                 isPreTaxIncome = entryType == TransactionEntryType.INCOME && isPreTaxIncome,
                 isTaxDeductible = entryType == TransactionEntryType.EXPENSE && isTaxDeductible,
-                taxCategory = if (isTaxDeductible) taxCategory else null
+                taxCategory = if (isTaxDeductible) taxCategory else null,
+                accountId = accountId?.takeIf { it.isNotBlank() }
             )
             val typeVerb = when (entryType) {
                 TransactionEntryType.REFUND -> "Refund"
                 TransactionEntryType.INCOME -> "Income"
+                TransactionEntryType.TRANSFER -> "Transfer"
                 TransactionEntryType.EXPENSE -> "Logged"
             }
             recordUndo(
@@ -1856,6 +1842,7 @@ class KindBudgetViewModel(
 
             val (headline, sub) = when (entryType) {
                 TransactionEntryType.REFUND -> "Refund Credited!" to "Credited +$${"%.2f".format(amount)} back to $categoryName."
+                TransactionEntryType.TRANSFER -> "Transfer Logged!" to "Moved $${"%.2f".format(amount)} ($title)."
                 TransactionEntryType.INCOME -> {
                     val taxNote = if (isPreTaxIncome && ready?.profile?.taxAwareEnabled == true) {
                         val pct = ready.profile.taxSetAsidePercent
@@ -1889,7 +1876,13 @@ class KindBudgetViewModel(
                 microReward = stayedUnderBudget,
                 badgeLabel = if (stayedUnderBudget) "Under budget" else null
             )
-        }.onFailure { showError(it) }
+        }.onFailure { err ->
+            if (silentFailure) {
+                Log.w(TAG, "Silent transaction log deferred: ${err.message}")
+            } else {
+                showError(err)
+            }
+        }
         return succeeded
     }
 
@@ -1905,8 +1898,7 @@ class KindBudgetViewModel(
             isPreTaxIncome = tx.isPreTaxIncome,
             isTaxDeductible = tx.isTaxDeductible,
             taxCategory = tx.taxCategory,
-            occurredAtMillis = System.currentTimeMillis(),
-            accountId = tx.accountId
+            occurredAtMillis = System.currentTimeMillis()
         )
     }
 
@@ -1927,8 +1919,7 @@ class KindBudgetViewModel(
             isPreTaxIncome = false,
             isTaxDeductible = false,
             taxCategory = null,
-            occurredAtMillis = System.currentTimeMillis(),
-            accountId = tx.accountId
+            occurredAtMillis = System.currentTimeMillis()
         )
     }
 
@@ -2392,15 +2383,36 @@ class KindBudgetViewModel(
         }
     }
 
-    fun logDebtPayment(debt: DebtItem, paymentAmount: Double) {
+    fun logDebtPayment(
+        debt: DebtItem,
+        paymentAmount: Double,
+        fromAccountId: String? = null,
+        budgetCategoryId: String? = null,
+        budgetCategoryName: String? = null
+    ) {
         viewModelScope.launch {
-            repository.logDebtPayment(currentUserId, debt, paymentAmount)
-                .onSuccess { paidOff ->
+            repository.logDebtPayment(
+                userId = currentUserId,
+                debt = debt,
+                paymentAmount = paymentAmount,
+                fromAccountId = fromAccountId,
+                budgetCategoryId = budgetCategoryId,
+                budgetCategoryName = budgetCategoryName
+            )
+                .onSuccess { outcome ->
+                    val paidOff = outcome.paidOff
                     val tokens = if (paidOff) TOKENS_DEBT_PAYMENT + 100L else TOKENS_DEBT_PAYMENT
                     repository.awardTokens(currentUserId, tokens)
                     recordUndo(
                         label = "Logged $${"%.2f".format(paymentAmount)} payment on ${debt.name}",
-                        action = UndoAction.DebtPaymentLogged(debt = debt, paymentAmount = paymentAmount)
+                        action = UndoAction.DebtPaymentLogged(
+                            debt = debt,
+                            paymentAmount = paymentAmount,
+                            fromAccountId = fromAccountId,
+                            budgetCategoryId = budgetCategoryId,
+                            budgetCategoryName = budgetCategoryName,
+                            createdTransactionId = outcome.createdTransactionId
+                        )
                     )
                     triggerCelebration(
                         title = if (paidOff) "${debt.name} PAID OFF!" else "Debt Chipped Away!",
@@ -3224,7 +3236,10 @@ class KindBudgetViewModel(
         if (isClearingCoachChat || coachHistoryResetPending) return
         val state = uiState.value as? KindBudgetUiState.Ready ?: return
         val current = coachMessages.value.firstOrNull { it.id == message.id } ?: return
-        if (resolveCoachAction(current, state) != confirmation) {
+        val matchedAccount = confirmation.accountId?.let { id ->
+            cashAccounts.value.firstOrNull { it.id == id }
+        }
+        if (resolveCoachAction(current, state, matchedAccount) != confirmation) {
             emitToast(coachText(com.example.R.string.coach_action_changed, "Coach action changed or is not confirmed. Review the card again."))
             return
         }
@@ -3283,21 +3298,23 @@ class KindBudgetViewModel(
             }
             CoachActionType.LOG_SPEND -> {
                 val matchedBucket = state.budgets.firstOrNull { it.id == confirmation.target.id }
-                val bucketUnder = matchedBucket != null && matchedBucket.monthlyLimit > 0.0 &&
-                    (state.spentForCategory(matchedBucket) + confirmation.amount) <= matchedBucket.monthlyLimit
+                val underBucket = matchedBucket?.takeIf {
+                    it.monthlyLimit > 0.0 &&
+                        (state.spentForCategory(it) + confirmation.amount) <= it.monthlyLimit
+                }
                 val monthUnder = state.totalMonthlyBudget > 0.0 &&
                     (state.remainingThisMonth - confirmation.amount) >= 0.0
-                if (bucketUnder || monthUnder) {
-                    val leftRoom = if (bucketUnder) {
-                        (matchedBucket.monthlyLimit - (state.spentForCategory(matchedBucket) + confirmation.amount)).coerceAtLeast(0.0)
+                if (underBucket != null || monthUnder) {
+                    val leftRoom = if (underBucket != null) {
+                        (underBucket.monthlyLimit - (state.spentForCategory(underBucket) + confirmation.amount)).coerceAtLeast(0.0)
                     } else {
                         (state.remainingThisMonth - confirmation.amount).coerceAtLeast(0.0)
                     }
                     val roomText = "$${"%.0f".format(java.util.Locale.US, leftRoom)}"
                     triggerCelebration(
-                        title = if (bucketUnder) "Still Under Budget!" else "On Track & Under Budget!",
-                        subtitle = if (bucketUnder) {
-                            "${confirmation.title} logged — $roomText left in ${matchedBucket.name}."
+                        title = if (underBucket != null) "Still Under Budget!" else "On Track & Under Budget!",
+                        subtitle = if (underBucket != null) {
+                            "${confirmation.title} logged — $roomText left in ${underBucket.name}."
                         } else {
                             "${confirmation.title} logged — $roomText left this month."
                         },
@@ -3455,7 +3472,7 @@ class KindBudgetViewModel(
             }
             val essentialsBucket = state?.budgets?.firstOrNull { bucket ->
                 val lower = bucket.name.lowercase()
-                "essential" in lower || "essentiel" in lower || "bill" in lower || "facture" in lower || "home" in lower || "util" in lower
+                "essential" in lower || "bill" in lower || "home" in lower || "util" in lower
             } ?: state?.budgets?.firstOrNull()
             repository.handleBill(currentUserId, reminder, logAsExpense,
                 essentialsBucket?.id ?: "general", essentialsBucket?.name ?: "Essentials & Bills")
@@ -3530,12 +3547,6 @@ class KindBudgetViewModel(
     ) {
         val state = uiState.value as? KindBudgetUiState.Ready ?: return
         if (uris.isEmpty() && sharedText.isNullOrBlank()) return
-        if (uris.size > UniversalMediaExtractor.MAX_SHARED_URIS) {
-            _smartDropState.value = SmartDropUiState.Error(
-                "Smart Drop supports up to ${UniversalMediaExtractor.MAX_SHARED_URIS} files at once. Split this drop and try again."
-            )
-            return
-        }
         val appContext = context.applicationContext
         val hint = when {
             uris.size > 1 -> "${uris.size} dropped items"
@@ -4090,7 +4101,12 @@ class KindBudgetViewModel(
                 action.copy(snapshot = d.copy(id = newId))
             }
             is UndoAction.DebtPaymentLogged -> {
-                repository.revertDebtPayment(currentUserId, action.debt.id, action.paymentAmount).getOrThrow()
+                repository.revertDebtPayment(
+                    userId = currentUserId,
+                    debtId = action.debt.id,
+                    amountToAddBack = action.paymentAmount,
+                    linkedTransactionId = action.createdTransactionId
+                ).getOrThrow()
                 action
             }
             is UndoAction.ReminderHandledToggled -> {
@@ -4212,7 +4228,8 @@ class KindBudgetViewModel(
             is UndoAction.SavingsContributed -> {
                 val ready = uiState.value as? KindBudgetUiState.Ready
                 val currentGoal = ready?.savingsGoals?.firstOrNull { it.id == action.goal.id } ?: action.goal
-                repository.contributeToSavingsGoal(currentUserId, currentGoal, action.amount).exceptionOrNull()?.let { throw it }
+                val error = repository.contributeToSavingsGoal(currentUserId, currentGoal, action.amount).exceptionOrNull()
+                if (error != null) throw error
                 action
             }
             is UndoAction.DebtCreated -> {
@@ -4229,8 +4246,15 @@ class KindBudgetViewModel(
             is UndoAction.DebtPaymentLogged -> {
                 val ready = uiState.value as? KindBudgetUiState.Ready
                 val currentDebt = ready?.debts?.firstOrNull { it.id == action.debt.id } ?: action.debt
-                repository.logDebtPayment(currentUserId, currentDebt, action.paymentAmount).exceptionOrNull()?.let { throw it }
-                action
+                val outcome = repository.logDebtPayment(
+                    userId = currentUserId,
+                    debt = currentDebt,
+                    paymentAmount = action.paymentAmount,
+                    fromAccountId = action.fromAccountId,
+                    budgetCategoryId = action.budgetCategoryId,
+                    budgetCategoryName = action.budgetCategoryName
+                ).getOrThrow()
+                action.copy(createdTransactionId = outcome.createdTransactionId)
             }
             is UndoAction.ReminderHandledToggled -> {
                 repository.setReminderHandled(currentUserId, action.reminderId, action.newHandled).getOrThrow()
@@ -4266,9 +4290,7 @@ class KindBudgetViewModel(
             isPreTaxIncome = tx.isPreTaxIncome,
             isTaxDeductible = tx.isTaxDeductible,
             taxCategory = tx.taxCategory,
-            accountId = tx.accountId,
-            // Do not reattach the consumed recurring occurrence: its schedule has already advanced.
-            accountBalanceDeltaOverrideCents = tx.accountBalanceDeltaCents
+            accountId = tx.accountId
         )
     }
 

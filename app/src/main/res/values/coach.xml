@@ -154,4 +154,7 @@
     <string name="coach_history_sync_wait">Waiting for Coach history to sync. Check your connection or tap Try again above.</string>
     <string name="coach_retry_save">Retry save</string>
     <string name="coach_action_destination_hint">Try asking Coach to use an exact existing name: %1$s.</string>
+    <string name="coach_account_label">Account (updates balance)</string>
+    <string name="coach_account_none">Budget only</string>
+    <string name="coach_account_selected">Account: %1$s</string>
 </resources>

@@ -116,7 +116,11 @@ sealed interface UndoAction {
 
     data class DebtPaymentLogged(
         val debt: DebtItem,
-        val paymentAmount: Double
+        val paymentAmount: Double,
+        val fromAccountId: String? = null,
+        val budgetCategoryId: String? = null,
+        val budgetCategoryName: String? = null,
+        val createdTransactionId: String? = null
     ) : UndoAction
 
     data class ReminderHandledToggled(
