@@ -53,7 +53,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,7 +101,10 @@ fun SmartDropSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     val extended = LocalKindBudgetColors.current
 
     var showPasteComposer by remember { mutableStateOf(false) }
@@ -342,7 +346,7 @@ fun SmartDropSheet(
                                 OutlinedTextField(
                                     value = pastedText,
                                     onValueChange = { pastedText = it },
-                                    label = { Text("Paste bank alert, receipt, or bill text") },
+                                    label = { Text(stringResource(R.string.ui_paste_bank_alert_receipt_bill_text)) },
                                     minLines = 3,
                                     maxLines = 6,
                                     shape = RoundedCornerShape(16.dp),
@@ -367,7 +371,7 @@ fun SmartDropSheet(
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
                                     ) {
-                                        Text("Clipboard", maxLines = 1, softWrap = false)
+                                        Text(stringResource(R.string.ui_clipboard), maxLines = 1, softWrap = false)
                                     }
                                     Button(
                                         onClick = { onDropText(pastedText) },
@@ -380,7 +384,7 @@ fun SmartDropSheet(
                                     ) {
                                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Sort Automatically", maxLines = 1, softWrap = false)
+                                        Text(stringResource(R.string.ui_sort_automatically), maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -477,7 +481,7 @@ fun SmartDropSheet(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("Cancel", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_cancel), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -570,7 +574,7 @@ fun SmartDropSheet(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                     ) {
-                        Text("Drop Different Files", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_drop_different_files), maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -677,7 +681,7 @@ fun SmartDropSheet(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("View Expenses", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_view_expenses), maxLines = 1, softWrap = false)
                             }
                         }
                         if (summary.billsAdded > 0) {
@@ -690,7 +694,7 @@ fun SmartDropSheet(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("View Radar", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_view_radar), maxLines = 1, softWrap = false)
                             }
                         }
                         if (summary.savingsUpdated > 0 || summary.debtsUpdated > 0) {
@@ -703,7 +707,7 @@ fun SmartDropSheet(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("View Savings & Debt", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_view_savings_debt), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -724,7 +728,7 @@ fun SmartDropSheet(
                         ) {
                             Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Undo This Smart Drop Batch", maxLines = 1, softWrap = false)
+                            Text(stringResource(R.string.ui_undo_this_smart_drop_batch), maxLines = 1, softWrap = false)
                         }
                     }
 
@@ -739,7 +743,7 @@ fun SmartDropSheet(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                         ) {
-                            Text("Drop More", maxLines = 1, softWrap = false)
+                            Text(stringResource(R.string.ui_drop_more), maxLines = 1, softWrap = false)
                         }
                         Button(
                             onClick = {
@@ -751,7 +755,7 @@ fun SmartDropSheet(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                         ) {
-                            Text("Done", maxLines = 1, softWrap = false)
+                            Text(stringResource(R.string.ui_done), maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -780,7 +784,7 @@ fun SmartDropSheet(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("Try Another Drop", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_try_another_drop), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -912,7 +916,7 @@ private fun SmartDropHistoryCard(
                         } else {
                             Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Undo", maxLines = 1, softWrap = false)
+                            Text(stringResource(R.string.ui_undo), maxLines = 1, softWrap = false)
                         }
                     }
                 }

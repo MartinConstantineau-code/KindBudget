@@ -179,6 +179,11 @@ class KindBudgetUiStateLogicTest {
         assertEquals(0.0, state.spentForCategory(b), 0.0)
         assertEquals(1.30, state.totalSpentThisMonth, 0.0)
         assertEquals(0.0, state.ytdTaxDeductibleTotal, 0.0)
+
+        val recreated = baseReadyState(budgets = listOf(a.copy(id = "new-a")), transactions = listOf(
+            SpendTransaction(categoryId = "deleted-a", categoryName = "Food", amount = 2.0, occurredAtMillis = now)
+        )).copy(asOfMillis = now)
+        assertEquals(2.0, recreated.spentForCategory(recreated.budgets.single()), 0.0)
     }
 
     @Test

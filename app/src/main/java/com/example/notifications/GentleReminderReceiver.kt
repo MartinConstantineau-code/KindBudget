@@ -44,7 +44,7 @@ class GentleReminderReceiver : BroadcastReceiver() {
         )
 
         val notification = NotificationCompat.Builder(context, GentleReminderManager.CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentTitle(title)
             .setContentText(body)
@@ -54,8 +54,9 @@ class GentleReminderReceiver : BroadcastReceiver() {
             .setContentIntent(contentPending)
             .build()
 
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {
         }
     }
 

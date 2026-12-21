@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -40,7 +41,11 @@ import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePicker
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,10 +70,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.BudgetCategory
 import com.example.data.CashAccount
 import com.example.data.CashAccountType
@@ -84,6 +92,8 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.formatCurrency
 import com.example.ui.components.formatShortDate
 import com.example.ui.components.parseCanadianAmount
+import com.example.ui.components.localDateMillisToUtcPickerMillis
+import com.example.ui.components.utcPickerMillisToLocalNoon
 import com.example.ui.theme.LocalKindBudgetColors
 import java.util.Calendar
 
@@ -92,7 +102,6 @@ fun AccountsAndRecurringScreen(
     accounts: List<CashAccount>,
     recurringRules: List<RecurringRule>,
     budgets: List<BudgetCategory>,
-    initialTab: Int = 0,
     onAddAccount: (name: String, type: CashAccountType, balance: Double, creditLimit: Double) -> Unit,
     onReconcileAccount: (account: CashAccount, actualBalance: Double, logAdjustment: Boolean) -> Unit,
     onPayCreditCard: (fromLiquid: CashAccount, toCard: CashAccount, amount: Double) -> Unit,
@@ -113,7 +122,8 @@ fun AccountsAndRecurringScreen(
     onToggleRecurringAutoLog: (RecurringRule, Boolean) -> Unit,
     onDeleteRecurring: (String) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialTab: Int = 0
 ) {
     BackHandler(onBack = onBack)
     val extended = LocalKindBudgetColors.current
@@ -121,6 +131,8 @@ fun AccountsAndRecurringScreen(
     var showAddAccountDialog by remember { mutableStateOf(false) }
     var reconcilingAccount by remember { mutableStateOf<CashAccount?>(null) }
     var payingCard by remember { mutableStateOf<CashAccount?>(null) }
+    var accountPendingDelete by remember { mutableStateOf<CashAccount?>(null) }
+    var recurringPendingDelete by remember { mutableStateOf<RecurringRule?>(null) }
     var showAddRecurringDialog by remember { mutableStateOf(false) }
 
     val summary = remember(accounts) { computeAccountSummary(accounts) }
@@ -132,7 +144,8 @@ fun AccountsAndRecurringScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 640.dp),
+                    .widthIn(max = 640.dp)
+                    .testTag("accounts_recurring_list"),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -311,7 +324,7 @@ fun AccountsAndRecurringScreen(
                                 ) {
                                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Add", maxLines = 1, softWrap = false)
+                                    Text(stringResource(R.string.ui_add), maxLines = 1, softWrap = false)
                                 }
                             }
                         )
@@ -329,7 +342,7 @@ fun AccountsAndRecurringScreen(
                                         shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Text("Add First Account")
+                                        Text(stringResource(R.string.ui_add_first_account))
                                     }
                                 }
                             )
@@ -343,7 +356,7 @@ fun AccountsAndRecurringScreen(
                                     liquidAccounts.isNotEmpty(),
                                 onReconcile = { reconcilingAccount = acct },
                                 onPayCard = { payingCard = acct },
-                                onDelete = { onDeleteAccount(acct.id) }
+                                onDelete = { accountPendingDelete = acct }
                             )
                         }
                     }
@@ -411,7 +424,7 @@ fun AccountsAndRecurringScreen(
                                 ) {
                                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Schedule", maxLines = 1, softWrap = false)
+                                    Text(stringResource(R.string.ui_schedule), maxLines = 1, softWrap = false)
                                 }
                             }
                         )
@@ -429,7 +442,7 @@ fun AccountsAndRecurringScreen(
                                         shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Text("Schedule First Item")
+                                        Text(stringResource(R.string.ui_schedule_first_item))
                                     }
                                 }
                             )
@@ -442,7 +455,7 @@ fun AccountsAndRecurringScreen(
                                 onToggleAutoLog = { onToggleRecurringAutoLog(rule, it) },
                                 onLogNow = { onLogRecurringNow(rule) },
                                 onSkip = { onSkipRecurring(rule) },
-                                onDelete = { onDeleteRecurring(rule.id) }
+                                onDelete = { recurringPendingDelete = rule }
                             )
                         }
                     }
@@ -480,6 +493,60 @@ fun AccountsAndRecurringScreen(
             onConfirm = { from, amount ->
                 onPayCreditCard(from, card, amount)
                 payingCard = null
+            }
+        )
+    }
+
+    accountPendingDelete?.let { account ->
+        AlertDialog(
+            onDismissRequest = { accountPendingDelete = null },
+            title = { Text(stringResource(R.string.ui_delete_account_title, account.name)) },
+            text = { Text(stringResource(R.string.ui_delete_account_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteAccount(account.id)
+                        accountPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(stringResource(R.string.ui_delete)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { accountPendingDelete = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(stringResource(R.string.ui_cancel)) }
+            }
+        )
+    }
+
+    recurringPendingDelete?.let { rule ->
+        AlertDialog(
+            onDismissRequest = { recurringPendingDelete = null },
+            title = { Text(stringResource(R.string.ui_delete_schedule_title, rule.title)) },
+            text = { Text(stringResource(R.string.ui_delete_schedule_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteRecurring(rule.id)
+                        recurringPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(stringResource(R.string.ui_delete)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { recurringPendingDelete = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(stringResource(R.string.ui_cancel)) }
             }
         )
     }
@@ -591,6 +658,13 @@ private fun AccountCard(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = stringResource(R.string.ui_delete_account_cd, account.name),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Row(
@@ -607,7 +681,7 @@ private fun AccountCard(
                 ) {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Match Bank", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_match_bank), maxLines = 1, softWrap = false)
                 }
                 if (canPayCard) {
                     Button(
@@ -619,15 +693,8 @@ private fun AccountCard(
                     ) {
                         Icon(Icons.Rounded.SyncAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Pay Card", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_pay_card), maxLines = 1, softWrap = false)
                     }
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Remove ${account.name}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
@@ -713,10 +780,10 @@ private fun RecurringRuleCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onLogNow, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Log Now")
+                        Text(stringResource(R.string.ui_log_now))
                     }
                     TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Skip")
+                        Text(stringResource(R.string.ui_skip))
                     }
                     IconButton(onClick = onDelete) {
                         Icon(
@@ -747,7 +814,7 @@ private fun AddCashAccountDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Real Account") },
+        title = { Text(stringResource(R.string.ui_add_real_account)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -772,8 +839,8 @@ private fun AddCashAccountDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(60) },
-                    label = { Text("Account name") },
-                    placeholder = { Text("e.g., Main Chequing or Visa") },
+                    label = { Text(stringResource(R.string.ui_account_name)) },
+                    placeholder = { Text(stringResource(R.string.ui_e_g_main_chequing_visa)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -785,7 +852,7 @@ private fun AddCashAccountDialog(
                             if (type.isLiability) "Current balance owed ($)" else "Current balance ($)"
                         )
                     },
-                    placeholder = { Text("0.00") },
+                    placeholder = { Text(stringResource(R.string.ui_0_00)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -794,8 +861,8 @@ private fun AddCashAccountDialog(
                     OutlinedTextField(
                         value = limitText,
                         onValueChange = { limitText = it },
-                        label = { Text("Credit limit (optional)") },
-                        placeholder = { Text("e.g., 3000") },
+                        label = { Text(stringResource(R.string.ui_credit_limit_optional)) },
+                        placeholder = { Text(stringResource(R.string.ui_e_g_3000)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
@@ -808,10 +875,10 @@ private fun AddCashAccountDialog(
                 onClick = { onSave(name.trim(), type, balance, limit) },
                 enabled = valid,
                 modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text("Save Account") }
+            ) { Text(stringResource(R.string.ui_save_account)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }
@@ -840,7 +907,7 @@ private fun ReconcileAccountDialog(
                 OutlinedTextField(
                     value = actualText,
                     onValueChange = { actualText = it },
-                    label = { Text("Real balance ($)") },
+                    label = { Text(stringResource(R.string.ui_real_balance)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -852,8 +919,18 @@ private fun ReconcileAccountDialog(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = logAdjustment, onCheckedChange = { logAdjustment = it })
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .toggleable(
+                                value = logAdjustment,
+                                role = Role.Checkbox,
+                                onValueChange = { logAdjustment = it }
+                            )
+                    ) {
+                        Checkbox(checked = logAdjustment, onCheckedChange = null)
                         Text(
                             text = "Also log difference in Activity",
                             style = MaterialTheme.typography.bodySmall
@@ -867,10 +944,10 @@ private fun ReconcileAccountDialog(
                 onClick = { parsed?.let { onConfirm(it, logAdjustment) } },
                 enabled = parsed != null,
                 modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text("Match Now") }
+            ) { Text(stringResource(R.string.ui_match_now)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }
@@ -910,7 +987,13 @@ private fun PayCreditCardDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("Payment amount ($)") },
+                    label = { Text(stringResource(R.string.ui_payment_amount)) },
+                    supportingText = {
+                        if (amount != null && amount > card.balance) {
+                            Text(stringResource(R.string.ui_payment_cannot_be_more_than_card_balance))
+                        }
+                    },
+                    isError = amount != null && amount > card.balance,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -920,12 +1003,12 @@ private fun PayCreditCardDialog(
         confirmButton = {
             Button(
                 onClick = { amount?.takeIf { it > 0.0 }?.let { onConfirm(selectedFrom, it) } },
-                enabled = amount != null && amount > 0.0,
+                enabled = amount != null && amount > 0.0 && amount <= card.balance,
                 modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text("Record Payment") }
+            ) { Text(stringResource(R.string.ui_record_payment)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }
@@ -955,10 +1038,12 @@ private fun AddRecurringRuleDialog(
     var selectedBucket by remember { mutableStateOf(budgets.firstOrNull()) }
     var selectedAccount by remember { mutableStateOf(accounts.firstOrNull()) }
     var daysAhead by remember { mutableIntStateOf(7) }
+    var customDateMillis by remember { mutableStateOf<Long?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
     var autoLog by remember { mutableStateOf(true) }
 
     val amount = parseCanadianAmount(amountText)
-    val nextDueMillis = remember(daysAhead) {
+    val quickNextDueMillis = remember(daysAhead) {
         val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, daysAhead) }
         noonOfLocalDayMillis(
             cal.get(Calendar.YEAR),
@@ -966,11 +1051,17 @@ private fun AddRecurringRuleDialog(
             cal.get(Calendar.DAY_OF_MONTH)
         )
     }
+    val rawNextDueMillis = customDateMillis ?: quickNextDueMillis
+    val nextDueMillis = if (cadence == RecurringCadence.SEMIMONTHLY) {
+        alignToSemiMonthlyDate(rawNextDueMillis)
+    } else {
+        rawNextDueMillis
+    }
     val valid = title.trim().isNotEmpty() && amount != null && amount > 0.0
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Schedule Paycheck or Bill") },
+        title = { Text(stringResource(R.string.ui_schedule_paycheck_bill)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -984,7 +1075,7 @@ private fun AddRecurringRuleDialog(
                             cadence = RecurringCadence.BIWEEKLY
                             if (title.isBlank()) title = "Paycheck"
                         },
-                        label = { Text("Paycheck") },
+                        label = { Text(stringResource(R.string.ui_paycheck)) },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     )
                     FilterChip(
@@ -994,7 +1085,7 @@ private fun AddRecurringRuleDialog(
                             cadence = RecurringCadence.MONTHLY
                             if (title == "Paycheck") title = ""
                         },
-                        label = { Text("Recurring Bill") },
+                        label = { Text(stringResource(R.string.ui_recurring_bill)) },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     )
                 }
@@ -1009,12 +1100,12 @@ private fun AddRecurringRuleDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("Amount ($)") },
+                    label = { Text(stringResource(R.string.ui_amount)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Repeats", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.ui_repeats), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     RecurringCadence.entries.forEach { option ->
                         FilterChip(
@@ -1033,15 +1124,24 @@ private fun AddRecurringRuleDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0 to "Today", 1 to "Tomorrow", 3 to "In 3d", 7 to "In 7d", 14 to "In 14d").forEach { (d, label) ->
                         FilterChip(
-                            selected = daysAhead == d,
-                            onClick = { daysAhead = d },
+                            selected = customDateMillis == null && daysAhead == d,
+                            onClick = {
+                                daysAhead = d
+                                customDateMillis = null
+                            },
                             label = { Text(label) },
                             modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
+                    FilterChip(
+                        selected = customDateMillis != null,
+                        onClick = { showDatePicker = true },
+                        label = { Text(stringResource(R.string.ui_pick_date)) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    )
                 }
                 if (entryType == TransactionEntryType.EXPENSE && budgets.isNotEmpty()) {
-                    Text("Bucket", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.ui_bucket), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         budgets.take(6).forEach { bucket ->
                             FilterChip(
@@ -1054,7 +1154,7 @@ private fun AddRecurringRuleDialog(
                     }
                 }
                 if (accounts.isNotEmpty()) {
-                    Text("Update account balance", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.ui_update_account_balance), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         accounts.forEach { acct ->
                             FilterChip(
@@ -1071,7 +1171,7 @@ private fun AddRecurringRuleDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Auto-log when due", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.ui_auto_log_when_due), style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = autoLog, onCheckedChange = { autoLog = it })
                 }
             }
@@ -1097,10 +1197,49 @@ private fun AddRecurringRuleDialog(
                 },
                 enabled = valid,
                 modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text("Save Schedule") }
+            ) { Text(stringResource(R.string.ui_save_schedule)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_cancel)) }
         }
+    )
+
+    if (showDatePicker) {
+        val picker = rememberDatePickerState(initialSelectedDateMillis = localDateMillisToUtcPickerMillis(nextDueMillis))
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        picker.selectedDateMillis?.let { selected ->
+                            customDateMillis = utcPickerMillisToLocalNoon(selected)
+                            showDatePicker = false
+                        }
+                    },
+                    enabled = picker.selectedDateMillis != null,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(stringResource(R.string.ui_use_date)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDatePicker = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(stringResource(R.string.ui_cancel)) }
+            }
+        ) {
+            DatePicker(state = picker)
+        }
+    }
+}
+
+private fun alignToSemiMonthlyDate(dueMillis: Long): Long {
+    val cal = Calendar.getInstance().apply { timeInMillis = dueMillis }
+    while (cal.get(Calendar.DAY_OF_MONTH) !in setOf(1, 15)) {
+        cal.add(Calendar.DAY_OF_YEAR, 1)
+    }
+    return noonOfLocalDayMillis(
+        cal.get(Calendar.YEAR),
+        cal.get(Calendar.MONTH) + 1,
+        cal.get(Calendar.DAY_OF_MONTH)
     )
 }

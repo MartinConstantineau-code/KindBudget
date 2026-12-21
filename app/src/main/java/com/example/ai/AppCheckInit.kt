@@ -1,9 +1,11 @@
 package com.example.ai
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.example.BuildConfig
+import com.example.R
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -16,7 +18,6 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val META_PREFS_NAME = "kindbudget_appcheck_meta"
 private const val KEY_HAS_HARNESS_DEBUG_TOKEN = "has_harness_debug_token"
-private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 /**
  * Configures Firebase App Check before any Compose UI, ViewModel, or Firebase call runs.
@@ -45,12 +46,8 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE
                 )
-                prefs.edit()
-                    .putString(DEBUG_SECRET_KEY, debugToken)
-                    .commit()
-                metaPrefs.edit()
-                    .putBoolean(KEY_HAS_HARNESS_DEBUG_TOKEN, true)
-                    .commit()
+                prefs.edit(commit = true) { putString(DEBUG_SECRET_KEY, debugToken) }
+                metaPrefs.edit(commit = true) { putBoolean(KEY_HAS_HARNESS_DEBUG_TOKEN, true) }
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
@@ -86,8 +83,5 @@ fun configureAppCheck(context: Context, intent: Intent?) {
     }
 }
 
-private fun resolveRecaptchaSiteKey(context: Context): String? {
-    val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
-    if (resId == 0) return null
-    return context.getString(resId).trim().takeIf { it.isNotEmpty() }
-}
+private fun resolveRecaptchaSiteKey(context: Context): String? =
+    context.getString(R.string.recaptcha_site_key).trim().takeIf { it.isNotEmpty() }

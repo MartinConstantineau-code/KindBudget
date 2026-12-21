@@ -43,7 +43,7 @@ object CsvExportUtils {
             val entryLabel = tx.parsedEntryType().label
             sb.appendLine(
                 listOf(
-                    entryLabel,
+                    "Transaction",
                     escapeCsv(dateStr),
                     escapeCsv(tx.title),
                     escapeCsv(tx.categoryName),

@@ -104,9 +104,9 @@ private data class ParticleSpec(
 fun DopamineRewardOverlay(
     celebration: DopamineCelebration?,
     lowStimMode: Boolean,
-    showTokenPill: Boolean = true,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showTokenPill: Boolean = true
 ) {
     val extended = LocalKindBudgetColors.current
     val haptic = LocalHapticFeedback.current
@@ -575,13 +575,13 @@ private fun DrawScope.drawConfettiBloom(
         val origin = if (spec.originSide == 0) leftOrigin else rightOrigin
         // Fast initial pop that slows naturally via air drag
         val dragP = 1f - (1f - p) * (1f - p)
-        val sway = sin((p * 7f + spec.phaseOffset * PI * 2).toDouble()).toFloat() * spec.swayAmplitude.dp.toPx() * p
+        val sway = sin(p * 7f + spec.phaseOffset * PI * 2).toFloat() * spec.swayAmplitude.dp.toPx() * p
         val dx = cos(spec.angleRad) * spread * spec.speedFactor * dragP + sway
         val gravity = size.height * 0.56f * p * p
         val lift = sin(spec.angleRad) * spread * spec.speedFactor * dragP
         val pos = Offset(origin.x + dx, origin.y + lift + gravity)
 
-        val tumble = (0.35f + 0.65f * abs(cos((p * 9f + spec.phaseOffset * 6f).toDouble()).toFloat()))
+        val tumble = (0.35 + 0.65 * abs(cos((p * 9f + spec.phaseOffset * 6f).toDouble()))).toFloat()
         val color = palette[spec.colorIndex].copy(alpha = alpha * 0.94f)
         val basePx = spec.sizeDp.dp.toPx()
 

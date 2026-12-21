@@ -60,7 +60,6 @@ object SafeToSpendWidgetStore {
     }
 
     fun requestPinWidget(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         val manager = AppWidgetManager.getInstance(context)
         if (!manager.isRequestPinAppWidgetSupported) return false
         return manager.requestPinAppWidget(ComponentName(context, SafeToSpendWidgetProvider::class.java), null, null)

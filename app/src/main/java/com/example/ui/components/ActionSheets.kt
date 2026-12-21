@@ -30,12 +30,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +57,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
+import com.example.R
 import com.example.data.BudgetCategory
 import com.example.data.CashAccount
 import com.example.data.MoodTag
@@ -90,7 +96,10 @@ fun QuickSpendLogSheet(
     defaultAccountId: String? = null,
     onSelectAccount: (String?) -> Unit = {}
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     var entryType by remember(initialEntryType) { mutableStateOf(initialEntryType) }
     var amountText by remember(prefillAmount) {
         mutableStateOf(prefillAmount?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "")
@@ -108,8 +117,8 @@ fun QuickSpendLogSheet(
     var isPreTaxIncome by remember { mutableStateOf(false) }
     var isTaxDeductible by remember { mutableStateOf(false) }
     var selectedTaxCategory by remember { mutableStateOf(TaxCategoryOptions.presets.first()) }
-    var selectedDateOption by remember { mutableStateOf(0) } // 0 = Today, 1 = Yesterday, 2 = Custom
-    var customDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    var selectedDateOption by remember { mutableIntStateOf(0) } // 0 = Today, 1 = Yesterday, 2 = Custom
+    var customDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val resolvedDateMillis = remember(selectedDateOption, customDateMillis) {
@@ -187,9 +196,9 @@ fun QuickSpendLogSheet(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it },
-                label = { Text("Amount ($)") },
+                label = { Text(stringResource(R.string.ui_amount)) },
                 placeholder = { Text(if (entryType == TransactionEntryType.INCOME) "250.00" else "12.50 or 45/2") },
-                supportingText = if (showMathPreview && parsedAmount != null) {
+                supportingText = if (showMathPreview) {
                     {
                         Text(
                             text = formatExpressionPreview(parsedAmount),
@@ -292,7 +301,7 @@ fun QuickSpendLogSheet(
                             selectedAccountId = null
                             onSelectAccount(null)
                         },
-                        label = { Text("None", maxLines = 1, softWrap = false) },
+                        label = { Text(stringResource(R.string.ui_none), maxLines = 1, softWrap = false) },
                         modifier = Modifier.heightIn(min = 48.dp)
                     )
                     accounts.forEach { account ->
@@ -332,7 +341,7 @@ fun QuickSpendLogSheet(
                         FilterChip(
                             selected = selectedMood == mood,
                             onClick = { selectedMood = mood },
-                            label = { Text(mood.label) }
+                            label = { Text(mood.localizedLabel()) }
                         )
                     }
                 }
@@ -450,13 +459,13 @@ fun QuickSpendLogSheet(
                     FilterChip(
                         selected = selectedDateOption == 0,
                         onClick = { selectedDateOption = 0 },
-                        label = { Text("Today", maxLines = 1, softWrap = false) },
+                        label = { Text(stringResource(R.string.ui_today), maxLines = 1, softWrap = false) },
                         modifier = Modifier.heightIn(min = 48.dp)
                     )
                     FilterChip(
                         selected = selectedDateOption == 1,
                         onClick = { selectedDateOption = 1 },
-                        label = { Text("Yesterday", maxLines = 1, softWrap = false) },
+                        label = { Text(stringResource(R.string.ui_yesterday), maxLines = 1, softWrap = false) },
                         modifier = Modifier.heightIn(min = 48.dp)
                     )
                     FilterChip(
@@ -486,8 +495,8 @@ fun QuickSpendLogSheet(
             OutlinedTextField(
                 value = noteText,
                 onValueChange = { noteText = it.take(200) },
-                label = { Text("Optional gentle note") },
-                placeholder = { Text("Anything helpful to remember?") },
+                label = { Text(stringResource(R.string.ui_optional_gentle_note)) },
+                placeholder = { Text(stringResource(R.string.ui_anything_helpful_to_remember)) },
                 maxLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -561,12 +570,12 @@ fun QuickSpendLogSheet(
                         showDatePicker = false
                     }
                 ) {
-                    Text("Set Date")
+                    Text(stringResource(R.string.ui_set_date))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.ui_cancel))
                 }
             }
         ) {
@@ -591,14 +600,18 @@ fun ImpulsePauseSheet(
         coolingHours: Long
     ) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     val extended = LocalKindBudgetColors.current
 
     var itemName by remember { mutableStateOf("") }
     var priceText by remember { mutableStateOf("") }
-    var coolingHoursFloat by remember(defaultCoolingHours) {
-        mutableFloatStateOf(defaultCoolingHours.coerceIn(1L, 168L).toFloat())
-    }
+    val coolingHoursSliderState = rememberSliderState(
+        value = defaultCoolingHours.coerceIn(1L, 168L).toFloat(),
+        trackRange = 1f..168f
+    )
     var selectedCategory by remember(budgets) {
         mutableStateOf(budgets.firstOrNull { it.name.contains("Fun", true) }?.name ?: budgets.firstOrNull()?.name ?: "Fun & Dopamine")
     }
@@ -606,7 +619,7 @@ fun ImpulsePauseSheet(
     var reasonTwo by remember { mutableStateOf("") }
     var reasonThree by remember { mutableStateOf("") }
 
-    val coolingHours = coolingHoursFloat.roundToInt().coerceIn(1, 168).toLong()
+    val coolingHours = coolingHoursSliderState.value.roundToInt().coerceIn(1, 168).toLong()
     val parsedPrice = parseCanadianAmount(priceText)
     val reasonsFilled = listOf(reasonOne, reasonTwo, reasonThree).count { it.trim().isNotEmpty() }
     val valid = itemName.trim().isNotEmpty() && parsedPrice != null && parsedPrice > 0.0 && reasonsFilled == 3
@@ -649,8 +662,8 @@ fun ImpulsePauseSheet(
             OutlinedTextField(
                 value = itemName,
                 onValueChange = { itemName = it.take(80) },
-                label = { Text("What are you tempted to buy?") },
-                placeholder = { Text("e.g., Cozy mechanical keyboard") },
+                label = { Text(stringResource(R.string.ui_what_are_you_tempted_to_buy)) },
+                placeholder = { Text(stringResource(R.string.ui_e_g_cozy_mechanical_keyboard)) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -660,8 +673,8 @@ fun ImpulsePauseSheet(
             OutlinedTextField(
                 value = priceText,
                 onValueChange = { priceText = it },
-                label = { Text("Estimated price ($)") },
-                placeholder = { Text("85") },
+                label = { Text(stringResource(R.string.ui_estimated_price)) },
+                placeholder = { Text(stringResource(R.string.ui_85)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier
@@ -704,15 +717,14 @@ fun ImpulsePauseSheet(
                         listOf(12L, 24L, 48L, 72L).forEach { hrs ->
                             FilterChip(
                                 selected = coolingHours == hrs,
-                                onClick = { coolingHoursFloat = hrs.toFloat() },
+                                onClick = { coolingHoursSliderState.value = hrs.toFloat() },
                                 label = { Text(if (hrs == 24L) "24h (Default)" else "${hrs}h") }
                             )
                         }
                     }
                     Slider(
-                        value = coolingHoursFloat,
-                        onValueChange = { coolingHoursFloat = it },
-                        valueRange = 1f..168f
+                        state = coolingHoursSliderState,
+                        onValueChange = { coolingHoursSliderState.value = it }
                     )
                 }
             }
@@ -809,8 +821,8 @@ fun ImpulsePauseSheet(
             OutlinedTextField(
                 value = reasonOne,
                 onValueChange = { reasonOne = it.take(160) },
-                label = { Text("Reason 1") },
-                placeholder = { Text("What problem or joy does it solve?") },
+                label = { Text(stringResource(R.string.ui_reason_1)) },
+                placeholder = { Text(stringResource(R.string.ui_what_problem_joy_does_it_solve)) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -819,8 +831,8 @@ fun ImpulsePauseSheet(
             OutlinedTextField(
                 value = reasonTwo,
                 onValueChange = { reasonTwo = it.take(160) },
-                label = { Text("Reason 2") },
-                placeholder = { Text("How often will I realistically use it?") },
+                label = { Text(stringResource(R.string.ui_reason_2)) },
+                placeholder = { Text(stringResource(R.string.ui_how_often_will_i_realistically_use_it)) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -829,7 +841,7 @@ fun ImpulsePauseSheet(
             OutlinedTextField(
                 value = reasonThree,
                 onValueChange = { reasonThree = it.take(160) },
-                label = { Text("Reason 3") },
+                label = { Text(stringResource(R.string.ui_reason_3)) },
                 placeholder = { Text("Will Future Me still feel excited after ${coolingHours}h?") },
                 singleLine = true,
                 modifier = Modifier

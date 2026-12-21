@@ -147,7 +147,7 @@ service cloud.firestore {
                'userId', 'title', 'amount', 'categoryId', 'categoryName',
                'moodTag', 'note', 'occurredAtMillis', 'entryType',
                'isPreTaxIncome', 'isTaxDeductible', 'taxCategory',
-               'createdAt', 'updatedAt'
+               'accountId', 'accountBalanceDeltaCents', 'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && data.userId == userId &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
@@ -160,6 +160,8 @@ service cloud.firestore {
              (!('isPreTaxIncome' in data) || data.isPreTaxIncome is bool) &&
              (!('isTaxDeductible' in data) || data.isTaxDeductible is bool) &&
              (!('taxCategory' in data) || data.taxCategory == null || (data.taxCategory is string && data.taxCategory.size() <= 40)) &&
+             (!('accountId' in data) || data.accountId == null || (data.accountId is string && data.accountId.size() <= 128)) &&
+             (!('accountBalanceDeltaCents' in data) || data.accountBalanceDeltaCents == null || data.accountBalanceDeltaCents is int) &&
              data.occurredAtMillis is int && data.occurredAtMillis > 0 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -297,7 +299,7 @@ service cloud.firestore {
              ]) &&
              data.keys().hasOnly([
                'userId', 'title', 'amount', 'entryType', 'categoryId', 'categoryName',
-               'accountId', 'cadence', 'nextDueAtMillis', 'autoLogEnabled', 'active',
+               'accountId', 'cadence', 'nextDueAtMillis', 'anchorDayOfMonth', 'autoLogEnabled', 'active',
                'lastLoggedPeriodKey', 'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && data.userId == userId &&
@@ -309,6 +311,7 @@ service cloud.firestore {
              data.accountId is string && data.accountId.size() <= 128 &&
              data.cadence is string && isValidRecurringCadence(data.cadence) &&
              data.nextDueAtMillis is int && data.nextDueAtMillis > 0 &&
+             (!('anchorDayOfMonth' in data) || (data.anchorDayOfMonth is int && data.anchorDayOfMonth >= 1 && data.anchorDayOfMonth <= 31)) &&
              data.autoLogEnabled is bool &&
              data.active is bool &&
              data.lastLoggedPeriodKey is string && data.lastLoggedPeriodKey.size() <= 20 &&
@@ -524,7 +527,8 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'title', 'amount', 'categoryId', 'categoryName',
                            'moodTag', 'note', 'occurredAtMillis', 'entryType',
-                           'isPreTaxIncome', 'isTaxDeductible', 'taxCategory', 'updatedAt'
+                           'isPreTaxIncome', 'isTaxDeductible', 'taxCategory',
+                           'accountBalanceDeltaCents', 'updatedAt'
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(transactionId);
@@ -714,7 +718,7 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'title', 'amount', 'entryType', 'categoryId', 'categoryName',
-                           'accountId', 'cadence', 'nextDueAtMillis', 'autoLogEnabled',
+                           'accountId', 'cadence', 'nextDueAtMillis', 'anchorDayOfMonth', 'autoLogEnabled',
                            'active', 'lastLoggedPeriodKey', 'updatedAt'
                          ]);
 

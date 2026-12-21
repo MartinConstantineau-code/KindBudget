@@ -38,29 +38,34 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.BudgetCategory
 import com.example.data.CashAccount
 import com.example.data.HomeQuickPin
 import com.example.data.InteracTextParser
 import com.example.data.ParsedInteracEntry
 import com.example.data.TransactionEntryType
+import kotlinx.coroutines.launch
 
 /**
  * Zero-permission 1-tap Instant Log sheet for Canadian Interac e-Transfer & bank alert texts
@@ -85,8 +90,12 @@ fun InstantInteracLogSheet(
     onSendToSmartDrop: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val clipboard = LocalClipboardManager.current
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     var rawText by remember { mutableStateOf(initialText) }
     val bucketNames = remember(budgets) { budgets.map { it.name } }
     val parsed = remember(rawText, bucketNames) { InteracTextParser.parse(rawText, bucketNames) }
@@ -144,8 +153,10 @@ fun InstantInteracLogSheet(
                 }
                 FilledTonalButton(
                     onClick = {
-                        val pasted = clipboard.getText()?.text?.trim().orEmpty()
-                        if (pasted.isNotEmpty()) rawText = pasted
+                        clipboardScope.launch {
+                            val pasted = runCatching { clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim().orEmpty() }.getOrDefault("")
+                            if (pasted.isNotEmpty()) rawText = pasted
+                        }
                     },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -154,15 +165,15 @@ fun InstantInteracLogSheet(
                 ) {
                     Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Paste", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_paste), maxLines = 1, softWrap = false)
                 }
             }
 
             OutlinedTextField(
                 value = rawText,
                 onValueChange = { rawText = it.take(500) },
-                label = { Text("Interac or bank message") },
-                placeholder = { Text("e.g., INTERAC e-Transfer: You sent $45.00 to Alex") },
+                label = { Text(stringResource(R.string.ui_interac_bank_message)) },
+                placeholder = { Text(stringResource(R.string.ui_e_g_interac_e_transfer_you_sent)) },
                 minLines = 2,
                 maxLines = 4,
                 shape = RoundedCornerShape(16.dp),
@@ -204,14 +215,14 @@ fun InstantInteracLogSheet(
                             OutlinedTextField(
                                 value = editableTitle,
                                 onValueChange = { editableTitle = it.take(80) },
-                                label = { Text("Title") },
+                                label = { Text(stringResource(R.string.ui_title)) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1.4f)
                             )
                             OutlinedTextField(
                                 value = editableAmount,
                                 onValueChange = { editableAmount = it },
-                                label = { Text("Amount") },
+                                label = { Text(stringResource(R.string.ui_amount_2)) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f)
@@ -296,7 +307,7 @@ fun InstantInteracLogSheet(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Multiple items? Send to Smart Drop AI")
+                    Text(stringResource(R.string.ui_multiple_items_send_to_smart_drop_ai))
                 }
             }
 
@@ -315,7 +326,10 @@ fun CustomizeQuickPinsSheet(
     onSave: (List<HomeQuickPin>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     var selected by remember(currentPins) { mutableStateOf(currentPins.take(4)) }
 
     ModalBottomSheet(
@@ -353,7 +367,7 @@ fun CustomizeQuickPinsSheet(
                     onClick = { selected = HomeQuickPin.defaultPins },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Reset")
+                    Text(stringResource(R.string.ui_reset))
                 }
             }
 

@@ -240,6 +240,8 @@ data class SpendTransaction(
     @get:PropertyName("isTaxDeductible")
     val isTaxDeductible: Boolean = false,
     val taxCategory: String? = null,
+    val accountId: String? = null,
+    val accountBalanceDeltaCents: Long? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -295,8 +297,8 @@ data class SavingsGoal(
 
     fun daysUntilTarget(nowMillis: Long = System.currentTimeMillis()): Int? {
         if (targetDateMillis <= 0L) return null
-        val diff = targetDateMillis - nowMillis
-        return if (diff <= 0L) 0 else ((diff / 86_400_000L).toInt() + 1)
+        if (targetDateMillis <= nowMillis) return 0
+        return localDayDifference(startOfLocalDayMillis(nowMillis), startOfLocalDayMillis(targetDateMillis)).coerceAtLeast(1)
     }
 }
 

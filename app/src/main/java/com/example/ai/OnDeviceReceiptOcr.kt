@@ -63,7 +63,9 @@ object OnDeviceReceiptOcr {
             BitmapFactory.decodeStream(stream, null, decodeOpts)
         } ?: return null
 
-        return scaleBitmapIfNeeded(decoded, maxDim)
+        return scaleBitmapIfNeeded(decoded, maxDim).also { scaled ->
+            if (scaled !== decoded) decoded.recycle()
+        }
     }
 
     private fun scaleBitmapIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {

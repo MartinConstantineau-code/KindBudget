@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.finance.BudgetMoney
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
@@ -7,6 +8,9 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 import java.util.Calendar
 import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -67,28 +71,29 @@ data class AccountSummary(
 }
 
 fun computeAccountSummary(accounts: List<CashAccount>): AccountSummary {
-    var liquid = 0.0
-    var savings = 0.0
-    var ccOwed = 0.0
+    var liquidCents = 0L
+    var savingsCents = 0L
+    var ccOwedCents = 0L
     for (account in accounts) {
         if (!account.balance.isFinite()) continue
+        val cents = BudgetMoney.signedCents(account.balance)
         when (account.parsedType()) {
-            CashAccountType.CHEQUING, CashAccountType.CASH -> liquid += account.balance
-            CashAccountType.SAVINGS -> savings += account.balance
-            CashAccountType.CREDIT_CARD -> ccOwed += account.balance.coerceAtLeast(0.0)
+            CashAccountType.CHEQUING, CashAccountType.CASH -> liquidCents += cents
+            CashAccountType.SAVINGS -> savingsCents += cents
+            CashAccountType.CREDIT_CARD -> ccOwedCents += cents.coerceAtLeast(0L)
         }
     }
-    val positiveLiquid = liquid.coerceAtLeast(0.0)
-    val reserve = min(positiveLiquid, ccOwed)
-    val shortfall = (ccOwed - positiveLiquid).coerceAtLeast(0.0)
-    val netSpendable = liquid - ccOwed
+    val positiveLiquidCents = liquidCents.coerceAtLeast(0L)
+    val reserveCents = min(positiveLiquidCents, ccOwedCents)
+    val shortfallCents = (ccOwedCents - positiveLiquidCents).coerceAtLeast(0L)
+    val netSpendableCents = liquidCents - ccOwedCents
     return AccountSummary(
-        totalLiquidCash = roundCents(liquid),
-        totalSavingsCash = roundCents(savings),
-        totalCreditCardOwed = roundCents(ccOwed),
-        creditCardPayoffReserve = roundCents(reserve),
-        creditCardShortfall = roundCents(shortfall),
-        netSpendableCash = roundCents(netSpendable)
+        totalLiquidCash = BudgetMoney.dollars(liquidCents),
+        totalSavingsCash = BudgetMoney.dollars(savingsCents),
+        totalCreditCardOwed = BudgetMoney.dollars(ccOwedCents),
+        creditCardPayoffReserve = BudgetMoney.dollars(reserveCents),
+        creditCardShortfall = BudgetMoney.dollars(shortfallCents),
+        netSpendableCash = BudgetMoney.dollars(netSpendableCents)
     )
 }
 
@@ -97,26 +102,39 @@ fun computeAccountSummary(accounts: List<CashAccount>): AccountSummary {
  * - Liquid/Savings accounts: EXPENSE decreases balance; INCOME / REFUND increases balance.
  * - Credit Card accounts: EXPENSE increases balance owed; REFUND / INCOME decreases balance owed (floored at 0).
  */
+fun transactionAccountBalanceDeltaCents(
+    account: CashAccount,
+    amount: Double,
+    entryType: TransactionEntryType
+): Long {
+    val amountCents = BudgetMoney.cents(amount)
+    val balanceCents = BudgetMoney.signedCents(account.balance)
+    val updatedCents = if (account.parsedType().isLiability) {
+        val owedCents = balanceCents.coerceAtLeast(0L)
+        when (entryType) {
+            TransactionEntryType.EXPENSE -> owedCents + amountCents
+            TransactionEntryType.REFUND, TransactionEntryType.INCOME ->
+                (owedCents - amountCents).coerceAtLeast(0L)
+        }
+    } else {
+        when (entryType) {
+            TransactionEntryType.EXPENSE -> balanceCents - amountCents
+            TransactionEntryType.REFUND, TransactionEntryType.INCOME -> balanceCents + amountCents
+        }
+    }
+    return updatedCents - balanceCents
+}
+
 fun applyTransactionToAccountBalance(
     account: CashAccount,
     amount: Double,
     entryType: TransactionEntryType
-): Double {
-    val safeAmount = amount.coerceAtLeast(0.0)
-    val updated = if (account.parsedType().isLiability) {
-        when (entryType) {
-            TransactionEntryType.EXPENSE -> account.balance.coerceAtLeast(0.0) + safeAmount
-            TransactionEntryType.REFUND, TransactionEntryType.INCOME ->
-                (account.balance.coerceAtLeast(0.0) - safeAmount).coerceAtLeast(0.0)
-        }
-    } else {
-        when (entryType) {
-            TransactionEntryType.EXPENSE -> account.balance - safeAmount
-            TransactionEntryType.REFUND, TransactionEntryType.INCOME -> account.balance + safeAmount
-        }
-    }
-    return roundCents(updated)
-}
+): Double = BudgetMoney.dollars(
+    BudgetMoney.signedCents(account.balance) + transactionAccountBalanceDeltaCents(account, amount, entryType)
+)
+
+fun reverseTransactionAccountDelta(account: CashAccount, deltaCents: Long): Double =
+    BudgetMoney.dollars(BudgetMoney.signedCents(account.balance) - deltaCents)
 
 enum class RecurringCadence(val label: String, val shortLabel: String) {
     WEEKLY("Weekly", "Weekly"),
@@ -146,6 +164,7 @@ data class RecurringRule(
     val autoLogEnabled: Boolean = true,
     val active: Boolean = true,
     val lastLoggedPeriodKey: String = "",
+    val anchorDayOfMonth: Int = 0,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -188,10 +207,24 @@ fun noonOfLocalDayMillis(year: Int, monthOneBased: Int, dayOfMonth: Int): Long {
     return cal.timeInMillis
 }
 
+fun localDayOfMonth(timeMillis: Long): Int =
+    Calendar.getInstance().apply { timeInMillis = timeMillis }.get(Calendar.DAY_OF_MONTH)
+
+fun recurrenceAnchorDay(rule: RecurringRule): Int =
+    rule.anchorDayOfMonth.takeIf { it in 1..31 } ?: localDayOfMonth(rule.nextDueAtMillis)
+
+fun localDayDifference(startMillis: Long, endMillis: Long): Int {
+    val zone = ZoneId.systemDefault()
+    val start = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate()
+    val end = Instant.ofEpochMilli(endMillis).atZone(zone).toLocalDate()
+    return ChronoUnit.DAYS.between(start, end).toInt()
+}
+
 /**
  * Advances [currentDueMillis] by one [cadence] interval, preserving local noon to avoid DST drift.
+ * Monthly rules keep the original anchor day across short months when it is known.
  */
-fun advanceNextDueMillis(currentDueMillis: Long, cadence: RecurringCadence): Long {
+fun advanceNextDueMillis(currentDueMillis: Long, cadence: RecurringCadence, anchorDayOfMonth: Int = 0): Long {
     val cal = Calendar.getInstance().apply {
         timeInMillis = currentDueMillis
         set(Calendar.HOUR_OF_DAY, 12)
@@ -212,7 +245,7 @@ fun advanceNextDueMillis(currentDueMillis: Long, cadence: RecurringCadence): Lon
             }
         }
         RecurringCadence.MONTHLY -> {
-            val desiredDay = cal.get(Calendar.DAY_OF_MONTH)
+            val desiredDay = anchorDayOfMonth.takeIf { it in 1..31 } ?: cal.get(Calendar.DAY_OF_MONTH)
             cal.set(Calendar.DAY_OF_MONTH, 1)
             cal.add(Calendar.MONTH, 1)
             val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
@@ -244,15 +277,25 @@ fun findNextPayday(
             it.nextDueAtMillis > 0L
     }
     if (paychecks.isEmpty()) return null
-    val nearest = paychecks.minByOrNull { it.nextDueAtMillis } ?: return null
-    val dueDayStart = startOfLocalDayMillis(nearest.nextDueAtMillis)
-    val rawDiffDays = ((dueDayStart - todayStart) / 86_400_000L).toInt()
-    val daysUntil = max(0, rawDiffDays)
+    val nearest = paychecks.mapNotNull { rule ->
+        // Missed manual occurrences must not pin the next-payday countdown in the past.
+        // Advance to the next occurrence due today or later without mutating the schedule.
+        var effectiveDue = rule.nextDueAtMillis
+        var iterations = 0
+        while (startOfLocalDayMillis(effectiveDue) < todayStart && iterations < 240) {
+            effectiveDue = advanceNextDueMillis(effectiveDue, rule.parsedCadence(), recurrenceAnchorDay(rule))
+            iterations++
+        }
+        if (startOfLocalDayMillis(effectiveDue) < todayStart) null else rule to effectiveDue
+    }.minByOrNull { (_, dueAtMillis) -> dueAtMillis } ?: return null
+    val (nearestRule, nearestDueAtMillis) = nearest
+    val dueDayStart = startOfLocalDayMillis(nearestDueAtMillis)
+    val daysUntil = max(0, localDayDifference(todayStart, dueDayStart))
     return NextPaydayInfo(
-        title = nearest.title,
-        amount = nearest.amount,
+        title = nearestRule.title,
+        amount = nearestRule.amount,
         daysUntil = daysUntil,
-        dueAtMillis = nearest.nextDueAtMillis
+        dueAtMillis = nearestDueAtMillis
     )
 }
 
@@ -282,12 +325,13 @@ fun findDueAutoLogRules(
     rules: List<RecurringRule>,
     nowMillis: Long = System.currentTimeMillis()
 ): List<RecurringRule> {
-    val endOfToday = startOfLocalDayMillis(nowMillis) + 86_400_000L - 1L
+    val todayStart = startOfLocalDayMillis(nowMillis)
     return rules.filter { rule ->
         rule.active &&
             rule.autoLogEnabled &&
             rule.amount > 0.0 &&
-            rule.nextDueAtMillis in 1L..endOfToday &&
+            rule.nextDueAtMillis > 0L &&
+            startOfLocalDayMillis(rule.nextDueAtMillis) <= todayStart &&
             rule.lastLoggedPeriodKey != recurringPeriodKey(rule.nextDueAtMillis)
     }
 }

@@ -46,6 +46,32 @@ class FinanceBackupCodecTest {
         assertTrue(payload["createdAt"] is com.google.firebase.Timestamp)
     }
 
+
+    @Test fun cashAccountsRecurringRulesAndLinkedTransactionsRoundTrip() {
+        val rows = listOf(
+            BackupRecord(BackupCollection.CASH_ACCOUNTS, "cash", mapOf(
+                "name" to "Main Chequing", "accountType" to "CHEQUING", "balance" to 125.5,
+                "creditLimit" to 0.0, "defaultAccount" to true, "lastReconciledAtMillis" to 12L,
+                "createdAt" to 1L, "updatedAt" to 2L)),
+            BackupRecord(BackupCollection.RECURRING_RULES, "rule", mapOf(
+                "title" to "Rent", "amount" to 1200.0, "entryType" to "EXPENSE",
+                "categoryId" to "housing", "categoryName" to "Housing", "accountId" to "cash",
+                "cadence" to "MONTHLY", "nextDueAtMillis" to 99L, "autoLogEnabled" to true,
+                "active" to true, "lastLoggedPeriodKey" to "", "createdAt" to 1L, "updatedAt" to 2L)),
+            BackupRecord(BackupCollection.TRANSACTIONS, "tx", mapOf(
+                "title" to "Rent", "amount" to 1200.0, "categoryId" to "housing",
+                "categoryName" to "Housing", "moodTag" to "ESSENTIAL", "occurredAtMillis" to 88L,
+                "accountId" to "cash", "accountBalanceDeltaCents" to -120000L,
+                "createdAt" to 1L, "updatedAt" to 2L))
+        )
+        rows.forEach { it.validate() }
+        val decoded = FinanceBackupCodec.decrypt(
+            FinanceBackupCodec.encrypt(FinanceBackup("owner-1", 2L, rows), password), password
+        )
+        assertEquals(-120000L, (decoded.records[2].fields["accountBalanceDeltaCents"] as Number).toLong())
+        assertEquals("MONTHLY", decoded.records[1].fields["cadence"])
+    }
+
     @Test fun invalidIdsUnknownFieldsAndDuplicatePathsAreRejected() {
         val row = input.records.first()
         assertTrue(runCatching { row.copy(id = "../wrong").validate() }.isFailure)

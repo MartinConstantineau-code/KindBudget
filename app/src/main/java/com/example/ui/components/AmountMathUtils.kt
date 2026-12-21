@@ -127,6 +127,21 @@ fun formatExpressionPreview(value: Double): String {
     return "= " + CanadianLocale.formatCurrency(value)
 }
 
+/** Converts local noon/midnight on a calendar date into the UTC-midnight timestamp DatePicker expects. */
+fun localDateMillisToUtcPickerMillis(localMillis: Long): Long {
+    val localCal = java.util.Calendar.getInstance().apply { timeInMillis = localMillis }
+    val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        set(java.util.Calendar.YEAR, localCal.get(java.util.Calendar.YEAR))
+        set(java.util.Calendar.MONTH, localCal.get(java.util.Calendar.MONTH))
+        set(java.util.Calendar.DAY_OF_MONTH, localCal.get(java.util.Calendar.DAY_OF_MONTH))
+        set(java.util.Calendar.HOUR_OF_DAY, 0)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }
+    return utcCal.timeInMillis
+}
+
 /**
  * Converts a Material 3 DatePicker UTC midnight timestamp into local 12:00 PM on that same
  * calendar date so entries never drift to the previous day in negative UTC offsets.

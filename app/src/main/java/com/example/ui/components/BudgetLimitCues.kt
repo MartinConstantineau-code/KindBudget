@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.BudgetCategory
 import com.example.ui.theme.LocalKindBudgetColors
 import kotlin.math.abs
@@ -389,7 +391,7 @@ fun OverviewBudgetCuesCard(
                     .heightIn(min = 48.dp)
                     .testTag("overview_budget_cues_open_buckets_button")
             ) {
-                Text("Review Buckets & Move Room", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.ui_review_buckets_move_room), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
@@ -490,7 +492,7 @@ fun BucketCushionCueStrip(
                     ) {
                         Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Move Room", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_move_room), maxLines = 1, softWrap = false)
                     }
                 }
                 OutlinedButton(

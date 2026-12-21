@@ -21,14 +21,13 @@ import com.example.finance.CanadianSalesTax
 import com.example.ui.KindBudgetUiState
 import java.time.LocalDate
 import com.google.firebase.Firebase
+import com.google.firebase.ai.DownloadStatus
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.InferenceMode
 import com.google.firebase.ai.InferenceSource
 import com.google.firebase.ai.OnDeviceConfig
+import com.google.firebase.ai.OnDeviceModelStatus
 import com.google.firebase.ai.ai
-import com.google.firebase.ai.ondevice.DownloadStatus
-import com.google.firebase.ai.ondevice.FirebaseAIOnDevice
-import com.google.firebase.ai.ondevice.OnDeviceModelStatus
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.QuotaExceededException
@@ -238,7 +237,8 @@ class KindBudgetAiService {
     @OptIn(PublicPreviewAPI::class)
     suspend fun checkLocalAiStatus(): LocalAiStatus {
         return try {
-            when (FirebaseAIOnDevice.checkStatus()) {
+            val extension = primaryHybridProseModel.onDeviceExtension ?: return LocalAiStatus.Unavailable
+            when (extension.checkStatus()) {
                 OnDeviceModelStatus.AVAILABLE -> LocalAiStatus.Ready
                 OnDeviceModelStatus.DOWNLOADABLE -> LocalAiStatus.Downloadable
                 OnDeviceModelStatus.DOWNLOADING -> LocalAiStatus.Downloading(null)
@@ -258,7 +258,12 @@ class KindBudgetAiService {
         emit(LocalAiStatus.Downloading(0))
         try {
             var totalBytes = 0L
-            FirebaseAIOnDevice.download().collect { status ->
+            val extension = primaryHybridProseModel.onDeviceExtension
+            if (extension == null) {
+                emit(LocalAiStatus.Unavailable)
+                return@flow
+            }
+            extension.download().collect { status ->
                 when (status) {
                     is DownloadStatus.DownloadStarted -> {
                         totalBytes = status.bytesToDownload

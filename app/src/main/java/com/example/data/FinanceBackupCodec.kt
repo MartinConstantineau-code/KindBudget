@@ -86,8 +86,11 @@ internal object FinanceBackupCodec {
 
 internal enum class BackupCollection(val path: String, val required: Set<String>, val optional: Set<String> = emptySet()) {
     BUDGETS("budgets", setOf("name", "iconKey", "colorKey", "monthlyLimit")),
+    CASH_ACCOUNTS("cashAccounts", setOf("name", "accountType", "balance", "creditLimit", "defaultAccount", "lastReconciledAtMillis")),
+    RECURRING_RULES("recurringRules", setOf("title", "amount", "entryType", "categoryId", "categoryName", "accountId", "cadence", "nextDueAtMillis", "autoLogEnabled", "active", "lastLoggedPeriodKey"),
+        setOf("anchorDayOfMonth")),
     TRANSACTIONS("transactions", setOf("title", "amount", "categoryId", "categoryName", "moodTag", "occurredAtMillis"),
-        setOf("note", "entryType", "isPreTaxIncome", "isTaxDeductible", "taxCategory")),
+        setOf("note", "entryType", "isPreTaxIncome", "isTaxDeductible", "taxCategory", "accountId", "accountBalanceDeltaCents")),
     SAVINGS("savingsGoals", setOf("name", "iconKey", "targetAmount", "currentAmount", "highestMilestonePct"),
         setOf("targetDateMillis")),
     DEBTS("debts", setOf("name", "originalBalance", "currentBalance", "aprPercent", "minimumPayment", "dueDayOfMonth", "paidOff")),
@@ -107,13 +110,30 @@ internal data class BackupRecord(val collection: BackupCollection, val id: Strin
         require(fields.keys.containsAll(collection.requiredFields) && collection.allowedFields.containsAll(fields.keys))
         require(fields.values.all { it == null || it is String || it is Boolean || (it is Number && it.toDouble().isFinite()) })
         require(fields.all { (key, value) -> when (key) {
-            "createdAt", "updatedAt", "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents", "dateDay", "revision" ->
+            "createdAt", "updatedAt", "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents", "dateDay", "revision", "lastReconciledAtMillis", "nextDueAtMillis" ->
                 value is Number && value.toDouble() == value.toLong().toDouble() && value.toLong() >= 0L
-            "monthlyLimit", "amount", "targetAmount", "currentAmount", "originalBalance", "currentBalance", "minimumPayment", "aprPercent" ->
+            "accountBalanceDeltaCents" ->
+                value is Number && value.toDouble() == value.toLong().toDouble() && kotlin.math.abs(value.toLong()) <= 1_000_000_000L
+            "balance" ->
+                value is Number && kotlin.math.abs(value.toDouble()) <= 10_000_000.0
+            "monthlyLimit", "amount", "targetAmount", "currentAmount", "originalBalance", "currentBalance", "minimumPayment", "aprPercent", "creditLimit" ->
                 value is Number && value.toDouble() >= 0.0
-            "isPreTaxIncome", "isTaxDeductible", "paidOff", "isFreeTrial", "handled", "reviewed" -> value is Boolean
+            "isPreTaxIncome", "isTaxDeductible", "paidOff", "isFreeTrial", "handled", "reviewed", "defaultAccount", "autoLogEnabled", "active" -> value is Boolean
             else -> (value == null && key in setOf("note", "taxCategory")) || (value is String && value.length <= 200)
         } })
+        if (collection == BackupCollection.CASH_ACCOUNTS) {
+            require(fields["accountType"] in setOf("CHEQUING", "CREDIT_CARD", "SAVINGS", "CASH"))
+            require((fields["creditLimit"] as Number).toDouble() <= 10_000_000.0)
+            if (fields["accountType"] == "CREDIT_CARD") require((fields["balance"] as Number).toDouble() >= 0.0)
+        }
+        if (collection == BackupCollection.RECURRING_RULES) {
+            require(fields["entryType"] in setOf("EXPENSE", "REFUND", "INCOME"))
+            require(fields["cadence"] in setOf("WEEKLY", "BIWEEKLY", "SEMIMONTHLY", "MONTHLY"))
+            (fields["amount"] as Number).toDouble().let { amount -> require(amount > 0.0 && amount <= 1_000_000.0) }
+            require((fields["nextDueAtMillis"] as Number).toLong() > 0L)
+            (fields["anchorDayOfMonth"] as? Number)?.toLong()?.let { require(it in 1L..31L) }
+            require((fields["lastLoggedPeriodKey"] as String).length <= 20)
+        }
         if (collection == BackupCollection.FORECAST_EVENTS) {
             val title = fields["title"] as String
             require(title.isNotBlank() && title == title.trim() && title.length <= 80 && title.none { it.isISOControl() })

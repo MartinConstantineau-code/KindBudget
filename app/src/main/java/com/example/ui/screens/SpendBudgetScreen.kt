@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.ClipData
 import com.example.ui.components.parseCanadianAmount
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -89,6 +90,7 @@ import com.example.ui.AiTextState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.ui.components.PersonalSectionTabs
@@ -97,14 +99,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,6 +127,7 @@ import com.example.ui.components.BudgetLimitTier
 import com.example.ui.components.CalmBudgetCushionBar
 import com.example.ui.components.EmptyCalmCard
 import com.example.ui.components.MoveBucketMoneyDialog
+import kotlinx.coroutines.launch
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SubtleBreathingCueDot
 import com.example.ui.components.UndoRedoQuickStrip
@@ -135,23 +140,30 @@ import com.example.ui.components.iconForKey
 import com.example.ui.components.isMathExpression
 import com.example.ui.components.shameFreeBudgetStatus
 import com.example.ui.components.utcPickerMillisToLocalNoon
+import com.example.ui.components.localizedLabel
 import com.example.ui.theme.LocalKindBudgetColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-private enum class LogSortMode(val label: String) {
-    NEWEST("Newest"),
-    HIGHEST("Highest $"),
-    LOWEST("Lowest $")
+private enum class LogSortMode { NEWEST, HIGHEST, LOWEST }
+
+private enum class LogTypeFilter { ALL, EXPENSES, REFUNDS, INCOME, TAX_ONLY }
+
+@Composable
+private fun LogSortMode.localizedLabel(): String = when (this) {
+    LogSortMode.NEWEST -> stringResource(R.string.ui_sort_newest)
+    LogSortMode.HIGHEST -> stringResource(R.string.ui_sort_highest)
+    LogSortMode.LOWEST -> stringResource(R.string.ui_sort_lowest)
 }
 
-private enum class LogTypeFilter(val label: String) {
-    ALL("All"),
-    EXPENSES("Expenses"),
-    REFUNDS("Refunds"),
-    INCOME("Income"),
-    TAX_ONLY("Tax review")
+@Composable
+private fun LogTypeFilter.localizedLabel(): String = when (this) {
+    LogTypeFilter.ALL -> stringResource(R.string.ui_filter_all)
+    LogTypeFilter.EXPENSES -> stringResource(R.string.ui_filter_expenses)
+    LogTypeFilter.REFUNDS -> stringResource(R.string.ui_filter_refunds)
+    LogTypeFilter.INCOME -> stringResource(R.string.ui_filter_income)
+    LogTypeFilter.TAX_ONLY -> stringResource(R.string.ui_filter_tax_review)
 }
 
 @Composable
@@ -182,6 +194,7 @@ fun SpendBudgetScreen(
     ) -> Unit,
     onDeleteTransaction: (transactionId: String) -> Unit,
     onShowMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
     onSweepToSavings: (SavingsGoal, Double) -> Unit = { _, _ -> },
     onRolloverToBucket: (BudgetCategory, Double) -> Unit = { _, _ -> },
     undoStack: List<UndoRecord> = emptyList(),
@@ -199,13 +212,14 @@ fun SpendBudgetScreen(
     weeklyStoryState: AiTextState = AiTextState.Idle,
     onGenerateWeeklyStory: () -> Unit = {},
     onOpenForecast: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
     openLogRequest: Int = 0,
     openBucketRequest: Int = 0,
     openInsightsRequest: Int = 0
 ) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
+    val uiLocale = LocalLocale.current.platformLocale
     // 0 = Log, 1 = Budgets, 2 = Insights
     var selectedSegment by rememberSaveable { mutableIntStateOf(0) }
     var previousLogRequest by rememberSaveable { mutableIntStateOf(0) }
@@ -247,8 +261,8 @@ fun SpendBudgetScreen(
             set(Calendar.MILLISECOND, 0)
             add(Calendar.MONTH, selectedMonthOffset)
         }
-        val label = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time)
-        val shortLabel = SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(cal.time)
+        val label = SimpleDateFormat("MMMM yyyy", uiLocale).format(cal.time)
+        val shortLabel = SimpleDateFormat("MMM yyyy", uiLocale).format(cal.time)
         val start = cal.timeInMillis
         cal.add(Calendar.MONTH, 1)
         val end = cal.timeInMillis
@@ -356,17 +370,19 @@ fun SpendBudgetScreen(
         (if (sortMode != LogSortMode.NEWEST) 1 else 0)
     val hasActiveFilters = searchQuery.isNotBlank() || activeFilterCount > 0
 
-    val bucketIconLookup = remember(state.budgets) {
-        state.budgets.associate { it.name.lowercase(Locale.getDefault()) to it.iconKey }
+    val bucketIconLookup = remember(state.budgets, uiLocale) {
+        state.budgets.associate { it.name.lowercase(uiLocale) to it.iconKey }
     }
 
-    val groupedByDay = remember(filteredTransactions, sortMode) {
+    val todayLabel = stringResource(R.string.ui_today)
+    val yesterdayLabel = stringResource(R.string.ui_yesterday)
+    val groupedByDay = remember(filteredTransactions, sortMode, uiLocale, todayLabel, yesterdayLabel) {
         if (sortMode != LogSortMode.NEWEST) {
             emptyList()
         } else {
             val todayCal = Calendar.getInstance()
             val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-            val dateFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+            val dateFmt = SimpleDateFormat("EEE, MMM d", uiLocale)
             val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
             filteredTransactions
@@ -376,9 +392,9 @@ fun SpendBudgetScreen(
                     val sampleCal = Calendar.getInstance().apply { timeInMillis = txs.first().occurredAtMillis }
                     val label = when {
                         sampleCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR) &&
-                            sampleCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR) -> "Today"
+                            sampleCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR) -> todayLabel
                         sampleCal.get(Calendar.YEAR) == yesterdayCal.get(Calendar.YEAR) &&
-                            sampleCal.get(Calendar.DAY_OF_YEAR) == yesterdayCal.get(Calendar.DAY_OF_YEAR) -> "Yesterday"
+                            sampleCal.get(Calendar.DAY_OF_YEAR) == yesterdayCal.get(Calendar.DAY_OF_YEAR) -> yesterdayLabel
                         else -> dateFmt.format(sampleCal.time)
                     }
                     val netDaySpent = (
@@ -534,7 +550,7 @@ fun SpendBudgetScreen(
                                 onValueChange = { searchQuery = it },
                                 placeholder = {
                                     Text(
-                                        text = "Search merchant, category, or note...",
+                                        text = stringResource(R.string.ui_search_transactions),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -568,9 +584,9 @@ fun SpendBudgetScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                val countLabel = if (filteredTransactions.size == 1) "1 entry" else "${filteredTransactions.size} entries"
+                                val countLabel = pluralStringResource(R.plurals.ui_transaction_entries, filteredTransactions.size, filteredTransactions.size)
                                 Text(
-                                    text = "$countLabel · ${sortMode.label}",
+                                    text = countLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -583,7 +599,7 @@ fun SpendBudgetScreen(
                                         onClick = { showFilters = !showFilters },
                                         label = {
                                             Text(
-                                                text = if (activeFilterCount > 0) "Filter ($activeFilterCount)" else "Filter",
+                                                text = if (activeFilterCount > 0) stringResource(R.string.ui_filter_count, activeFilterCount) else stringResource(R.string.ui_filter),
                                                 maxLines = 1,
                                                 softWrap = false
                                             )
@@ -608,7 +624,7 @@ fun SpendBudgetScreen(
                                             },
                                             label = {
                                                 Text(
-                                                    text = if (selectionMode) "Done" else "Select",
+                                                    text = stringResource(if (selectionMode) R.string.ui_done else R.string.ui_select),
                                                     maxLines = 1,
                                                     softWrap = false
                                                 )
@@ -649,7 +665,7 @@ fun SpendBudgetScreen(
                                             FilterChip(
                                                 selected = true,
                                                 onClick = { selectedTypeFilter = LogTypeFilter.ALL },
-                                                label = { Text(selectedTypeFilter.label, maxLines = 1, softWrap = false) },
+                                                label = { Text(selectedTypeFilter.localizedLabel(), maxLines = 1, softWrap = false) },
                                                 trailingIcon = {
                                                     Icon(Icons.Rounded.Close, contentDescription = "Clear type filter", modifier = Modifier.size(15.dp))
                                                 },
@@ -662,7 +678,7 @@ fun SpendBudgetScreen(
                                             FilterChip(
                                                 selected = true,
                                                 onClick = { selectedMoodFilter = null },
-                                                label = { Text(mood.label, maxLines = 1, softWrap = false) },
+                                                label = { Text(mood.localizedLabel(), maxLines = 1, softWrap = false) },
                                                 trailingIcon = {
                                                     Icon(Icons.Rounded.Close, contentDescription = "Clear mood filter", modifier = Modifier.size(15.dp))
                                                 },
@@ -732,7 +748,7 @@ fun SpendBudgetScreen(
                                                 ) {
                                                     Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(4.dp))
-                                                    Text("Move", maxLines = 1, softWrap = false)
+                                                    Text(stringResource(R.string.ui_move), maxLines = 1, softWrap = false)
                                                 }
                                             }
                                             OutlinedButton(
@@ -758,7 +774,7 @@ fun SpendBudgetScreen(
                                             ) {
                                                 Icon(Icons.Rounded.Receipt, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(4.dp))
-                                                Text("Tax", maxLines = 1, softWrap = false)
+                                                Text(stringResource(R.string.ui_tax), maxLines = 1, softWrap = false)
                                             }
                                             FilledTonalButton(
                                                 onClick = {
@@ -776,7 +792,7 @@ fun SpendBudgetScreen(
                                             ) {
                                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(4.dp))
-                                                Text("Delete", maxLines = 1, softWrap = false)
+                                                Text(stringResource(R.string.ui_delete), maxLines = 1, softWrap = false)
                                             }
                                         }
                                     }
@@ -799,7 +815,7 @@ fun SpendBudgetScreen(
                                                 FilterChip(
                                                     selected = selectedTypeFilter == filter,
                                                     onClick = { selectedTypeFilter = filter },
-                                                    label = { Text(filter.label, maxLines = 1, softWrap = false) },
+                                                    label = { Text(filter.localizedLabel(), maxLines = 1, softWrap = false) },
                                                     modifier = Modifier.heightIn(min = 48.dp)
                                                 )
                                             }
@@ -809,7 +825,7 @@ fun SpendBudgetScreen(
                                                 FilterChip(
                                                     selected = sortMode == mode,
                                                     onClick = { sortMode = mode },
-                                                    label = { Text("Sort: ${mode.label}", maxLines = 1, softWrap = false) },
+                                                    label = { Text(stringResource(R.string.ui_sort_format, mode.localizedLabel()), maxLines = 1, softWrap = false) },
                                                     modifier = Modifier.heightIn(min = 48.dp)
                                                 )
                                             }
@@ -820,7 +836,7 @@ fun SpendBudgetScreen(
                                                     FilterChip(
                                                         selected = selectedBucketFilter == null,
                                                         onClick = { selectedBucketFilter = null },
-                                                        label = { Text("All Buckets", maxLines = 1, softWrap = false) },
+                                                        label = { Text(stringResource(R.string.ui_all_buckets), maxLines = 1, softWrap = false) },
                                                         modifier = Modifier
                                                             .heightIn(min = 48.dp)
                                                             .testTag("bucket_filter_all")
@@ -851,7 +867,7 @@ fun SpendBudgetScreen(
                                                 FilterChip(
                                                     selected = selectedMoodFilter == null,
                                                     onClick = { selectedMoodFilter = null },
-                                                    label = { Text("All Moods", maxLines = 1, softWrap = false) },
+                                                    label = { Text(stringResource(R.string.ui_all_moods), maxLines = 1, softWrap = false) },
                                                     modifier = Modifier.heightIn(min = 48.dp)
                                                 )
                                             }
@@ -861,7 +877,7 @@ fun SpendBudgetScreen(
                                                     onClick = {
                                                         selectedMoodFilter = if (selectedMoodFilter == mood) null else mood
                                                     },
-                                                    label = { Text(mood.label, maxLines = 1, softWrap = false) },
+                                                    label = { Text(mood.localizedLabel(), maxLines = 1, softWrap = false) },
                                                     modifier = Modifier.heightIn(min = 48.dp)
                                                 )
                                             }
@@ -891,7 +907,7 @@ fun SpendBudgetScreen(
                                             shape = RoundedCornerShape(16.dp),
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Text("Clear Filters", maxLines = 1, softWrap = false)
+                                            Text(stringResource(R.string.ui_clear_filters), maxLines = 1, softWrap = false)
                                         }
                                     }
                                 )
@@ -915,7 +931,7 @@ fun SpendBudgetScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Text("Log an Expense", maxLines = 1, softWrap = false)
+                                            Text(stringResource(R.string.ui_log_expense), maxLines = 1, softWrap = false)
                                         }
                                     }
                                 )
@@ -956,7 +972,7 @@ fun SpendBudgetScreen(
                                             val isSelected = tx.id in selectedTxIds
                                             SpendTransactionCard(
                                                 tx = tx,
-                                                iconKey = bucketIconLookup[tx.categoryName.lowercase(Locale.getDefault())],
+                                                iconKey = bucketIconLookup[tx.categoryName.lowercase(uiLocale)],
                                                 selectionMode = selectionMode,
                                                 isSelected = isSelected,
                                                 inGroupedSurface = true,
@@ -984,7 +1000,7 @@ fun SpendBudgetScreen(
                             val isSelected = tx.id in selectedTxIds
                             SpendTransactionCard(
                                 tx = tx,
-                                iconKey = bucketIconLookup[tx.categoryName.lowercase(Locale.getDefault())],
+                                iconKey = bucketIconLookup[tx.categoryName.lowercase(uiLocale)],
                                 selectionMode = selectionMode,
                                 isSelected = isSelected,
                                 inGroupedSurface = false,
@@ -1044,7 +1060,7 @@ fun SpendBudgetScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Move", maxLines = 1, softWrap = false)
+                                            Text(stringResource(R.string.ui_move), maxLines = 1, softWrap = false)
                                         }
                                     }
                                     FilledTonalButton(
@@ -1061,7 +1077,7 @@ fun SpendBudgetScreen(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Bucket", maxLines = 1, softWrap = false)
+                                        Text(stringResource(R.string.ui_bucket), maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -1095,7 +1111,7 @@ fun SpendBudgetScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Text("Load 5 Calm Starter Buckets", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(stringResource(R.string.ui_load_5_calm_starter_buckets), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         OutlinedButton(
                                             onClick = { showAddBucketDialog = true },
@@ -1105,7 +1121,7 @@ fun SpendBudgetScreen(
                                                 .fillMaxWidth()
                                                 .heightIn(min = 48.dp)
                                         ) {
-                                            Text("Create My Own Bucket", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(stringResource(R.string.ui_create_my_own_bucket), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -1241,7 +1257,7 @@ fun SpendBudgetScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showBulkMoveDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showBulkMoveDialog = false }) { Text(stringResource(R.string.ui_cancel)) }
             }
         )
     }
@@ -1303,7 +1319,7 @@ fun SpendBudgetScreen(
         }
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
-            title = { Text("Export Expenses & Savings CSV") },
+            title = { Text(stringResource(R.string.ui_export_expenses_savings_csv)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -1339,7 +1355,7 @@ fun SpendBudgetScreen(
                     ) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Save All History (.csv)", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_save_all_history_csv), maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = {
@@ -1379,8 +1395,10 @@ fun SpendBudgetScreen(
                                 if (monthTaxDed > 0.0) appendLine("Expenses flagged for tax review: ${formatCurrency(monthTaxDed)}")
                                 appendLine("Safe-to-Spend Today: ${formatCurrency(state.safeToSpendToday)}")
                             }.trim()
-                            clipboardManager.setText(AnnotatedString(snapshotText))
-                            onShowMessage("Copied $selectedMonthLabel snapshot to clipboard!")
+                            clipboardScope.launch {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("KindBudget snapshot", snapshotText)))
+                                onShowMessage("Copied $selectedMonthLabel snapshot to clipboard!")
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -1390,12 +1408,12 @@ fun SpendBudgetScreen(
                     ) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Copy Monthly Snapshot", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_copy_monthly_snapshot), maxLines = 1, softWrap = false)
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showExportDialog = false }) { Text("Close") }
+                TextButton(onClick = { showExportDialog = false }) { Text(stringResource(R.string.ui_close)) }
             }
         )
     }
@@ -1428,7 +1446,7 @@ private fun ActivityMonthlyPulseCard(
     onOpenInstantText: () -> Unit,
     onOpenSmartDrop: () -> Unit
 ) {
-    val entryLabel = if (entryCount == 1) "1 entry" else "$entryCount entries"
+    val entryLabel = pluralStringResource(R.plurals.ui_transaction_entries, entryCount, entryCount)
     val progress = if (monthlyBudget > 0.0) (monthSpent / monthlyBudget).toFloat().coerceIn(0f, 1f) else 0f
     val remaining = (monthlyBudget - monthSpent).coerceAtLeast(0.0)
 
@@ -1461,7 +1479,7 @@ private fun ActivityMonthlyPulseCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Recorded spending",
+                            text = stringResource(R.string.ui_recorded_spending),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1473,9 +1491,9 @@ private fun ActivityMonthlyPulseCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
-                        val creditsSuffix = if (monthCredits > 0.0) " · +${formatCurrency(monthCredits)} in" else ""
+                        val creditsSuffix = if (monthCredits > 0.0) stringResource(R.string.ui_credited_suffix, formatCurrency(monthCredits)) else ""
                         Text(
-                            text = "$entryLabel in $monthLabel$creditsSuffix",
+                            text = stringResource(R.string.ui_entries_in_month_format, entryLabel, monthLabel, creditsSuffix),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -1494,9 +1512,9 @@ private fun ActivityMonthlyPulseCard(
                         ) {
                             Text(
                                 text = if (underBudget) {
-                                    "${formatCurrency(remaining, false)} left"
+                                    stringResource(R.string.ui_amount_left, formatCurrency(remaining, false))
                                 } else {
-                                    "+${formatCurrency(monthSpent - monthlyBudget, false)} over"
+                                    stringResource(R.string.ui_amount_over, formatCurrency(monthSpent - monthlyBudget, false))
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -1559,7 +1577,7 @@ private fun ActivityMonthlyPulseCard(
                     ) {
                         QuickCaptureActionPill(
                             icon = Icons.Rounded.Mic,
-                            label = "Voice",
+                            label = stringResource(R.string.ui_voice),
                             tag = "main_voice_dump_fab",
                             onClick = onOpenVoiceDump,
                             modifier = Modifier.weight(1f)
@@ -1573,7 +1591,7 @@ private fun ActivityMonthlyPulseCard(
                         )
                         QuickCaptureActionPill(
                             icon = Icons.Rounded.AutoAwesome,
-                            label = "Scan",
+                            label = stringResource(R.string.ui_scan),
                             tag = "spend_smart_drop_banner",
                             onClick = onOpenSmartDrop,
                             modifier = Modifier.weight(1f)
@@ -1738,7 +1756,7 @@ private fun BudgetBucketCard(
                         onDismissRequest = { menuExpanded = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("View entries in Log") },
+                            text = { Text(stringResource(R.string.ui_view_entries_in_log)) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             onClick = {
                                 menuExpanded = false
@@ -1746,7 +1764,7 @@ private fun BudgetBucketCard(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Edit monthly limit") },
+                            text = { Text(stringResource(R.string.ui_edit_monthly_limit)) },
                             leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             onClick = {
                                 menuExpanded = false
@@ -1754,7 +1772,7 @@ private fun BudgetBucketCard(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Delete bucket") },
+                            text = { Text(stringResource(R.string.ui_delete_bucket)) },
                             leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             onClick = {
                                 menuExpanded = false
@@ -1850,9 +1868,9 @@ private fun SpendTransactionCard(
         else -> extended.onShieldLavenderContainer
     }
     val badgeText = when (entryType) {
-        TransactionEntryType.REFUND -> "Refund"
-        TransactionEntryType.INCOME -> if (tx.isPreTaxIncome) "Pre-Tax" else "Income"
-        TransactionEntryType.EXPENSE -> mood.label
+        TransactionEntryType.REFUND -> stringResource(R.string.ui_refund_badge)
+        TransactionEntryType.INCOME -> stringResource(if (tx.isPreTaxIncome) R.string.ui_pre_tax_badge else R.string.ui_income_badge)
+        TransactionEntryType.EXPENSE -> mood.localizedLabel()
     }
     val leadingIcon = when (entryType) {
         TransactionEntryType.REFUND -> Icons.Rounded.Replay
@@ -1943,7 +1961,7 @@ private fun SpendTransactionCard(
                             color = extended.sparkGoldContainer
                         ) {
                             Text(
-                                text = "Tax",
+                                text = stringResource(R.string.ui_tax_badge),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = extended.onSparkGoldContainer,
@@ -1995,7 +2013,7 @@ private fun SpendTransactionCard(
                         onDismissRequest = { menuExpanded = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Edit entry") },
+                            text = { Text(stringResource(R.string.ui_edit_entry)) },
                             leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             onClick = {
                                 menuExpanded = false
@@ -2003,7 +2021,7 @@ private fun SpendTransactionCard(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Duplicate") },
+                            text = { Text(stringResource(R.string.ui_duplicate)) },
                             leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             onClick = {
                                 menuExpanded = false
@@ -2012,7 +2030,7 @@ private fun SpendTransactionCard(
                         )
                         if (entryType == TransactionEntryType.EXPENSE) {
                             DropdownMenuItem(
-                                text = { Text("Log refund") },
+                                text = { Text(stringResource(R.string.ui_log_refund)) },
                                 leadingIcon = { Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                 onClick = {
                                     menuExpanded = false
@@ -2021,7 +2039,7 @@ private fun SpendTransactionCard(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("Delete") },
+                            text = { Text(stringResource(R.string.ui_delete)) },
                             leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             onClick = {
                                 menuExpanded = false
@@ -2070,22 +2088,22 @@ private fun AddBudgetBucketDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Flexible Bucket") },
+        title = { Text(stringResource(R.string.ui_new_flexible_bucket)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(40) },
-                    label = { Text("Bucket name") },
-                    placeholder = { Text("e.g., Cozy Treats & Hobbies") },
+                    label = { Text(stringResource(R.string.ui_bucket_name)) },
+                    placeholder = { Text(stringResource(R.string.ui_e_g_cozy_treats_hobbies)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = limitText,
                     onValueChange = { limitText = it },
-                    label = { Text("Monthly target ($)") },
-                    placeholder = { Text("250") },
+                    label = { Text(stringResource(R.string.ui_monthly_target)) },
+                    placeholder = { Text(stringResource(R.string.ui_250)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -2124,11 +2142,11 @@ private fun AddBudgetBucketDialog(
                 onClick = { parsedLimit?.let { onSave(name.trim(), selectedIcon, it) } },
                 enabled = valid
             ) {
-                Text("Create")
+                Text(stringResource(R.string.ui_create))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }
@@ -2149,7 +2167,7 @@ private fun EditBucketLimitDialog(
             OutlinedTextField(
                 value = limitText,
                 onValueChange = { limitText = it },
-                label = { Text("New monthly target ($)") },
+                label = { Text(stringResource(R.string.ui_new_monthly_target)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth()
@@ -2160,11 +2178,11 @@ private fun EditBucketLimitDialog(
                 onClick = { parsed?.let(onSave) },
                 enabled = parsed != null && parsed > 0.0
             ) {
-                Text("Save")
+                Text(stringResource(R.string.ui_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }
@@ -2210,7 +2228,7 @@ private fun EditTransactionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Entry") },
+        title = { Text(stringResource(R.string.ui_edit_entry_2)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -2232,7 +2250,7 @@ private fun EditTransactionDialog(
                     ) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Log Again", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_log_again), maxLines = 1, softWrap = false)
                     }
                     if (tx.parsedEntryType() == TransactionEntryType.EXPENSE) {
                         OutlinedButton(
@@ -2246,7 +2264,7 @@ private fun EditTransactionDialog(
                         ) {
                             Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Log Refund", maxLines = 1, softWrap = false)
+                            Text(stringResource(R.string.ui_log_refund_2), maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -2265,7 +2283,7 @@ private fun EditTransactionDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it.take(80) },
-                    label = { Text("Item, store, or source") },
+                    label = { Text(stringResource(R.string.ui_item_store_source)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -2273,8 +2291,8 @@ private fun EditTransactionDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("Amount ($)") },
-                    supportingText = if (showMathPreview && parsedAmount != null) {
+                    label = { Text(stringResource(R.string.ui_amount)) },
+                    supportingText = if (showMathPreview) {
                         {
                             Text(
                                 text = formatExpressionPreview(parsedAmount),
@@ -2305,7 +2323,7 @@ private fun EditTransactionDialog(
                     ) {
                         Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Change Date", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_change_date), maxLines = 1, softWrap = false)
                     }
                 }
                 if (selectedEntryType != TransactionEntryType.INCOME && budgets.isNotEmpty()) {
@@ -2329,7 +2347,7 @@ private fun EditTransactionDialog(
                         FilterChip(
                             selected = selectedCategoryName.equals("General", ignoreCase = true),
                             onClick = { selectedCategoryName = "General" },
-                            label = { Text("General", maxLines = 1, softWrap = false) },
+                            label = { Text(stringResource(R.string.ui_general), maxLines = 1, softWrap = false) },
                             modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
@@ -2412,7 +2430,7 @@ private fun EditTransactionDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it.take(180) },
-                    label = { Text("Note (optional)") },
+                    label = { Text(stringResource(R.string.ui_note_optional)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -2447,7 +2465,7 @@ private fun EditTransactionDialog(
                     .heightIn(min = 48.dp)
                     .testTag("edit_transaction_save_button")
             ) {
-                Text("Save Changes", maxLines = 1, softWrap = false)
+                Text(stringResource(R.string.ui_save_changes), maxLines = 1, softWrap = false)
             }
         },
         dismissButton = {
@@ -2455,7 +2473,7 @@ private fun EditTransactionDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.ui_cancel))
             }
         }
     )
@@ -2473,12 +2491,12 @@ private fun EditTransactionDialog(
                         showDatePicker = false
                     }
                 ) {
-                    Text("Set Date")
+                    Text(stringResource(R.string.ui_set_date))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.ui_cancel))
                 }
             }
         ) {
@@ -2553,7 +2571,7 @@ private fun EndOfMonthRolloverCard(
                             .heightIn(min = 48.dp)
                             .testTag("sweep_to_savings_button")
                     ) {
-                        Text("Sweep to Jar", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.ui_sweep_to_jar), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 OutlinedButton(
@@ -2565,7 +2583,7 @@ private fun EndOfMonthRolloverCard(
                         .heightIn(min = 48.dp)
                         .testTag("rollover_to_bucket_button")
                 ) {
-                    Text("Roll Over Room", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.ui_roll_over_room), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -2587,7 +2605,7 @@ private fun SweepUnspentToSavingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("1-Tap Savings Sweep") },
+        title = { Text(stringResource(R.string.ui_1_tap_savings_sweep)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -2611,7 +2629,7 @@ private fun SweepUnspentToSavingsDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("Amount to sweep ($)") },
+                    label = { Text(stringResource(R.string.ui_amount_to_sweep)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -2624,11 +2642,11 @@ private fun SweepUnspentToSavingsDialog(
                 enabled = amount != null && amount > 0.0,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Sweep Now")
+                Text(stringResource(R.string.ui_sweep_now))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }
@@ -2648,7 +2666,7 @@ private fun RolloverSurplusToBucketDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Roll Over Bucket Cushion") },
+        title = { Text(stringResource(R.string.ui_roll_over_bucket_cushion)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -2672,7 +2690,7 @@ private fun RolloverSurplusToBucketDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("Cushion to roll over ($)") },
+                    label = { Text(stringResource(R.string.ui_cushion_to_roll_over)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -2685,11 +2703,11 @@ private fun RolloverSurplusToBucketDialog(
                 enabled = amount != null && amount > 0.0,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Roll Over")
+                Text(stringResource(R.string.ui_roll_over))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }

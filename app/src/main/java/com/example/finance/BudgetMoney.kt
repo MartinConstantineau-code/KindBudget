@@ -10,8 +10,26 @@ object BudgetMoney {
         return BigDecimal.valueOf(amount).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
     }
 
-    fun positiveCents(amount: Double): Long = cents(amount).also {
-        require(it > 0L && amount == dollars(it)) { "Enter a positive amount with at most two decimal places." }
+    /** Signed cents for reading legacy doubles; each record is rounded once before exact-cent arithmetic. */
+    fun signedCents(amount: Double): Long {
+        require(amount.isFinite()) { "Invalid recorded money amount." }
+        return BigDecimal.valueOf(amount).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
+    }
+
+    /** Exact signed cents for newly written money; unlike [cents], legacy values are never rounded here. */
+    fun exactSignedCents(amount: Double): Long {
+        require(amount.isFinite()) { "Invalid recorded money amount." }
+        val scaled = BigDecimal.valueOf(amount).movePointRight(2)
+        require(scaled.stripTrailingZeros().scale() <= 0) { "Enter an amount with at most two decimal places." }
+        return scaled.longValueExact()
+    }
+
+    fun nonNegativeCents(amount: Double): Long = exactSignedCents(amount).also {
+        require(it >= 0L) { "Enter an amount of zero or more." }
+    }
+
+    fun positiveCents(amount: Double): Long = nonNegativeCents(amount).also {
+        require(it > 0L) { "Enter a positive amount with at most two decimal places." }
     }
 
     fun dollars(cents: Long): Double = cents / 100.0

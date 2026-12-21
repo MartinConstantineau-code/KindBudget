@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="personal_action_history">Historique des actions</string>
-    <string name="personal_bills_due">%1$d éléments à vérifier.</string>
+    <plurals name="personal_bills_due">
+        <item quantity="one">%1$d élément à vérifier.</item>
+        <item quantity="other">%1$d éléments à vérifier.</item>
+        <item quantity="many">%1$d éléments à vérifier.</item>
+    </plurals>
     <string name="personal_buckets">Catégories du budget</string>
     <string name="personal_budget_estimate">Estimation selon votre budget enregistré, et non votre solde bancaire.</string>
     <string name="personal_check_in">Faire le point</string>
@@ -11,10 +15,13 @@
     <string name="personal_current_month">Ce mois-ci</string>
     <string name="personal_current_section">Sections : %1$s</string>
     <string name="personal_daily_budget">Estimation du budget quotidien</string>
-    <string name="personal_days_inclusive">%1$d jours restants, aujourd’hui inclus.</string>
+    <plurals name="personal_days_inclusive">
+        <item quantity="one">%1$d jour restant, aujourd’hui inclus.</item>
+        <item quantity="other">%1$d jours restants, aujourd’hui inclus.</item>
+        <item quantity="many">%1$d jours restants, aujourd’hui inclus.</item>
+    </plurals>
     <string name="personal_debt">Dettes</string>
     <string name="personal_detail_on">Aperçu complet actif</string>
-    <string name="personal_edit_entry">Sélectionnez une transaction pour la modifier.</string>
     <string name="personal_expanded">Développé</string>
     <string name="personal_export_csv">Exporter en CSV</string>
     <string name="personal_extra_income">Revenus enregistrés</string>
@@ -23,7 +30,6 @@
     <string name="personal_focus_description">Afficher un état budgétaire et une seule prochaine action par défaut. L’aperçu complet reste accessible.</string>
     <string name="personal_focus_on">Vue de concentration minimale</string>
     <string name="personal_frequent">Transactions fréquentes</string>
-    <string name="personal_fresh_start">Paie et planification</string>
     <string name="personal_full_overview">Afficher l’aperçu complet</string>
     <string name="personal_hide_plan">Masquer le calcul</string>
     <string name="personal_hide_tools">Masquer les autres outils</string>
@@ -45,13 +51,16 @@
     <string name="personal_other_tools">Autres outils</string>
     <string name="personal_overview">Aperçu mensuel</string>
     <string name="personal_pause_purchase">Reporter un achat</string>
-    <string name="personal_paused_count">%1$d achats reportés</string>
+    <plurals name="personal_paused_count">
+        <item quantity="one">%1$d achat reporté</item>
+        <item quantity="other">%1$d achats reportés</item>
+        <item quantity="many">%1$d achats reportés</item>
+    </plurals>
     <string name="personal_paused_purchases">Voir les achats reportés</string>
     <string name="personal_plan_scope">Calcul fondé sur votre budget mensuel, vos transactions et vos réserves choisies. Marquez les factures déjà enregistrées comme traitées sans les consigner de nouveau pour éviter une double réserve. Ne vérifie pas les liquidités réelles, les droits de cotisation ou l’impôt dû.</string>
     <string name="personal_prefill">Saisir %1$s</string>
     <string name="personal_purchase_preview">Simuler un achat</string>
     <string name="personal_recent">Activité récente</string>
-    <string name="personal_redo">Rétablir</string>
     <string name="personal_refunds">Remboursements enregistrés</string>
     <string name="personal_remaining_plan">Budget mensuel restant</string>
     <string name="personal_repeat_message">Consigner de nouveau %1$s pour %2$s?</string>
@@ -77,9 +86,11 @@
     <string name="personal_spent_recorded">Dépenses enregistrées après remboursements</string>
     <string name="personal_tax_reserve">Réserve estimative pour impôt</string>
     <string name="personal_today">Aujourd’hui</string>
-    <string name="personal_token_balance">%1$d jetons de récompense</string>
-    <string name="personal_transactions">Registre des transactions</string>
-    <string name="personal_undo">Annuler</string>
+    <plurals name="personal_token_balance">
+        <item quantity="one">%1$d jeton de récompense</item>
+        <item quantity="other">%1$d jetons de récompense</item>
+        <item quantity="many">%1$d jetons de récompense</item>
+    </plurals>
     <string name="personal_view_activity">Voir toutes les transactions</string>
     <string name="personal_voice">Saisie vocale</string>
     <string name="personal_purchase_no_plan">Définissez un budget mensuel avant de vous fier à une estimation.</string>
@@ -90,4 +101,10 @@
     <string name="personal_tab_log">Journal</string>
     <string name="personal_tab_budgets">Budgets</string>
     <string name="personal_tab_insights">Analyses</string>
+  <string name="firebase_setup_missing_title">Configuration Firebase requise</string>
+  <string name="firebase_setup_missing_body">KindBudget a besoin d’une configuration Firebase d’essai avant la connexion. Copiez app/google-services.json.example, remplissez-le avec votre projet d’essai, puis recompilez.</string>
+  <string name="home_payday_today">Jour de paie</string>
+  <string name="home_days_to_payday">Paie dans %1$d j</string>
+  <string name="home_days_left_short">Reste %1$d j</string>
+  <string name="home_payday_pace_estimate">Rythme de %1$s/j jusqu’à %2$s · %3$s</string>
 </resources>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="reg_title">Registered accounts</string>
     <string name="reg_back">Back to savings</string>
     <string name="reg_intro">Track contributions separately from your everyday spending. Start with one account if you like.</string>
@@ -93,6 +93,6 @@
     <string name="reg_qc_brackets">Revenu Québec tax brackets</string>
     <string name="reg_saving">Saving…</string>
     <string name="reg_positive_amount">Enter an amount greater than zero.</string>
-    <string name="reg_show_historical">View %1$d historical tax brackets</string>
-    <string name="reg_hide_historical">Hide %1$d historical tax brackets</string>
+    <string name="reg_show_historical" tools:ignore="PluralsCandidate">View verified %1$d tax brackets</string>
+    <string name="reg_hide_historical" tools:ignore="PluralsCandidate">Hide verified %1$d tax brackets</string>
 </resources>

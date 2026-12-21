@@ -1,5 +1,6 @@
 package com.example.ai
 
+import androidx.core.content.edit
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -62,7 +63,7 @@ class SmartDropHistoryStore(context: Context) {
     private fun saveForUser(userId: String, records: List<SmartDropBatchRecord>) {
         val arr = JSONArray()
         records.forEach { arr.put(toJson(it)) }
-        prefs.edit().putString(keyForUser(userId), arr.toString()).apply()
+        prefs.edit { putString(keyForUser(userId), arr.toString()) }
     }
 
     private fun keyForUser(userId: String): String = "history_$userId"

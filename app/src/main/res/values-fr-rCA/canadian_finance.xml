@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="ca_financial_settings">Paramètres financiers canadiens</string>
     <string name="ca_base_currency">Devise de base : dollar canadien (CAD)</string>
     <string name="ca_province_purpose">Choisissez une province ou un territoire pour les estimations facultatives des taxes sur les achats. Ce choix ne détermine pas votre résidence fiscale.</string>
@@ -18,7 +18,7 @@
     <string name="ca_use_entered_total">Utiliser plutôt le montant saisi</string>
     <string name="ca_choose_province">Pour estimer les taxes de vente, choisissez une province ou un territoire dans les paramètres financiers canadiens.</string>
     <string name="ca_log_actual_purchase">Enregistrer l’achat réel</string>
-    <string name="ca_tfsa_annual_limit">Plafond annuel %2$d : %1$s (pas les droits personnels)</string>
-    <string name="ca_fhsa_first_year">Droits de participation la première année %2$d : %1$s (pas les droits restants)</string>
-    <string name="ca_rrsp_ceiling">Plafond annuel %2$d : %1$s (pas les droits de cotisation ni le maximum déductible personnels)</string>
+    <string name="ca_tfsa_annual_limit" tools:ignore="PluralsCandidate">Plafond annuel %2$d : %1$s (pas les droits personnels)</string>
+    <string name="ca_fhsa_first_year" tools:ignore="PluralsCandidate">Droits de participation la première année %2$d : %1$s (pas les droits restants)</string>
+    <string name="ca_rrsp_ceiling" tools:ignore="PluralsCandidate">Plafond annuel %2$d : %1$s (pas les droits de cotisation ni le maximum déductible personnels)</string>
 </resources>

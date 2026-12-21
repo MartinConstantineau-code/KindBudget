@@ -26,7 +26,10 @@ fun FreshStartPaydaySheet(
     onFreshStart: (Double?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     var baselineText by remember { mutableStateOf("") }
     var confirmed by remember { mutableStateOf(false) }
     val parsed = if (baselineText.isBlank() || hasCategoryBudget) null else parsePaydayCents(baselineText)?.div(100.0)

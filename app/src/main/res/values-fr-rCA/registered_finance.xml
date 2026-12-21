@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="reg_title">Comptes enregistrés</string>
     <string name="reg_back">Retour à l’épargne</string>
     <string name="reg_intro">Suivez vos cotisations séparément de vos dépenses courantes. Vous pouvez commencer par un seul compte.</string>
@@ -93,6 +93,6 @@
     <string name="reg_qc_brackets">Tranches d’imposition de Revenu Québec</string>
     <string name="reg_saving">Enregistrement…</string>
     <string name="reg_positive_amount">Saisissez un montant supérieur à zéro.</string>
-    <string name="reg_show_historical">Voir les tranches historiques de %1$d</string>
-    <string name="reg_hide_historical">Masquer les tranches historiques de %1$d</string>
+    <string name="reg_show_historical" tools:ignore="PluralsCandidate">Voir les tranches d’imposition vérifiées de %1$d</string>
+    <string name="reg_hide_historical" tools:ignore="PluralsCandidate">Masquer les tranches d’imposition vérifiées de %1$d</string>
 </resources>

@@ -15,6 +15,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.BudgetCategory
 import kotlin.math.ceil
 
@@ -78,7 +80,7 @@ fun MoveBucketMoneyDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Move Bucket Room") },
+        title = { Text(stringResource(R.string.ui_move_bucket_room)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -139,7 +141,7 @@ fun MoveBucketMoneyDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("Amount to move ($)") },
+                    label = { Text(stringResource(R.string.ui_amount_to_move)) },
                     supportingText = {
                         Text("Up to ${formatCurrency(maxTransferable, false)} available from ${fromBucket.name}")
                     },
@@ -154,18 +156,18 @@ fun MoveBucketMoneyDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (valid && parsedAmount != null) {
+                    if (valid) {
                         onConfirmTransfer(fromBucket, toBucket, parsedAmount)
                     }
                 },
                 enabled = valid,
                 modifier = Modifier.testTag("confirm_bucket_transfer_button")
             ) {
-                Text("Move (+10 Sparks)")
+                Text(stringResource(R.string.ui_move_10_sparks))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }

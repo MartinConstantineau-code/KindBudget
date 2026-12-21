@@ -53,6 +53,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,6 +79,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.PaydayCadence
 import com.example.data.SavingsGoal
 import com.example.data.SavingsMicroMilestone
@@ -257,7 +260,7 @@ fun SavingsGardenHeroCard(
                                 color = extended.onHero
                             )
                             Text(
-                                text = "grown",
+                                text = stringResource(R.string.ui_grown),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = extended.onHero.copy(alpha = 0.78f)
                             )
@@ -269,7 +272,7 @@ fun SavingsGardenHeroCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "SAVINGS GARDEN",
+                            text = stringResource(R.string.ui_savings_garden),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = extended.onHero.copy(alpha = 0.8f)
@@ -283,9 +286,9 @@ fun SavingsGardenHeroCard(
                         )
                         Text(
                             text = if (totalTarget > 0.0) {
-                                "of ${formatCurrency(totalTarget, false)} across ${goals.size} ${if (goals.size == 1) "jar" else "jars"}"
+                                pluralStringResource(R.plurals.ui_savings_target_across_jars, goals.size, formatCurrency(totalTarget, false), goals.size)
                             } else {
-                                "Plant your first jar to watch it grow"
+                                stringResource(R.string.ui_plant_first_jar)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = extended.onHero.copy(alpha = 0.86f)
@@ -308,7 +311,7 @@ fun SavingsGardenHeroCard(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "$unlockedMilestones / $totalPossibleMilestones micro-wins",
+                                        text = stringResource(R.string.ui_micro_wins_format, unlockedMilestones, totalPossibleMilestones),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = extended.onHero
@@ -357,7 +360,7 @@ fun SavingsGardenHeroCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Show another gentle affirmation",
+                                contentDescription = stringResource(R.string.ui_show_another_affirmation),
                                 tint = extended.onHero.copy(alpha = 0.85f),
                                 modifier = Modifier.size(20.dp)
                             )
@@ -378,12 +381,12 @@ fun SavingsGardenHeroCard(
 fun VisualSavingsJarCard(
     goal: SavingsGoal,
     lowStimMode: Boolean,
-    paydayCadence: PaydayCadence = PaydayCadence.MONTHLY,
     onQuickDeposit: (Double) -> Unit,
     onCustomDeposit: () -> Unit,
     onDelete: () -> Unit,
-    onCelebrateMilestone: (SavingsMicroMilestone) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    paydayCadence: PaydayCadence = PaydayCadence.MONTHLY,
+    onCelebrateMilestone: (SavingsMicroMilestone) -> Unit = {}
 ) {
     val extended = LocalKindBudgetColors.current
     val fraction = goal.progressFraction()
@@ -867,7 +870,7 @@ fun VisualSavingsJarCard(
                         .weight(1f)
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("+$5", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_5), maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = { onQuickDeposit(20.0) },
@@ -877,7 +880,7 @@ fun VisualSavingsJarCard(
                         .weight(1f)
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("+$20", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_20), maxLines = 1, softWrap = false)
                 }
                 Button(
                     onClick = onCustomDeposit,
@@ -887,7 +890,7 @@ fun VisualSavingsJarCard(
                         .weight(1.25f)
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Add...", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_add_2), maxLines = 1, softWrap = false)
                 }
             }
         }

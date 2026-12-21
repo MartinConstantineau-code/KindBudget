@@ -1,7 +1,7 @@
 <resources>
     <string name="backup_title">Sauvegarde chiffrée</string>
     <string name="backup_back">Retour</string>
-    <string name="backup_scope">Enregistrez une copie chiffrée des enveloppes, opérations, objectifs, dettes, rappels, comptes et opérations CELI, CELIAPP et REER, ainsi que des éléments prévus. Choisissez où enregistrer le fichier.</string>
+    <string name="backup_scope">Enregistrez une copie chiffrée des enveloppes, des comptes, des horaires récurrents, des opérations, de l’épargne, des dettes, des rappels, des comptes et opérations CELI, CELIAPP et REER, ainsi que des éléments prévus. Choisissez où enregistrer le fichier.</string>
     <string name="backup_excludes">Les vérifications des droits de cotisation, plans de paie, paramètres, historique des achats impulsifs, discussions IA et pièces jointes sont exclus. Les données proviennent du serveur, mais pas toutes au même instant.</string>
     <string name="backup_create">Créer une sauvegarde</string>
     <string name="backup_restore">Ouvrir une sauvegarde à restaurer</string>
@@ -14,10 +14,23 @@
     <string name="backup_failed">Impossible de terminer. Vérifiez la connexion, l’accès au fichier et la synchronisation, puis réessayez.</string>
     <string name="backup_open_failed">Impossible d’ouvrir ou de vérifier la sauvegarde. Vérifiez la phrase secrète, le fichier, le compte connecté et la connexion.</string>
     <string name="backup_review">Vérifier avant la restauration</string>
-    <string name="backup_counts">%1$d enregistrements manquants · %2$d enregistrements existants conservés</string>
+    <plurals name="backup_missing_count">
+        <item quantity="one">%1$d enregistrement manquant</item>
+        <item quantity="other">%1$d enregistrements manquants</item>
+        <item quantity="many">%1$d enregistrements manquants</item>
+    </plurals>
+    <plurals name="backup_existing_count">
+        <item quantity="one">%1$d enregistrement existant sera conservé</item>
+        <item quantity="other">%1$d enregistrements existants seront conservés</item>
+        <item quantity="many">%1$d enregistrements existants seront conservés</item>
+    </plurals>
     <string name="backup_restore_note">Seuls les identifiants manquants sont restaurés. Les données existantes ne sont jamais remplacées. La restauration d’opérations enregistrées efface la vérification des droits de cotisation; vérifiez-les de nouveau. Les éléments prévus recréés conservent leurs dates, montants et états « Révisé », mais leur compteur interne de version repart à 1. La restauration se fait par lots. En cas d’interruption, ouvrez le même fichier et vérifiez avant de réessayer.</string>
     <string name="backup_restore_missing">Restaurer les enregistrements manquants</string>
-    <string name="backup_restored">%1$d enregistrements restaurés. Les données existantes ont été conservées.</string>
+    <plurals name="backup_restored">
+        <item quantity="one">%1$d enregistrement restauré. Les données existantes ont été conservées.</item>
+        <item quantity="other">%1$d enregistrements restaurés. Les données existantes ont été conservées.</item>
+        <item quantity="many">%1$d enregistrements restaurés. Les données existantes ont été conservées.</item>
+    </plurals>
     <string name="backup_partial">La restauration est incomplète ou non confirmée. Certains lots ont peut-être été enregistrés. Ouvrez le même fichier et vérifiez avant de réessayer.</string>
     <string name="backup_cancel">Annuler</string>
 </resources>

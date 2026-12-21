@@ -116,7 +116,7 @@ class BudgetingModelsAndMathTest {
         )
         assertEquals(0.6f, goal.progressFraction(), 0.001f)
         assertEquals(50L, goal.milestonePercent())
-        assertEquals(29, goal.daysUntilTarget(now))
+        assertEquals(28, goal.daysUntilTarget(now))
 
         // Remaining $400 across 28 days: 4 weekly paydays -> $100/wk; 2 biweekly paydays -> $200/payday
         assertEquals(100.0, goal.suggestedPerPayday(PaydayCadence.WEEKLY, now)!!, 0.01)

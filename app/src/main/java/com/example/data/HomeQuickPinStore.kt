@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.core.content.edit
 import android.content.Context
 
 enum class HomeQuickPin(val label: String, val subtitle: String, val testTagName: String) {
@@ -47,7 +48,7 @@ class HomeQuickPinStore(context: Context) {
     fun savePins(userId: String, pins: List<HomeQuickPin>) {
         if (userId.isBlank()) return
         val normalized = (pins.distinct() + HomeQuickPin.defaultPins).distinct().take(4)
-        prefs.edit().putString(pinsKey(userId), normalized.joinToString(",") { it.name }).apply()
+        prefs.edit { putString(pinsKey(userId), normalized.joinToString(",") { it.name }) }
     }
 
     fun loadDefaultAccountId(userId: String): String? {
@@ -57,10 +58,10 @@ class HomeQuickPinStore(context: Context) {
 
     fun saveDefaultAccountId(userId: String, accountId: String?) {
         if (userId.isBlank()) return
-        prefs.edit().apply {
+        prefs.edit {
             if (accountId.isNullOrBlank()) remove(accountKey(userId))
             else putString(accountKey(userId), accountId)
-        }.apply()
+        }
     }
 
     private fun pinsKey(userId: String) = "pins_$userId"
