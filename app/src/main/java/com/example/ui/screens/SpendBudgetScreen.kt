@@ -120,6 +120,7 @@ import com.example.data.SavingsGoal
 import com.example.data.SpendTransaction
 import com.example.data.TaxCategoryOptions
 import com.example.data.TransactionEntryType
+import com.example.finance.BudgetMoney
 import com.example.ui.KindBudgetUiState
 import com.example.ui.UndoRecord
 import com.example.ui.components.BucketCushionCueStrip
@@ -270,25 +271,25 @@ fun SpendBudgetScreen(
         MonthWindowInfo(label, shortLabel, start, end)
     }
 
-    val monthTransactions = remember(state.transactions, monthStartMs, monthEndMs) {
-        state.transactions.filter { it.occurredAtMillis in monthStartMs until monthEndMs }
+    val monthTransactions = remember(state.transactions, monthStartMs, monthEndMs, selectedMonthOffset, state.asOfMillis) {
+        val upperBound = if (selectedMonthOffset == 0) minOf(monthEndMs - 1L, state.asOfMillis) else monthEndMs - 1L
+        if (upperBound < monthStartMs) emptyList()
+        else state.transactions.filter { it.occurredAtMillis in monthStartMs..upperBound }
     }
     val monthTotalSpent = remember(monthTransactions) {
-        val expenses = monthTransactions
-            .filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
-            .sumOf { it.amount }
-        val refunds = monthTransactions
-            .filter { it.parsedEntryType() == TransactionEntryType.REFUND }
-            .sumOf { it.amount }
-        (expenses - refunds).coerceAtLeast(0.0)
+        BudgetMoney.dollars(computeNetSpentCents(monthTransactions))
     }
     val monthCredits = remember(monthTransactions) {
-        monthTransactions
-            .filter {
-                val type = it.parsedEntryType()
-                type == TransactionEntryType.INCOME || type == TransactionEntryType.REFUND
-            }
-            .sumOf { it.amount }
+        BudgetMoney.dollars(
+            BudgetMoney.sumSafe(
+                monthTransactions
+                    .filter {
+                        val type = it.parsedEntryType()
+                        type == TransactionEntryType.INCOME || type == TransactionEntryType.REFUND
+                    }
+                    .map { it.amount }
+            )
+        )
     }
 
     val spentByBucketIdForMonth = remember(state.budgets, monthTransactions, selectedMonthOffset, state.thisMonthTransactions) {
@@ -297,11 +298,12 @@ fun SpendBudgetScreen(
                 state.spentForCategory(bucket)
             } else {
                 val matching = monthTransactions.filter {
-                    it.categoryId == bucket.id || it.categoryName.equals(bucket.name, ignoreCase = true)
+                    it.categoryId == bucket.id ||
+                        ((it.categoryId.isBlank() || state.budgets.none { b -> b.id == it.categoryId }) &&
+                            state.budgets.count { b -> b.name.equals(it.categoryName, ignoreCase = true) } == 1 &&
+                            it.categoryName.equals(bucket.name, ignoreCase = true))
                 }
-                val exp = matching.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
-                val ref = matching.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
-                (exp - ref).coerceAtLeast(0.0)
+                BudgetMoney.dollars(computeNetSpentCents(matching))
             }
             bucket.id to spent
         }
@@ -1184,7 +1186,9 @@ fun SpendBudgetScreen(
                                 selectedSegment = 0
                             },
                             selectedMonthShortLabel = selectedMonthShortLabel,
-                            selectedMonthTransactions = monthTransactions
+                            selectedMonthTransactions = monthTransactions,
+                            selectedMonthStartMillis = monthStartMs,
+                            selectedMonthOffset = selectedMonthOffset
                         )
                     }
                 }

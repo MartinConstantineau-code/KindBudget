@@ -76,35 +76,16 @@ class KindBudgetAiLogicTest {
     @Test
     fun adhdPatternDetector_exactlyFifteenDollarsIsNotAnUnderFifteenDrip() {
         val txs = listOf(
-            SpendTransaction(id = "1", title = "Bookshop", amount = 15.0, moodTag = MoodTag.TREAT.name, occurredAtMillis = millisFor(2026, Calendar.MAY, 4, 10, 0)),
-            SpendTransaction(id = "2", title = "Bakery", amount = 6.0, moodTag = MoodTag.TREAT.name, occurredAtMillis = millisFor(2026, Calendar.MAY, 4, 11, 0)),
-            SpendTransaction(id = "3", title = "Tea Shop", amount = 5.0, moodTag = MoodTag.TREAT.name, occurredAtMillis = millisFor(2026, Calendar.MAY, 4, 12, 0))
+            SpendTransaction(id = "1", title = "Bookshop", amount = 15.0, occurredAtMillis = millisFor(2026, Calendar.MAY, 4, 10, 0)),
+            SpendTransaction(id = "2", title = "Bakery", amount = 6.0, occurredAtMillis = millisFor(2026, Calendar.MAY, 4, 11, 0)),
+            SpendTransaction(id = "3", title = "Tea Shop", amount = 5.0, occurredAtMillis = millisFor(2026, Calendar.MAY, 4, 12, 0))
         )
 
-        assertFalse(AdhdPatternDetector.analyze(txs, asOfMillis = millisFor(2026, Calendar.MAY, 5, 12, 0)).any { it.kind == AdhdPatternKind.DOPAMINE_DRIPS })
+        assertFalse(AdhdPatternDetector.analyze(txs).any { it.kind == AdhdPatternKind.DOPAMINE_DRIPS })
     }
 
     @Test
-    fun adhdPatternDetector_repeatedMerchantRequiresThreeConsistentDatedObservations() {
-        val insufficient = listOf(
-            SpendTransaction(id = "1", title = "Corner Coffee", amount = 6.0, occurredAtMillis = millisFor(2026, Calendar.APRIL, 17, 10, 0)),
-            SpendTransaction(id = "2", title = "Corner Coffee", amount = 5.0, occurredAtMillis = millisFor(2026, Calendar.APRIL, 17, 14, 0)),
-            SpendTransaction(id = "3", title = "Corner Coffee", amount = 5.0, occurredAtMillis = millisFor(2026, Calendar.APRIL, 24, 14, 0))
-        )
-        assertFalse(AdhdPatternDetector.analyze(insufficient, asOfMillis = millisFor(2026, Calendar.MAY, 5, 12, 0))
-            .any { it.kind == AdhdPatternKind.RECURRING_DRAIN })
-
-        val irregular = listOf(
-            SpendTransaction(id = "1", title = "Corner Coffee", amount = 6.0, occurredAtMillis = millisFor(2026, Calendar.APRIL, 1, 10, 0)),
-            SpendTransaction(id = "2", title = "Corner Coffee", amount = 5.0, occurredAtMillis = millisFor(2026, Calendar.APRIL, 2, 14, 0)),
-            SpendTransaction(id = "3", title = "Corner Coffee", amount = 5.0, occurredAtMillis = millisFor(2026, Calendar.APRIL, 24, 14, 0))
-        )
-        assertFalse(AdhdPatternDetector.analyze(irregular, asOfMillis = millisFor(2026, Calendar.MAY, 5, 12, 0))
-            .any { it.kind == AdhdPatternKind.RECURRING_DRAIN })
-    }
-
-    @Test
-    fun adhdPatternDetector_requiresSufficientEvidenceForTimePatterns() {
+    fun adhdPatternDetector_surfacesLateNightDripsWeekendDriftFrequentSpotAndCapsAtFour() {
         // 2026-05-01 is Friday (weekday), 2026-05-02 is Saturday (weekend), 2026-05-03 is Sunday (weekend)
         val txs = listOf(
             // Late-night impulse spend (11:30 PM Friday) + deductible
@@ -123,12 +104,7 @@ class KindBudgetAiLogicTest {
             SpendTransaction(
                 id = "3", title = "Corner Coffee", amount = 5.0,
                 moodTag = MoodTag.TREAT.name,
-                occurredAtMillis = millisFor(2026, Calendar.APRIL, 24, 14, 0)
-            ),
-            SpendTransaction(
-                id = "3b", title = "Corner Coffee", amount = 5.0,
-                moodTag = MoodTag.TREAT.name,
-                occurredAtMillis = millisFor(2026, Calendar.APRIL, 17, 14, 0)
+                occurredAtMillis = millisFor(2026, Calendar.MAY, 1, 14, 0)
             ),
             // Big Saturday spend ($80 -> avg weekend $80 > 1.25 * $23 and >= $20)
             SpendTransaction(
@@ -138,13 +114,20 @@ class KindBudgetAiLogicTest {
             )
         )
 
-        val patterns = AdhdPatternDetector.analyze(txs, taxAwareEnabled = true,
-            asOfMillis = millisFor(2026, Calendar.MAY, 5, 12, 0))
+        val patterns = AdhdPatternDetector.analyze(txs, taxAwareEnabled = true)
+        // All 5 rules trigger, but detector intentionally caps at 4 to keep ADHD cognitive load low
+        assertEquals(4, patterns.size)
         assertEquals(
-            listOf(AdhdPatternKind.DOPAMINE_DRIPS, AdhdPatternKind.RECURRING_DRAIN, AdhdPatternKind.TAX_READY),
+            listOf(
+                AdhdPatternKind.LATE_NIGHT,
+                AdhdPatternKind.DOPAMINE_DRIPS,
+                AdhdPatternKind.WEEKEND_DRIFT,
+                AdhdPatternKind.RECURRING_DRAIN
+            ),
             patterns.map { it.kind }
         )
-        assertTrue(patterns[1].headlineMetric.contains("Corner Coffee"))
+        assertTrue(patterns.first().gentleInsight.contains("treats or impulses"))
+        assertTrue(patterns[3].headlineMetric.contains("Corner Coffee"))
     }
 
     @Test
@@ -157,9 +140,9 @@ class KindBudgetAiLogicTest {
             )
         )
 
-        assertTrue(AdhdPatternDetector.analyze(txs, taxAwareEnabled = false, asOfMillis = millisFor(2026, Calendar.MAY, 5, 12, 0)).isEmpty())
+        assertTrue(AdhdPatternDetector.analyze(txs, taxAwareEnabled = false).isEmpty())
 
-        val enabledPatterns = AdhdPatternDetector.analyze(txs, taxAwareEnabled = true, asOfMillis = millisFor(2026, Calendar.MAY, 5, 12, 0))
+        val enabledPatterns = AdhdPatternDetector.analyze(txs, taxAwareEnabled = true)
         assertEquals(1, enabledPatterns.size)
         assertEquals(AdhdPatternKind.TAX_READY, enabledPatterns.first().kind)
         assertTrue(enabledPatterns.first().headlineMetric.contains("$180"))
@@ -239,12 +222,10 @@ class KindBudgetAiLogicTest {
         val transactions = listOf(
             // Already tracked as "Netflix" -> must NOT duplicate as DETECTED_RECURRING
             SpendTransaction(id = "tx1", title = "Netflix!", amount = 15.99, occurredAtMillis = now),
-            // Three regularly spaced transactions -> suggestion, not automatic subscription
+            // Keyword match ("Spotify") even with 1 transaction -> detected locally
             SpendTransaction(id = "tx2", title = "Spotify Duo", amount = 14.99, occurredAtMillis = now),
-            SpendTransaction(id = "tx6", title = "Spotify Duo", amount = 14.99, occurredAtMillis = now - TimeUnit.DAYS.toMillis(30)),
-            SpendTransaction(id = "tx7", title = "Spotify Duo", amount = 14.99, occurredAtMillis = now - TimeUnit.DAYS.toMillis(60)),
-            // Repeated similar amounts (2x within 15%) -> detected locally
-            SpendTransaction(id = "tx3", title = "Yoga Studio", amount = 40.0, occurredAtMillis = now),
+            // Repeated similar amounts spaced ~30 days apart (within 15%) -> detected locally
+            SpendTransaction(id = "tx3", title = "Yoga Studio", amount = 40.0, occurredAtMillis = now - TimeUnit.DAYS.toMillis(30)),
             SpendTransaction(id = "tx4", title = "Yoga Studio", amount = 42.0, occurredAtMillis = now),
             // Refund should NEVER be detected as a recurring charge
             SpendTransaction(
@@ -256,13 +237,14 @@ class KindBudgetAiLogicTest {
 
         val summary = AdhdTaxRadarEngine.analyze(reminders, debts, transactions, nowMillis = now)
 
-        // Monthly recurring total includes paid monthly bills, excludes free trials.
-        assertEquals(60.99, summary.monthlyRecurringTotal, 0.01)
-        // Only Spotify has enough distinct, regularly spaced dates.
-        assertEquals(1, summary.detectedRecurringCount)
+        // Monthly recurring total = unhandled reminders (19.99 + 15.99 = 35.98); bills-only excludes free trial (15.99)
+        assertEquals(35.98, summary.monthlyRecurringTotal, 0.01)
+        assertEquals(15.99, summary.monthlyBillsOnlyTotal, 0.01)
+        // 2 locally detected recurring items: Spotify Duo & Yoga Studio (not Netflix, not Amazon Prime refund)
+        assertEquals(2, summary.detectedRecurringCount)
         // Urgent items: Sapphire Card (0d), Netflix (0d), Cloud Pro Trial (~3d)
         assertEquals(3, summary.urgentCount)
-        assertEquals(4, summary.alerts.size)
+        assertEquals(5, summary.alerts.size)
 
         // Urgent alerts come first, sorted by daysUntil asc, then amount desc
         val firstThree = summary.alerts.take(3)
@@ -274,6 +256,68 @@ class KindBudgetAiLogicTest {
 
         // Detected recurring alerts come last (daysUntil = null, needsAttentionSoon = false)
         assertTrue(summary.alerts.drop(3).all { it.kind == RadarKind.DETECTED_RECURRING })
+    }
+
+    @Test
+    fun adhdTaxRadarEngine_skipsPaidThisMonthDebtSameDayDuplicatesAndGenericMerchants() {
+        val now = System.currentTimeMillis()
+        val currentMonthKey = currentCalendarMonthKey(now)
+        val cal = Calendar.getInstance().apply { timeInMillis = now }
+        val todayDom = cal.get(Calendar.DAY_OF_MONTH).toLong()
+
+        val debts = listOf(
+            DebtItem(
+                id = "d_paid_this_month",
+                name = "Visa Card",
+                currentBalance = 500.0,
+                minimumPayment = 35.0,
+                dueDayOfMonth = todayDom,
+                paidOff = false,
+                lastPaidMonthKey = currentMonthKey
+            )
+        )
+        val txs = listOf(
+            // Two same-day coffees must NOT be flagged as recurring
+            SpendTransaction(id = "c1", title = "Corner Coffee", amount = 5.50, occurredAtMillis = now - TimeUnit.HOURS.toMillis(3)),
+            SpendTransaction(id = "c2", title = "Corner Coffee", amount = 5.50, occurredAtMillis = now - TimeUnit.HOURS.toMillis(1)),
+            // Generic one-off Apple / Amazon purchases must NOT trigger subscription keywords
+            SpendTransaction(id = "a1", title = "Amazon Order", amount = 34.0, occurredAtMillis = now - TimeUnit.DAYS.toMillis(2)),
+            SpendTransaction(id = "a2", title = "Apple Store Charger", amount = 29.0, occurredAtMillis = now - TimeUnit.DAYS.toMillis(1)),
+            // Future-dated subscription must be ignored
+            SpendTransaction(id = "f1", title = "Spotify Family", amount = 19.99, occurredAtMillis = now + TimeUnit.DAYS.toMillis(5))
+        )
+
+        val summary = AdhdTaxRadarEngine.analyze(emptyList(), debts, txs, nowMillis = now)
+        assertTrue(summary.alerts.isEmpty())
+        assertEquals(0, summary.detectedRecurringCount)
+    }
+
+    @Test
+    fun adhdPatternDetector_respectsRollingWindowAndIgnoresSingleEssentialLateNight() {
+        val now = millisFor(2026, Calendar.MAY, 20, 12, 0)
+        val txs = listOf(
+            // Single essential late-night pharmacy trip -> should NOT trigger late-night alert
+            SpendTransaction(
+                id = "e1", title = "24h Pharmacy", amount = 24.0,
+                moodTag = MoodTag.ESSENTIAL.name,
+                occurredAtMillis = millisFor(2026, Calendar.MAY, 19, 23, 15)
+            ),
+            // Stale 90-day-old late-night impulse -> outside 60-day rolling window
+            SpendTransaction(
+                id = "old1", title = "Old Late Impulse", amount = 40.0,
+                moodTag = MoodTag.IMPULSE.name,
+                occurredAtMillis = now - TimeUnit.DAYS.toMillis(90)
+            ),
+            // Future-dated impulse -> excluded
+            SpendTransaction(
+                id = "fut1", title = "Future Impulse", amount = 45.0,
+                moodTag = MoodTag.IMPULSE.name,
+                occurredAtMillis = now + TimeUnit.DAYS.toMillis(2)
+            )
+        )
+
+        val patterns = AdhdPatternDetector.analyze(txs, taxAwareEnabled = false, nowMillis = now)
+        assertTrue(patterns.none { it.kind == AdhdPatternKind.LATE_NIGHT })
     }
 
     // ---- KindBudgetAiService speech cleanup & Coach action parser ----
@@ -565,6 +609,39 @@ class KindBudgetAiLogicTest {
         assertTrue(block.contains("Saving for Japan in October"))
         assertTrue(block.contains("[Live Screen Context]"))
         assertTrue(block.contains("Checkout total $79.99"))
+    }
+
+    @Test
+    fun buildLiveContextBlock_generalCheckInIncludesOverviewAndRecentSpendsExcludesFuture() {
+        val service = KindBudgetAiService()
+        val now = System.currentTimeMillis()
+        val state = KindBudgetUiState.Ready(
+            profile = UserProfile(monthlyIncome = 3000.0),
+            budgets = listOf(BudgetCategory(id = "b1", name = "Groceries", monthlyLimit = 400.0)),
+            transactions = listOf(
+                SpendTransaction(id = "old", title = "Earlier Lunch", amount = 14.0, occurredAtMillis = now - 5000),
+                SpendTransaction(id = "future", title = "Scheduled Rent", amount = 1200.0, occurredAtMillis = now + 60_000),
+                SpendTransaction(id = "newest", title = "Fresh Coffee", amount = 5.25, occurredAtMillis = now - 1000)
+            ),
+            savingsGoals = listOf(SavingsGoal(id = "g1", name = "Buffer Jar", targetAmount = 1000.0, currentAmount = 290.0)),
+            debts = listOf(DebtItem(id = "d1", name = "Starter Card", currentBalance = 300.0, aprPercent = 19.0, minimumPayment = 25.0, dueDayOfMonth = 15)),
+            impulseItems = emptyList(),
+            reminders = emptyList(),
+            debtStrategy = DebtStrategy.SNOWBALL,
+            asOfMillis = now
+        )
+
+        val checkIn = service.buildLiveContextBlock(state, "test", requestText = "How am I doing this week?")
+        assertTrue(checkIn.contains("Monthly plan:"))
+        assertTrue(checkIn.contains("Groceries"))
+        assertTrue(checkIn.contains("Buffer Jar: $290.00/$1000.00 (29%)"))
+        assertTrue(checkIn.contains("Starter Card"))
+
+        val history = service.buildLiveContextBlock(state, "test", requestText = "Show my recent entries")
+        assertTrue(history.contains("Fresh Coffee"))
+        assertTrue(history.contains("Earlier Lunch"))
+        assertFalse(history.contains("Scheduled Rent"))
+        assertTrue(history.indexOf("Fresh Coffee") < history.indexOf("Earlier Lunch"))
     }
 
     @Test

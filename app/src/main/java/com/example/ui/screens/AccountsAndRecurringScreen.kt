@@ -103,7 +103,6 @@ import java.util.Calendar
 fun AccountsAndRecurringScreen(
     accounts: List<CashAccount>,
     recurringRules: List<RecurringRule>,
-    reminders: List<SubscriptionReminder>,
     budgets: List<BudgetCategory>,
     onAddAccount: (name: String, type: CashAccountType, balance: Double, creditLimit: Double) -> Unit,
     onReconcileAccount: (account: CashAccount, actualBalance: Double, logAdjustment: Boolean) -> Unit,
@@ -126,7 +125,8 @@ fun AccountsAndRecurringScreen(
     onDeleteRecurring: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    initialTab: Int = 0
+    initialTab: Int = 0,
+    reminders: List<SubscriptionReminder> = emptyList()
 ) {
     BackHandler(onBack = onBack)
     val extended = LocalKindBudgetColors.current
@@ -468,13 +468,24 @@ fun AccountsAndRecurringScreen(
                         }
                     } else {
                         items(recurringRules, key = { it.id }) { rule ->
+                            val matchingReminder = remember(rule, reminders) {
+                                if (rule.parsedEntryType() == TransactionEntryType.EXPENSE &&
+                                    rule.parsedCadence() == RecurringCadence.MONTHLY
+                                ) {
+                                    findExactBillReminderMatch(
+                                        reminders = reminders,
+                                        title = rule.title,
+                                        amount = rule.amount,
+                                        dueAtMillis = rule.nextDueAtMillis
+                                    )
+                                } else {
+                                    null
+                                }
+                            }
                             RecurringRuleCard(
                                 rule = rule,
                                 accountName = accounts.firstOrNull { it.id == rule.accountId }?.name,
-                                radarMatchName = if (rule.parsedEntryType() == TransactionEntryType.EXPENSE &&
-                                    rule.parsedCadence() == RecurringCadence.MONTHLY) {
-                                    findExactBillReminderMatch(reminders, rule.title, rule.amount, rule.nextDueAtMillis)?.name
-                                } else null,
+                                matchingReminder = matchingReminder,
                                 onToggleAutoLog = { onToggleRecurringAutoLog(rule, it) },
                                 onLogNow = { onLogRecurringNow(rule) },
                                 onSkip = { onSkipRecurring(rule) },
@@ -578,7 +589,6 @@ fun AccountsAndRecurringScreen(
         AddRecurringRuleDialog(
             budgets = budgets,
             accounts = accounts,
-            reminders = reminders,
             onDismiss = { showAddRecurringDialog = false },
             onSave = { title, amt, type, catId, catName, acctId, cadence, nextDue, autoLog ->
                 onAddRecurringRule(title, amt, type, catId, catName, acctId, cadence, nextDue, autoLog)
@@ -734,7 +744,7 @@ private fun AccountCard(
 private fun RecurringRuleCard(
     rule: RecurringRule,
     accountName: String?,
-    radarMatchName: String?,
+    matchingReminder: SubscriptionReminder? = null,
     onToggleAutoLog: (Boolean) -> Unit,
     onLogNow: () -> Unit,
     onSkip: () -> Unit,
@@ -783,13 +793,6 @@ private fun RecurringRuleCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (radarMatchName != null) {
-                        Text(
-                            text = stringResource(R.string.ui_recurring_radar_match_warning, radarMatchName),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
                 }
                 Text(
                     text = (if (isIncome) "+" else "") + formatCurrency(rule.amount),
@@ -797,6 +800,21 @@ private fun RecurringRuleCard(
                     fontWeight = FontWeight.Bold,
                     color = if (isIncome) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                 )
+            }
+
+            if (matchingReminder != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.ui_acct_sched_radar_match, matchingReminder.name),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             Row(
@@ -897,9 +915,6 @@ private fun AddCashAccountDialog(
                         )
                     },
                     placeholder = { Text(stringResource(R.string.ui_0_00)) },
-                    supportingText = {
-                        if (type.isLiability) Text(stringResource(R.string.ui_acct_credit_signed_hint))
-                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -955,9 +970,6 @@ private fun ReconcileAccountDialog(
                     value = actualText,
                     onValueChange = { actualText = it },
                     label = { Text(stringResource(R.string.ui_real_balance)) },
-                    supportingText = {
-                        if (account.parsedType().isLiability) Text(stringResource(R.string.ui_acct_credit_signed_hint))
-                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -1077,7 +1089,6 @@ private fun PayCreditCardDialog(
 private fun AddRecurringRuleDialog(
     budgets: List<BudgetCategory>,
     accounts: List<CashAccount>,
-    reminders: List<SubscriptionReminder>,
     onDismiss: () -> Unit,
     onSave: (
         title: String,
@@ -1100,7 +1111,7 @@ private fun AddRecurringRuleDialog(
     var daysAhead by remember { mutableIntStateOf(7) }
     var customDateMillis by remember { mutableStateOf<Long?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
-    var autoLog by remember { mutableStateOf(false) }
+    var autoLog by remember { mutableStateOf(true) }
 
     val amount = parseCanadianAmount(amountText)
     val quickNextDueMillis = remember(daysAhead) {
@@ -1118,11 +1129,6 @@ private fun AddRecurringRuleDialog(
         rawNextDueMillis
     }
     val valid = title.trim().isNotEmpty() && amount != null && amount > 0.0
-    val radarMatch = remember(reminders, title, amount, nextDueMillis, entryType, cadence) {
-        if (entryType == TransactionEntryType.EXPENSE && cadence == RecurringCadence.MONTHLY && amount != null) {
-            findExactBillReminderMatch(reminders, title, amount, nextDueMillis)
-        } else null
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1260,13 +1266,6 @@ private fun AddRecurringRuleDialog(
                 ) {
                     Text(stringResource(R.string.ui_auto_log_when_due), style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = autoLog, onCheckedChange = { autoLog = it })
-                }
-                if (radarMatch != null) {
-                    Text(
-                        text = stringResource(R.string.ui_recurring_radar_match_warning, radarMatch.name),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
                 }
             }
         },

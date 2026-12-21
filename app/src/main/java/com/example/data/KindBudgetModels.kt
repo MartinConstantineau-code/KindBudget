@@ -1,8 +1,10 @@
 package com.example.data
 
 import androidx.annotation.Keep
+import com.example.finance.BudgetMoney
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
@@ -146,11 +148,7 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
-    // Legacy Firestore field name retained for older clients: this is the fallback monthly plan/budget,
-    // not evidence of actual income.
     val monthlyIncome: Double = 0.0,
-    // Optional member-entered monthly take-home income estimate used for personalization only.
-    val incomeBaselineMonthly: Double = 0.0,
     val sparkTokens: Long = 25L,
     val totalTokensEarned: Long = 25L,
     val totalImpulseSaved: Double = 0.0,
@@ -225,7 +223,11 @@ data class BudgetCategory(
     val monthlyLimit: Double = 300.0,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    @Exclude
+    fun monthlyLimitCents(): Long =
+        if (monthlyLimit.isFinite() && monthlyLimit > 0.0) BudgetMoney.cents(monthlyLimit) else 0L
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -247,20 +249,29 @@ data class SpendTransaction(
     val taxCategory: String? = null,
     val accountId: String? = null,
     val accountBalanceDeltaCents: Long? = null,
-    val linkedDebtId: String? = null,
-    /** Portion of the payment reducing the recorded balance; absent on legacy full-balance payments. */
-    val debtBalanceReductionCents: Long? = null,
-    val transferToAccountId: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    @Exclude
     fun parsedMoodTag(): MoodTag = MoodTag.fromRaw(moodTag)
+
+    @Exclude
     fun parsedEntryType(): TransactionEntryType = TransactionEntryType.fromRaw(entryType)
 
-    /** Legacy payment rows cannot be safely reversed because the other party was not recorded. */
-    fun isLinkedPayment(): Boolean = linkedDebtId != null || transferToAccountId != null ||
-        (parsedEntryType() == TransactionEntryType.TRANSFER && title.startsWith("Card payment:")) ||
-        note == "Logged from Debt Plan"
+    @Exclude
+    fun amountCents(): Long =
+        if (amount.isFinite() && amount > 0.0) BudgetMoney.cents(amount) else 0L
+
+    /**
+     * Exact signed cent impact on net spending totals: expenses add, refunds subtract,
+     * and income/transfers do not alter spending totals.
+     */
+    @Exclude
+    fun signedBudgetImpactCents(): Long = when (parsedEntryType()) {
+        TransactionEntryType.EXPENSE -> amountCents()
+        TransactionEntryType.REFUND -> -amountCents()
+        TransactionEntryType.INCOME, TransactionEntryType.TRANSFER -> 0L
+    }
 }
 
 @Keep
@@ -277,11 +288,38 @@ data class SavingsGoal(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    @Exclude
+    fun targetAmountCents(): Long =
+        if (targetAmount.isFinite() && targetAmount > 0.0) BudgetMoney.cents(targetAmount) else 0L
+
+    @Exclude
+    fun currentAmountCents(): Long =
+        if (currentAmount.isFinite() && currentAmount > 0.0) BudgetMoney.cents(currentAmount) else 0L
+
+    @Exclude
+    fun remainingAmountCents(): Long =
+        (targetAmountCents() - currentAmountCents()).coerceAtLeast(0L)
+
+    @Exclude
+    fun remainingAmount(): Double = BudgetMoney.dollars(remainingAmountCents())
+
+    @Exclude
+    fun hasReachedTarget(): Boolean =
+        targetAmountCents() > 0L && currentAmountCents() >= targetAmountCents()
+
     fun progressFraction(): Float =
-        if (targetAmount <= 0.0) 0f else (currentAmount / targetAmount).toFloat().coerceIn(0f, 1f)
+        if (targetAmount <= 0.0 || !targetAmount.isFinite() || !currentAmount.isFinite()) 0f
+        else (currentAmount / targetAmount).toFloat().coerceIn(0f, 1f)
+
+    fun progressPercentInt(): Int {
+        val targetCents = targetAmountCents()
+        val currentCents = currentAmountCents()
+        if (targetCents <= 0L || currentCents <= 0L) return 0
+        return BudgetMoney.percentFloor(currentCents, targetCents).coerceIn(0, 100)
+    }
 
     fun milestonePercent(): Long {
-        val pct = (progressFraction() * 100f).toInt()
+        val pct = progressPercentInt()
         return when {
             pct >= 100 -> 100L
             pct >= 75 -> 75L
@@ -328,12 +366,13 @@ data class DebtItem(
     val minimumPayment: Double = 35.0,
     val dueDayOfMonth: Long = 15L,
     val paidOff: Boolean = false,
-    /** Actual dates from the latest statement, not inferred calendar-month dates. */
-    val statementClosedEpochDay: Long? = null,
-    val statementDueEpochDay: Long? = null,
+    val lastPaidMonthKey: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun isPaidForMonth(monthKey: String = currentCalendarMonthKey()): Boolean =
+        paidOff || (lastPaidMonthKey.isNotBlank() && lastPaidMonthKey == monthKey)
+
     fun paidFraction(): Float =
         if (originalBalance <= 0.0) 0f
         else ((originalBalance - currentBalance) / originalBalance).toFloat().coerceIn(0f, 1f)
@@ -392,7 +431,6 @@ enum class CoachActionType {
     IMPULSE_PAUSE,
     SAVINGS_DEPOSIT,
     UPDATE_BUCKET_LIMIT,
-    // Legacy serialized action name; it updates incomeBaselineMonthly, not the fallback monthly plan.
     UPDATE_MONTHLY_BUDGET;
 
     companion object {

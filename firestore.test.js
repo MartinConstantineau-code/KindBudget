@@ -357,8 +357,37 @@ test("SavingsGoals & Debts: owner milestone and payment updates succeed; invalid
       .collection("debts")
       .doc("debt_1")
       .update({
+        currentBalance: 300.0,
+        paidOff: false,
+        lastPaidMonthKey: "2026-12",
+        updatedAt: pastTimestamp(700),
+      })
+  );
+
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("debts")
+      .doc("debt_1")
+      .update({
+        currentBalance: 250.0,
+        paidOff: false,
+        lastPaidMonthKey: "2026-12-invalid-too-long",
+        updatedAt: pastTimestamp(600),
+      })
+  );
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("debts")
+      .doc("debt_1")
+      .update({
         currentBalance: 0.0,
         paidOff: true,
+        lastPaidMonthKey: "2026-12",
         updatedAt: pastTimestamp(500),
       })
   );

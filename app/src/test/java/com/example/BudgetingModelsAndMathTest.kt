@@ -5,17 +5,23 @@ import com.example.data.CalmPalette
 import com.example.data.CoachActionType
 import com.example.data.DebtItem
 import com.example.data.DebtStrategy
+import com.example.data.EncouragementMessage
+import com.example.data.EncouragementTone
+import com.example.data.EncouragementTrigger
 import com.example.data.ImpulseStatus
 import com.example.data.MoodTag
 import com.example.data.PaydayCadence
 import com.example.data.RewardAnimation
 import com.example.data.SavingsGoal
 import com.example.data.SavingsMilestones
+import com.example.data.ShameFreeEncouragementCatalog
+import com.example.data.SpendTransaction
 import com.example.data.SubscriptionReminder
 import com.example.data.ThemeMode
 import com.example.data.TransactionEntryType
 import com.example.data.UserProfile
 import com.example.data.currentCalendarMonthKey
+import com.example.finance.BudgetMoney
 import com.example.ui.components.BudgetLimitTier
 import com.example.ui.components.computeBudgetLimitCues
 import com.example.ui.components.evaluateAmountExpression
@@ -151,6 +157,17 @@ class BudgetingModelsAndMathTest {
         assertEquals(1.0f, DebtItem(originalBalance = 500.0, currentBalance = 0.0).paidFraction(), 0.001f)
         assertEquals(0.0f, DebtItem(originalBalance = 500.0, currentBalance = 600.0).paidFraction(), 0.001f)
         assertEquals(0.0f, DebtItem(originalBalance = 0.0, currentBalance = 0.0).paidFraction(), 0.001f)
+
+        val debt = DebtItem(id = "d1", lastPaidMonthKey = "2026-12")
+        assertTrue(debt.isPaidForMonth("2026-12"))
+        assertFalse(debt.isPaidForMonth("2027-01"))
+        assertFalse(DebtItem(id = "d2", lastPaidMonthKey = "").isPaidForMonth("2026-12"))
+
+        // Exact integer-cent percentage avoids binary float truncation (e.g., 0.29 * 100 = 28.999999...)
+        assertEquals(29, BudgetMoney.percentFloor(2900L, 10000L))
+        assertEquals(25, SavingsGoal(targetAmount = 100.0, currentAmount = 25.0).progressPercentInt())
+        assertEquals(25L, SavingsGoal(targetAmount = 100.0, currentAmount = 25.0).milestonePercent())
+        assertEquals(29, SavingsGoal(targetAmount = 100.0, currentAmount = 29.0).progressPercentInt())
     }
 
     // ---- SubscriptionReminder auto-resetting monthly bills vs free trials ----
@@ -281,6 +298,27 @@ class BudgetingModelsAndMathTest {
             spentMap[it.id] ?: 0.0
         }
         assertEquals(listOf("b2", "b3", "b4", "b1"), cues.map { it.bucket.id })
+
+        // Fixed-bill buckets (e.g. Rent / Essentials & Bills) suppress pre-limit warnings until shifted over 100%
+        val rentBucket = BudgetCategory(id = "b_rent", name = "Rent & Housing", monthlyLimit = 1500.0)
+        assertNull(evaluateBudgetLimitCue(rentBucket, 1450.0, monthProgressFraction = 0.10f))
+        assertNull(evaluateBudgetLimitCue(rentBucket, 1500.0, monthProgressFraction = 0.10f))
+        assertEquals(
+            BudgetLimitTier.SHIFTED,
+            evaluateBudgetLimitCue(rentBucket, 1525.0, monthProgressFraction = 0.10f)?.tier
+        )
+
+        // Early-month fast burn flags 65% spent on day 4 (~13% of month) as Fast pace
+        val earlyBurn = evaluateBudgetLimitCue(dining, 65.0, monthProgressFraction = 0.13f)
+        assertNotNull(earlyBurn)
+        assertEquals(BudgetLimitTier.APPROACHING, earlyBurn!!.tier)
+        assertEquals("Fast pace • 65%", earlyBurn.shortChipLabel)
+
+        // Late-month 80% spent is reassuringly labelled "On pace"
+        val lateNormal = evaluateBudgetLimitCue(dining, 80.0, monthProgressFraction = 0.85f)
+        assertNotNull(lateNormal)
+        assertEquals(BudgetLimitTier.APPROACHING, lateNormal!!.tier)
+        assertEquals("On pace • 80%", lateNormal.shortChipLabel)
     }
 
     // ---- AmountMathUtils ----
@@ -396,5 +434,67 @@ class BudgetingModelsAndMathTest {
         val capResult = simulateDebtPayoff(underwater, DebtStrategy.AVALANCHE, 0.0)
         assertTrue(capResult.hitCap)
         assertEquals(360, capResult.months)
+    }
+
+    @Test
+    fun coreDomainModels_exactCentHelpersAndShameFreeEncouragementCatalog() {
+        val budget = BudgetCategory(id = "b1", name = "Groceries", monthlyLimit = 450.25)
+        assertEquals(45025L, budget.monthlyLimitCents())
+        assertEquals(0L, budget.copy(monthlyLimit = Double.NaN).monthlyLimitCents())
+
+        val expense = SpendTransaction(id = "t1", amount = 18.75, entryType = TransactionEntryType.EXPENSE.name)
+        val refund = SpendTransaction(id = "t2", amount = 5.25, entryType = TransactionEntryType.REFUND.name)
+        val income = SpendTransaction(id = "t3", amount = 500.0, entryType = TransactionEntryType.INCOME.name)
+        assertEquals(1875L, expense.amountCents())
+        assertEquals(1875L, expense.signedBudgetImpactCents())
+        assertEquals(-525L, refund.signedBudgetImpactCents())
+        assertEquals(0L, income.signedBudgetImpactCents())
+
+        val goal = SavingsGoal(id = "g1", name = "Calm Buffer", targetAmount = 200.0, currentAmount = 75.50)
+        assertEquals(20000L, goal.targetAmountCents())
+        assertEquals(7550L, goal.currentAmountCents())
+        assertEquals(12450L, goal.remainingAmountCents())
+        assertEquals(124.50, goal.remainingAmount(), 0.0001)
+        assertFalse(goal.hasReachedTarget())
+        assertTrue(goal.copy(currentAmount = 200.0).hasReachedTarget())
+
+        // Every trigger has at least one curated shame-free message in both EN and FR-CA
+        EncouragementTrigger.entries.forEach { trigger ->
+            val enList = ShameFreeEncouragementCatalog.forTrigger(trigger, java.util.Locale.ENGLISH)
+            val frList = ShameFreeEncouragementCatalog.forTrigger(trigger, java.util.Locale.CANADA_FRENCH)
+            assertTrue("Missing EN messages for $trigger", enList.isNotEmpty())
+            assertTrue("Missing FR-CA messages for $trigger", frList.isNotEmpty())
+            assertEquals("en", enList.first().localeTag)
+            assertEquals("fr-CA", frList.first().localeTag)
+            assertTrue(enList.all { it.headline.isNotBlank() && it.body.isNotBlank() })
+        }
+
+        // Enum fallbacks and negative/MIN_VALUE seed safety
+        assertEquals(EncouragementTrigger.DAILY_CHECK_IN, EncouragementTrigger.fromRaw("UNKNOWN"))
+        assertEquals(EncouragementTone.GENTLE_REASSURANCE, EncouragementTone.fromRaw("UNKNOWN"))
+        val minSeedMsg = ShameFreeEncouragementCatalog.pick(EncouragementTrigger.SAVINGS_DEPOSIT, seed = Int.MIN_VALUE)
+        assertEquals(EncouragementTrigger.SAVINGS_DEPOSIT, minSeedMsg.parsedTrigger())
+
+        // Contextual selectors pick the right trigger
+        val onPace = ShameFreeEncouragementCatalog.forBudgetState(spentCents = 15000L, limitCents = 30000L)
+        assertEquals(EncouragementTrigger.BUDGET_ON_PACE, onPace.parsedTrigger())
+        val shifted = ShameFreeEncouragementCatalog.forBudgetState(spentCents = 32000L, limitCents = 30000L)
+        assertEquals(EncouragementTrigger.BUDGET_SHIFTED, shifted.parsedTrigger())
+
+        val earlyGoalMsg = ShameFreeEncouragementCatalog.forSavingsProgress(goal.copy(currentAmount = 20.0))
+        assertEquals(EncouragementTrigger.SAVINGS_DEPOSIT, earlyGoalMsg.parsedTrigger())
+        val milestoneGoalMsg = ShameFreeEncouragementCatalog.forSavingsProgress(goal.copy(currentAmount = 100.0))
+        assertEquals(EncouragementTrigger.SAVINGS_MILESTONE, milestoneGoalMsg.parsedTrigger())
+
+        // Direct model parsing
+        val custom = EncouragementMessage(
+            id = "m1",
+            trigger = EncouragementTrigger.IMPULSE_PAUSED.name,
+            tone = EncouragementTone.GROUNDING_PAUSE.name,
+            headline = "Nice pause",
+            body = "Taking a breath gives you room to decide."
+        )
+        assertEquals(EncouragementTrigger.IMPULSE_PAUSED, custom.parsedTrigger())
+        assertEquals(EncouragementTone.GROUNDING_PAUSE, custom.parsedTone())
     }
 }

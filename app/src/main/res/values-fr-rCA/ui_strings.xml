@@ -389,6 +389,7 @@
     <string name="ui_acct_cadence_short_biweekly" formatted="false">Aux 2 sem.</string>
     <string name="ui_acct_cadence_short_semimonthly" formatted="false">1er et 15</string>
     <string name="ui_acct_cadence_short_monthly" formatted="false">Mensuel</string>
+    <string name="ui_acct_sched_radar_match" formatted="false">Correspond à votre rappel Radar (%1$s). Vérifiez Radar séparément pour éviter une double réserve ou une double inscription.</string>
 
     <string name="notif_channel_name" formatted="false">Rappels doux</string>
     <string name="notif_channel_desc" formatted="false">Alertes facultatives et sans culpabilité pour vos coussins budgétaires, minuteries Bouclier, factures et objectifs d’épargne.</string>
