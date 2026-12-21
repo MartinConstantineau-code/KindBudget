@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -113,6 +114,7 @@ import com.example.ai.configureAppCheck
 import com.example.auth.signOutFromGoogle
 import com.example.coach.ScreenGlanceService
 import com.example.coach.ScreenGlanceStateHolder
+import com.example.notifications.RecurringAutoLogScheduler
 import com.example.data.AppearancePreferencesStore
 import com.example.data.CalmPalette
 import com.example.data.CashAccountRepository
@@ -160,6 +162,7 @@ import com.example.ui.theme.KindBudgetTheme
 import com.example.widget.SafeToSpendWidgetProvider
 import com.example.widget.SafeToSpendWidgetStore
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -285,19 +288,29 @@ private fun KindBudgetRoot(
     onConsumeSharedDrop: () -> Unit
 ) {
     val rootContext = androidx.compose.ui.platform.LocalContext.current
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val firebaseReady = remember(rootContext) { FirebaseApp.getApps(rootContext).isNotEmpty() }
+    var currentUser by remember { mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(firebaseReady) {
+        if (!firebaseReady) return@DisposableEffect onDispose {}
         val listener = FirebaseAuth.AuthStateListener { auth ->
             if (auth.currentUser == null || auth.currentUser?.uid != currentUser?.uid) {
                 SafeToSpendWidgetStore.clear(rootContext)
                 GentleReminderManager.cancelAll(rootContext)
+                RecurringAutoLogScheduler.cancel(rootContext)
+                ScreenGlanceService.stop(rootContext)
+                ScreenGlanceStateHolder.resetAll()
                 androidx.core.app.NotificationManagerCompat.from(rootContext).cancelAll()
             }
             currentUser = auth.currentUser
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    if (!firebaseReady) {
+        MissingFirebaseConfigurationScreen()
+        return
     }
 
     val user = currentUser
@@ -339,6 +352,36 @@ private fun KindBudgetRoot(
                 pendingSharedDrop = pendingSharedDrop,
                 onConsumeSharedDrop = onConsumeSharedDrop
             )
+        }
+    }
+}
+
+@Composable
+private fun MissingFirebaseConfigurationScreen() {
+    KindBudgetTheme {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = stringResource(R.string.firebase_setup_missing_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.firebase_setup_missing_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }

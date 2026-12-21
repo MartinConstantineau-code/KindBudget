@@ -85,6 +85,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -146,6 +147,7 @@ fun CalmCoachChatScreen(
     state: KindBudgetUiState.Ready,
     messages: List<CoachChatMessage>,
     isResponding: Boolean,
+    modifier: Modifier = Modifier,
     isClearingChat: Boolean = false,
     historyUnavailable: Boolean = false,
     hasEarlierMessages: Boolean = false,
@@ -168,10 +170,20 @@ fun CalmCoachChatScreen(
     onLoadEarlierMessages: () -> Unit = {},
     onStopResponse: () -> Unit,
     onClearChat: () -> Unit,
-    onClose: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onClose: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val localVoiceUnavailableText = stringResource(R.string.coach_local_voice_unavailable)
+    val screenNotificationRequiredText = stringResource(R.string.coach_screen_notification_required)
+    val screenStartFailedText = stringResource(R.string.coach_screen_start_failed)
+    val screenUnsupportedText = stringResource(R.string.coach_screen_unsupported)
+    val attachmentLimitText = stringResource(R.string.coach_attachment_limit)
+    val inputTooLongText = stringResource(R.string.coach_input_too_long)
+    val attachmentSeparateText = stringResource(R.string.coach_attachment_separate)
+    val defaultScreenPromptText = stringResource(R.string.coach_default_screen_prompt)
+    val defaultFilePromptText = stringResource(R.string.coach_default_file_prompt)
+    val dictatePromptText = stringResource(R.string.coach_dictate_prompt)
+    val dictateUnavailableText = stringResource(R.string.coach_dictate_unavailable)
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -184,7 +196,7 @@ fun CalmCoachChatScreen(
     var localNotice by remember { mutableStateOf<String?>(null) }
     var autoReadAloud by rememberSaveable { mutableStateOf(false) }
     var lastAutoSpokenId by remember { mutableStateOf<String?>(null) }
-    var userSendScrollTick by remember { mutableStateOf(0) }
+    var userSendScrollTick by remember { mutableIntStateOf(0) }
     val observedStreamingIds = remember { mutableStateListOf<String>() }
 
     LaunchedEffect(draftToRestore?.id) {
@@ -273,13 +285,13 @@ fun CalmCoachChatScreen(
         if (ttsReady && ttsHasOfflineVoice) {
             ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "coach_${System.nanoTime()}")
         } else if (ttsReady) {
-            localNotice = context.getString(R.string.coach_local_voice_unavailable)
+            localNotice = localVoiceUnavailableText
         }
     }
 
     LaunchedEffect(ttsReady, ttsHasOfflineVoice, autoReadAloud) {
         if (autoReadAloud && ttsReady && !ttsHasOfflineVoice) {
-            localNotice = context.getString(R.string.coach_local_voice_unavailable)
+            localNotice = localVoiceUnavailableText
         }
     }
 
@@ -304,13 +316,13 @@ fun CalmCoachChatScreen(
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
             if (!ScreenGlanceService.notificationsAvailable(context)) {
-                localNotice = context.getString(R.string.coach_screen_notification_required)
+                localNotice = screenNotificationRequiredText
             } else {
                 runCatching {
                     ScreenGlanceService.start(context, result.resultCode, data)
                     showContextDrawer = true
                 }.onFailure {
-                    localNotice = context.getString(R.string.coach_screen_start_failed)
+                    localNotice = screenStartFailedText
                 }
             }
         }
@@ -318,13 +330,13 @@ fun CalmCoachChatScreen(
 
     val launchScreenProjection: () -> Unit = {
         if (!ScreenGlanceService.notificationsAvailable(context)) {
-            localNotice = context.getString(R.string.coach_screen_notification_required)
+            localNotice = screenNotificationRequiredText
         } else {
             val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
             if (manager != null) {
                 projectionLauncher.launch(manager.createScreenCaptureIntent())
             } else {
-                localNotice = context.getString(R.string.coach_screen_unsupported)
+                localNotice = screenUnsupportedText
             }
         }
     }
@@ -335,7 +347,7 @@ fun CalmCoachChatScreen(
         if (granted && ScreenGlanceService.notificationsAvailable(context)) {
             launchScreenProjection()
         } else {
-            localNotice = context.getString(R.string.coach_screen_notification_required)
+            localNotice = screenNotificationRequiredText
         }
     }
 
@@ -370,7 +382,7 @@ fun CalmCoachChatScreen(
         if (incoming.isNotEmpty()) {
             val combined = (pendingAttachments + incoming).distinct()
             if (combined.size > MAX_COACH_ATTACHMENTS) {
-                localNotice = context.getString(R.string.coach_attachment_limit)
+                localNotice = attachmentLimitText
             } else {
                 pendingAttachments = combined
                 localNotice = null
@@ -396,7 +408,7 @@ fun CalmCoachChatScreen(
             total <= 1 || lastVisible >= total - 2
         }
     }
-    var lastMessageCount by remember { mutableStateOf(messages.size) }
+    var lastMessageCount by remember { mutableIntStateOf(messages.size) }
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty() && messages.size > lastMessageCount && isNearBottom) {
             listState.animateScrollToItem(messages.lastIndex)
@@ -419,10 +431,10 @@ fun CalmCoachChatScreen(
         when {
             isResponding || isClearingChat -> Unit
             trimmed.length > MAX_COACH_INPUT_CHARS -> {
-                localNotice = context.getString(R.string.coach_input_too_long)
+                localNotice = inputTooLongText
             }
             pendingAttachments.isNotEmpty() && screenGlanceSnapshot != null -> {
-                localNotice = context.getString(R.string.coach_attachment_separate)
+                localNotice = attachmentSeparateText
             }
             trimmed.isNotEmpty() || pendingAttachments.isNotEmpty() || screenGlanceSnapshot != null -> {
                 ttsEngine?.stop()
@@ -430,8 +442,8 @@ fun CalmCoachChatScreen(
                 val snap = screenGlanceSnapshot
                 val prompt = when {
                     trimmed.isNotEmpty() -> trimmed
-                    snap != null -> context.getString(R.string.coach_default_screen_prompt)
-                    else -> context.getString(R.string.coach_default_file_prompt)
+                    snap != null -> defaultScreenPromptText
+                    else -> defaultFilePromptText
                 }
                 if (onSendMessage(prompt, files, snap)) {
                     inputText = ""
@@ -565,7 +577,7 @@ fun CalmCoachChatScreen(
                         if (!autoReadAloud) {
                             ttsEngine?.stop()
                         } else if (ttsReady && !ttsHasOfflineVoice) {
-                            localNotice = context.getString(R.string.coach_local_voice_unavailable)
+                            localNotice = localVoiceUnavailableText
                         }
                     },
                     modifier = Modifier.testTag("coach_read_aloud_toggle")
@@ -1004,13 +1016,13 @@ fun CalmCoachChatScreen(
                                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
                                     putExtra(
                                         RecognizerIntent.EXTRA_PROMPT,
-                                        context.getString(R.string.coach_dictate_prompt)
+                                        dictatePromptText
                                     )
                                 }
                                 try {
                                     voiceLauncher.launch(intent)
                                 } catch (_: Exception) {
-                                    localNotice = context.getString(R.string.coach_dictate_unavailable)
+                                    localNotice = dictateUnavailableText
                                 }
                             },
                             enabled = !isClearingChat,
@@ -1335,8 +1347,9 @@ private fun ChatBubbleRow(
                                             }
                                             if (confirmation.type == CoachActionType.IMPULSE_PAUSE) {
                                                 Text(
-                                                    text = stringResource(
-                                                        R.string.coach_pause_duration,
+                                                    text = pluralStringResource(
+                                                        R.plurals.coach_pause_duration,
+                                                        confirmation.coolingHours.toInt(),
                                                         confirmation.coolingHours
                                                     ),
                                                     style = MaterialTheme.typography.labelSmall,

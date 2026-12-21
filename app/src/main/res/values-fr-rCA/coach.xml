@@ -36,22 +36,27 @@
     <plurals name="coach_remembered_messages">
         <item quantity="one">%d message chargé</item>
         <item quantity="other">%d messages chargés</item>
+        <item quantity="many">%d messages chargés</item>
     </plurals>
     <plurals name="coach_buckets">
         <item quantity="one">%d catégorie budgétaire</item>
         <item quantity="other">%d catégories budgétaires</item>
+        <item quantity="many">%d catégories budgétaires</item>
     </plurals>
     <plurals name="coach_entries">
         <item quantity="one">%d opération</item>
         <item quantity="other">%d opérations</item>
+        <item quantity="many">%d opérations</item>
     </plurals>
     <plurals name="coach_savings_jars">
         <item quantity="one">%d objectif d’épargne</item>
         <item quantity="other">%d objectifs d’épargne</item>
+        <item quantity="many">%d objectifs d’épargne</item>
     </plurals>
     <plurals name="coach_active_debts">
         <item quantity="one">%d dette active</item>
         <item quantity="other">%d dettes actives</item>
+        <item quantity="many">%d dettes actives</item>
     </plurals>
     <string name="coach_ai_screen">La capture est traitée par IA infonuagique</string>
     <string name="coach_reset_title">Commencer une nouvelle conversation?</string>
@@ -61,10 +66,10 @@
     <string name="coach_start_pause">Commencer la pause</string>
     <string name="coach_add_deposit">Ajouter le dépôt</string>
     <string name="coach_set_limit">Définir la limite mensuelle</string>
-    <string name="coach_update_plan">Mettre à jour le plan</string>
     <plurals name="coach_reset_explanation">
         <item quantity="one">Cette action efface %d message enregistré. Vos budgets, opérations et objectifs restent intacts.</item>
         <item quantity="other">Cette action efface %d messages enregistrés. Vos budgets, opérations et objectifs restent intacts.</item>
+        <item quantity="many">Cette action efface %d messages enregistrés. Vos budgets, opérations et objectifs restent intacts.</item>
     </plurals>
     <string name="coach_action_sync">Connectez-vous et attendez la synchronisation des données financières avant de confirmer.</string>
     <string name="coach_action_custom_plan">Votre plan de dépenses repose sur les limites des catégories. Ajustez plutôt une catégorie existante.</string>
@@ -147,7 +152,11 @@
     <string name="coach_attachment_limit">Choisissez au plus quatre fichiers à la fois. Votre sélection précédente est conservée.</string>
     <string name="coach_attachment_separate">Envoyez la capture d’écran ou les fichiers séparément.</string>
     <string name="coach_attachment_incomplete">Coach n’a pas pu lire toute la sélection dans les limites prévues. Essayez moins de fichiers ou des fichiers plus petits. Les vidéos utilisent des images échantillonnées.</string>
-    <string name="coach_pause_duration">Durée de la pause : %1$d heures</string>
+    <plurals name="coach_pause_duration">
+        <item quantity="one">Durée de la pause : %1$d heure</item>
+        <item quantity="other">Durée de la pause : %1$d heures</item>
+        <item quantity="many">Durée de la pause : %1$d heures</item>
+    </plurals>
     <string name="coach_local_voice_unavailable">Aucune voix hors ligne installée pour cette langue.</string>
     <string name="coach_history_sync_wait">En attente de synchronisation de l’historique du coach. Vérifiez votre connexion ou appuyez sur Réessayer ci-dessus.</string>
     <string name="coach_retry_save">Réessayer l’enregistrement</string>

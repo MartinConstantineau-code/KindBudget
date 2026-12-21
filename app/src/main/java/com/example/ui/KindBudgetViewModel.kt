@@ -76,6 +76,8 @@ import com.example.data.advanceNextDueMillis
 import com.example.data.currentCalendarMonthKey
 import com.example.data.findDueAutoLogRules
 import com.example.data.recurringPeriodKey
+import com.example.data.recurrenceAnchorDay
+import com.example.notifications.RecurringAutoLogScheduler
 import com.example.ui.components.BudgetLimitCue
 import com.example.ui.components.computeBudgetLimitCues
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -377,7 +379,12 @@ sealed interface KindBudgetUiState {
             get() = remainderCents?.let { BudgetMoney.dollars(BudgetMoney.daily(it, daysLeftInMonth)) } ?: Double.NaN
 
         val unspentBucketRoom: Double
-            get() = budgets.sumOf { (it.monthlyLimit - spentForCategory(it)).coerceAtLeast(0.0) }
+            get() = amountOrUnavailable {
+                budgets.fold(0L) { sum, budget ->
+                    val room = BudgetMoney.cents(budget.monthlyLimit) - BudgetMoney.cents(spentForCategory(budget))
+                    Math.addExact(sum, room.coerceAtLeast(0L))
+                }
+            }
 
         val adhdPatterns: List<AdhdSpendingPattern>
             get() = AdhdPatternDetector.analyze(transactions, profile.taxAwareEnabled)
@@ -455,13 +462,13 @@ sealed interface KindBudgetUiState {
             get() = profile.recentCheckInDays.contains(todayDayKey)
 
         val totalSavedAcrossJars: Double
-            get() = savingsGoals.sumOf { it.currentAmount }
+            get() = amountOrUnavailable { sumCents(savingsGoals.map { it.currentAmount }) }
 
         val totalSavingsTarget: Double
-            get() = savingsGoals.sumOf { it.targetAmount }
+            get() = amountOrUnavailable { sumCents(savingsGoals.map { it.targetAmount }) }
 
         val totalDebtRemaining: Double
-            get() = debts.filter { !it.paidOff }.sumOf { it.currentBalance }
+            get() = amountOrUnavailable { sumCents(debts.filter { !it.paidOff }.map { it.currentBalance }) }
 
         val activeCoolingItems: List<ImpulseItem>
             get() = impulseItems.filter { it.parsedStatus() == ImpulseStatus.COOLING }
@@ -482,7 +489,8 @@ sealed interface KindBudgetUiState {
 
         fun spentForCategory(budget: BudgetCategory): Double {
             val matching = thisMonthTransactions.filter {
-                it.categoryId == budget.id || (it.categoryId.isBlank() &&
+                val categoryIdIsLive = budgets.any { b -> b.id == it.categoryId }
+                it.categoryId == budget.id || (!categoryIdIsLive &&
                     budgets.count { b -> b.name.equals(it.categoryName, ignoreCase = true) } == 1 &&
                     it.categoryName.equals(budget.name, ignoreCase = true))
             }
@@ -731,6 +739,7 @@ class KindBudgetViewModel(
         if (recurringRuleRepository == null) return
         viewModelScope.launch {
             recurringRules.collect { rules ->
+                coachAppContext?.let { RecurringAutoLogScheduler.sync(it, rules) }
                 val dueRules = findDueAutoLogRules(rules)
                 if (dueRules.isEmpty()) return@collect
                 var loggedCount = 0
@@ -738,26 +747,27 @@ class KindBudgetViewModel(
                     val periodKey = recurringPeriodKey(rule.nextDueAtMillis)
                     val dedupeKey = "${rule.id}:$periodKey"
                     if (!processedRecurringKeys.add(dedupeKey)) continue
-                    val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence())
+                    val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence(), recurrenceAnchorDay(rule))
                     try {
-                        val claimed = recurringRuleRepository.claimAndAdvanceOccurrence(
-                            ruleId = rule.id,
-                            expectedPeriodKey = periodKey,
-                            nextDueAtMillis = nextDue
+                        val ok = logTransactionInternal(
+                            title = rule.title,
+                            amount = rule.amount,
+                            categoryId = rule.categoryId.ifBlank { "general" },
+                            categoryName = rule.categoryName.ifBlank { "General" },
+                            moodTag = MoodTag.ESSENTIAL,
+                            note = "Auto-logged on schedule (${rule.parsedCadence().shortLabel})",
+                            entryType = rule.parsedEntryType(),
+                            occurredAtMillis = rule.nextDueAtMillis,
+                            accountId = rule.accountId.takeIf { it.isNotBlank() },
+                            recurringRuleId = rule.id,
+                            recurringPeriodKey = periodKey,
+                            recurringNextDueAtMillis = nextDue,
+                            recurringExpectedDueAtMillis = rule.nextDueAtMillis
                         )
-                        if (claimed) {
-                            val ok = logTransactionInternal(
-                                title = rule.title,
-                                amount = rule.amount,
-                                categoryId = rule.categoryId.ifBlank { "general" },
-                                categoryName = rule.categoryName.ifBlank { "General" },
-                                moodTag = MoodTag.ESSENTIAL,
-                                note = "Auto-logged on schedule (${rule.parsedCadence().shortLabel})",
-                                entryType = rule.parsedEntryType(),
-                                occurredAtMillis = System.currentTimeMillis(),
-                                accountId = rule.accountId.takeIf { it.isNotBlank() }
-                            )
-                            if (ok) loggedCount += 1
+                        if (ok) {
+                            loggedCount += 1
+                        } else {
+                            processedRecurringKeys.remove(dedupeKey)
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -876,11 +886,17 @@ class KindBudgetViewModel(
         val repo = cashAccountRepository ?: return
         viewModelScope.launch {
             try {
-                repo.deleteAccount(accountId)
+                val linkedRuleIds = recurringRules.value
+                    .filter { it.accountId == accountId }
+                    .map { it.id }
+                repo.deleteAccount(accountId, linkedRuleIds)
                 if (_defaultAccountId.value == accountId) {
                     setDefaultAccountId(cashAccounts.value.firstOrNull { it.id != accountId }?.id)
                 }
-                emitToast("Account removed.")
+                emitToast(
+                    if (linkedRuleIds.isEmpty()) "Account removed."
+                    else "Account and ${linkedRuleIds.size} linked schedule${if (linkedRuleIds.size == 1) "" else "s"} removed."
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -928,21 +944,22 @@ class KindBudgetViewModel(
         viewModelScope.launch {
             try {
                 val periodKey = recurringPeriodKey(rule.nextDueAtMillis)
-                val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence())
-                val claimed = repo.claimAndAdvanceOccurrence(rule.id, periodKey, nextDue)
-                if (claimed) {
-                    logTransactionInternal(
-                        title = rule.title,
-                        amount = rule.amount,
-                        categoryId = rule.categoryId.ifBlank { "general" },
-                        categoryName = rule.categoryName.ifBlank { "General" },
-                        moodTag = MoodTag.ESSENTIAL,
-                        note = "Logged from recurring schedule",
-                        entryType = rule.parsedEntryType(),
-                        occurredAtMillis = System.currentTimeMillis(),
-                        accountId = rule.accountId.takeIf { it.isNotBlank() }
-                    )
-                }
+                val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence(), recurrenceAnchorDay(rule))
+                logTransactionInternal(
+                    title = rule.title,
+                    amount = rule.amount,
+                    categoryId = rule.categoryId.ifBlank { "general" },
+                    categoryName = rule.categoryName.ifBlank { "General" },
+                    moodTag = MoodTag.ESSENTIAL,
+                    note = "Logged from recurring schedule",
+                    entryType = rule.parsedEntryType(),
+                    occurredAtMillis = System.currentTimeMillis(),
+                    accountId = rule.accountId.takeIf { it.isNotBlank() },
+                    recurringRuleId = rule.id,
+                    recurringPeriodKey = periodKey,
+                    recurringNextDueAtMillis = nextDue,
+                    recurringExpectedDueAtMillis = rule.nextDueAtMillis
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -955,7 +972,7 @@ class KindBudgetViewModel(
         val repo = recurringRuleRepository ?: return
         viewModelScope.launch {
             try {
-                val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence())
+                val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence(), recurrenceAnchorDay(rule))
                 repo.skipNextOccurrence(rule.id, nextDue)
                 emitToast("Skipped this occurrence of ${rule.title}.")
             } catch (e: CancellationException) {
@@ -1719,7 +1736,11 @@ class KindBudgetViewModel(
         isTaxDeductible: Boolean = false,
         taxCategory: String? = null,
         occurredAtMillis: Long = System.currentTimeMillis(),
-        accountId: String? = null
+        accountId: String? = null,
+        recurringRuleId: String? = null,
+        recurringPeriodKey: String? = null,
+        recurringNextDueAtMillis: Long? = null,
+        recurringExpectedDueAtMillis: Long? = null
     ) {
         viewModelScope.launch {
             logTransactionInternal(
@@ -1734,7 +1755,11 @@ class KindBudgetViewModel(
                 isTaxDeductible = isTaxDeductible,
                 taxCategory = taxCategory,
                 occurredAtMillis = occurredAtMillis,
-                accountId = accountId
+                accountId = accountId,
+                recurringRuleId = recurringRuleId,
+                recurringPeriodKey = recurringPeriodKey,
+                recurringNextDueAtMillis = recurringNextDueAtMillis,
+                recurringExpectedDueAtMillis = recurringExpectedDueAtMillis
             )
         }
     }
@@ -1751,7 +1776,11 @@ class KindBudgetViewModel(
         isTaxDeductible: Boolean = false,
         taxCategory: String? = null,
         occurredAtMillis: Long = System.currentTimeMillis(),
-        accountId: String? = null
+        accountId: String? = null,
+        recurringRuleId: String? = null,
+        recurringPeriodKey: String? = null,
+        recurringNextDueAtMillis: Long? = null,
+        recurringExpectedDueAtMillis: Long? = null
     ): Boolean {
         val ready = uiState.value as? KindBudgetUiState.Ready
         val safeOccurredAt = occurredAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
@@ -1768,16 +1797,14 @@ class KindBudgetViewModel(
             entryType = entryType,
             isPreTaxIncome = isPreTaxIncome,
             isTaxDeductible = isTaxDeductible,
-            taxCategory = taxCategory
+            taxCategory = taxCategory,
+            accountId = accountId,
+            recurringRuleId = recurringRuleId,
+            recurringPeriodKey = recurringPeriodKey,
+            recurringNextDueAtMillis = recurringNextDueAtMillis,
+            recurringExpectedDueAtMillis = recurringExpectedDueAtMillis
         ).onSuccess { newId ->
             succeeded = true
-            if (!accountId.isNullOrBlank()) {
-                runCatching {
-                    cashAccountRepository?.adjustBalanceForTransaction(accountId, amount, entryType)
-                }.onFailure { err ->
-                    Log.w(TAG, "Account balance sync deferred for $accountId", err)
-                }
-            }
             repository.awardTokens(currentUserId, TOKENS_LOG_TRANSACTION)
             val snapshot = SpendTransaction(
                 id = newId,
@@ -1878,7 +1905,8 @@ class KindBudgetViewModel(
             isPreTaxIncome = tx.isPreTaxIncome,
             isTaxDeductible = tx.isTaxDeductible,
             taxCategory = tx.taxCategory,
-            occurredAtMillis = System.currentTimeMillis()
+            occurredAtMillis = System.currentTimeMillis(),
+            accountId = tx.accountId
         )
     }
 
@@ -1899,7 +1927,8 @@ class KindBudgetViewModel(
             isPreTaxIncome = false,
             isTaxDeductible = false,
             taxCategory = null,
-            occurredAtMillis = System.currentTimeMillis()
+            occurredAtMillis = System.currentTimeMillis(),
+            accountId = tx.accountId
         )
     }
 
@@ -3259,7 +3288,7 @@ class KindBudgetViewModel(
                 val monthUnder = state.totalMonthlyBudget > 0.0 &&
                     (state.remainingThisMonth - confirmation.amount) >= 0.0
                 if (bucketUnder || monthUnder) {
-                    val leftRoom = if (bucketUnder && matchedBucket != null) {
+                    val leftRoom = if (bucketUnder) {
                         (matchedBucket.monthlyLimit - (state.spentForCategory(matchedBucket) + confirmation.amount)).coerceAtLeast(0.0)
                     } else {
                         (state.remainingThisMonth - confirmation.amount).coerceAtLeast(0.0)
@@ -3267,7 +3296,7 @@ class KindBudgetViewModel(
                     val roomText = "$${"%.0f".format(java.util.Locale.US, leftRoom)}"
                     triggerCelebration(
                         title = if (bucketUnder) "Still Under Budget!" else "On Track & Under Budget!",
-                        subtitle = if (bucketUnder && matchedBucket != null) {
+                        subtitle = if (bucketUnder) {
                             "${confirmation.title} logged — $roomText left in ${matchedBucket.name}."
                         } else {
                             "${confirmation.title} logged — $roomText left this month."
@@ -3426,7 +3455,7 @@ class KindBudgetViewModel(
             }
             val essentialsBucket = state?.budgets?.firstOrNull { bucket ->
                 val lower = bucket.name.lowercase()
-                "essential" in lower || "bill" in lower || "home" in lower || "util" in lower
+                "essential" in lower || "essentiel" in lower || "bill" in lower || "facture" in lower || "home" in lower || "util" in lower
             } ?: state?.budgets?.firstOrNull()
             repository.handleBill(currentUserId, reminder, logAsExpense,
                 essentialsBucket?.id ?: "general", essentialsBucket?.name ?: "Essentials & Bills")
@@ -3501,6 +3530,12 @@ class KindBudgetViewModel(
     ) {
         val state = uiState.value as? KindBudgetUiState.Ready ?: return
         if (uris.isEmpty() && sharedText.isNullOrBlank()) return
+        if (uris.size > UniversalMediaExtractor.MAX_SHARED_URIS) {
+            _smartDropState.value = SmartDropUiState.Error(
+                "Smart Drop supports up to ${UniversalMediaExtractor.MAX_SHARED_URIS} files at once. Split this drop and try again."
+            )
+            return
+        }
         val appContext = context.applicationContext
         val hint = when {
             uris.size > 1 -> "${uris.size} dropped items"
@@ -4177,7 +4212,7 @@ class KindBudgetViewModel(
             is UndoAction.SavingsContributed -> {
                 val ready = uiState.value as? KindBudgetUiState.Ready
                 val currentGoal = ready?.savingsGoals?.firstOrNull { it.id == action.goal.id } ?: action.goal
-                repository.contributeToSavingsGoal(currentUserId, currentGoal, action.amount).getOrThrow()
+                repository.contributeToSavingsGoal(currentUserId, currentGoal, action.amount).exceptionOrNull()?.let { throw it }
                 action
             }
             is UndoAction.DebtCreated -> {
@@ -4194,7 +4229,7 @@ class KindBudgetViewModel(
             is UndoAction.DebtPaymentLogged -> {
                 val ready = uiState.value as? KindBudgetUiState.Ready
                 val currentDebt = ready?.debts?.firstOrNull { it.id == action.debt.id } ?: action.debt
-                repository.logDebtPayment(currentUserId, currentDebt, action.paymentAmount).getOrThrow()
+                repository.logDebtPayment(currentUserId, currentDebt, action.paymentAmount).exceptionOrNull()?.let { throw it }
                 action
             }
             is UndoAction.ReminderHandledToggled -> {
@@ -4230,7 +4265,10 @@ class KindBudgetViewModel(
             entryType = tx.parsedEntryType(),
             isPreTaxIncome = tx.isPreTaxIncome,
             isTaxDeductible = tx.isTaxDeductible,
-            taxCategory = tx.taxCategory
+            taxCategory = tx.taxCategory,
+            accountId = tx.accountId,
+            // Do not reattach the consumed recurring occurrence: its schedule has already advanced.
+            accountBalanceDeltaOverrideCents = tx.accountBalanceDeltaCents
         )
     }
 
