@@ -40,7 +40,10 @@ for func in ["transferBudgetBetweenBuckets", "contributeToSavingsGoal", "revertS
 backup = (java / "data/FinanceBackupRepository.kt").read_text()
 assert "Source.SERVER" in backup and "result.metadata.hasPendingWrites()" in backup
 assert "require(backup.owner == uid)" in backup
-assert "val missing = chunk.filter { !tx.get(records.document(it.id)).exists() }" in backup
+assert "BackupRestorePlanner.components" in backup and "BackupRestorePlanner.missingComponents" in backup
+assert "requireMatchingExisting" in backup and "BackupRecordMismatchException" in backup
+assert "actual.toDate().time == value.toDate().time" in backup
+assert "val missing = chunk.filter { !snapshots.getValue(it).exists() }" in backup
 assert 'tx.delete(room)' in backup and '"room" -> continue' in backup
 codec = (java / "data/FinanceBackupCodec.kt").read_text()
 assert '"AES/GCM/NoPadding"' in codec and "600_000" in codec and 'cipher.updateAAD' in codec

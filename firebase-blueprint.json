@@ -294,6 +294,25 @@
       },
       "required": ["userId", "name", "iconKey", "colorKey", "monthlyLimit", "createdAt", "updatedAt"]
     },
+    "SmartDropReceipt": {
+      "title": "SmartDropReceipt",
+      "description": "Owner-private atomic import replay guard and minimal reversal journal; no source document or OCR text",
+      "type": "object",
+      "properties": {
+        "fingerprint": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "undone": { "type": "boolean" },
+        "undoneAt": { "type": "string", "format": "date-time" },
+        "changes": { "type": "array", "maxItems": 200, "items": { "type": "object" } },
+        "expenses": { "type": "integer" },
+        "bills": { "type": "integer" },
+        "savings": { "type": "integer" },
+        "debts": { "type": "integer" },
+        "buckets": { "type": "integer" },
+        "income": { "type": "boolean" }
+      },
+      "required": ["fingerprint", "createdAt", "undone", "changes", "expenses", "bills", "savings", "debts", "buckets", "income"]
+    },
     "SpendTransaction": {
       "title": "SpendTransaction",
       "description": "Logged spending entry with shame-free mood tag",
@@ -312,6 +331,9 @@
         "taxCategory": { "type": "string" },
         "accountId": { "type": "string", "description": "Optional linked manually tracked cash account" },
         "accountBalanceDeltaCents": { "type": "integer", "description": "Exact account-balance effect used for atomic reversal" },
+        "linkedDebtId": { "type": "string", "description": "Debt reduced by a linked payment" },
+        "debtBalanceReductionCents": { "type": "integer", "minimum": 0, "description": "Portion reducing the recorded balance, in cents" },
+        "transferToAccountId": { "type": "string", "description": "Credit card reduced by a linked payment" },
         "occurredAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
@@ -346,6 +368,8 @@
         "aprPercent": { "type": "number" },
         "minimumPayment": { "type": "number" },
         "dueDayOfMonth": { "type": "integer" },
+        "statementClosedEpochDay": { "type": "integer", "minimum": 10957 },
+        "statementDueEpochDay": { "type": "integer", "minimum": 10958 },
         "paidOff": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
@@ -493,6 +517,10 @@
     "/users/{userId}/budgets/{budgetId}": {
       "schema": { "$ref": "#/entities/BudgetCategory" },
       "description": "User's flexible monthly budget categories"
+    },
+    "/users/{userId}/smartDropReceipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/SmartDropReceipt" },
+      "description": "Atomic Smart Drop commit receipt and idempotency guard"
     },
     "/users/{userId}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/SpendTransaction" },

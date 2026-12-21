@@ -319,12 +319,10 @@
     <string name="ui_debt_apr_min_format" formatted="false">%1$.1f%% APR • Min %2$s</string>
     <string name="ui_debt_crushed_format" formatted="false">%1$d%% crushed</string>
     <string name="ui_debt_zero_balance_done" formatted="false">Zero balance — celebration earned!</string>
-    <string name="ui_debt_due_today_format" formatted="false">Due %1$s (today)</string>
-    <string name="ui_debt_due_in_days_format" formatted="false">Due %1$s (in %2$dd)</string>
     <string name="ui_debt_pay_title" formatted="false">Pay %1$s</string>
     <string name="ui_debt_pay_subtitle" formatted="false">Remaining: %1$s • Min: %2$s</string>
     <string name="ui_debt_pay_confirm" formatted="false">Log Payment (+25 Sparks)</string>
-    <string name="ui_debt_pay_exceeds_balance" formatted="false">Payment cannot exceed the remaining debt balance.</string>
+    <string name="ui_debt_pay_exceeds_balance" formatted="false">Balance reduction cannot exceed the remaining recorded balance.</string>
     <string name="ui_debt_from_account_label" formatted="false">Pay from account (optional)</string>
     <string name="ui_debt_no_account" formatted="false">Debt only</string>
     <string name="ui_debt_also_budget_label" formatted="false">Also count in a monthly budget bucket</string>
@@ -357,6 +355,7 @@
     <string name="ui_acct_type_credit_card" formatted="false">Credit Card</string>
     <string name="ui_acct_type_savings" formatted="false">Savings</string>
     <string name="ui_acct_type_cash" formatted="false">Cash</string>
+    <string name="ui_acct_credit_signed_hint">Use a negative amount only when the issuer owes you a credit.</string>
     <string name="ui_acct_balance_owed" formatted="false">Current balance owed ($)</string>
     <string name="ui_acct_balance_current" formatted="false">Current balance ($)</string>
     <string name="ui_acct_match_title" formatted="false">Match %1$s</string>
@@ -415,4 +414,47 @@
     <string name="notif_fallback_title" formatted="false">Gentle KindBudget Check-in</string>
     <string name="notif_fallback_body" formatted="false">Zero pressure — tap when you have a calm moment.</string>
     <string name="notif_recurring_auto_note" formatted="false">Auto-logged on schedule (%1$s)</string>
+    <string name="ui_debt_statement_refresh">Review latest statement</string>
+    <string name="ui_debt_statement_due">Statement due %1$s</string>
+    <string name="ui_debt_due_estimate">Estimated due date — check statement</string>
+    <string name="ui_debt_record_statement">Update statement</string>
+    <string name="ui_debt_min_remaining">Minimum still to reserve: %1$s</string>
+    <string name="ui_debt_split_payment">Part of payment did not reduce the tracked balance</string>
+    <string name="ui_debt_balance_reduction">Amount reducing balance ($)</string>
+    <string name="ui_debt_split_hint">Use the full payment if interest and fees are already included in the tracked balance; otherwise enter the actual balance reduction.</string>
+    <string name="ui_debt_statement_hint">Use the latest statement dates and minimum. Earlier payments are not guessed. Dates are YYYY-MM-DD.</string>
+    <string name="ui_debt_statement_closed">Statement closing date</string>
+    <string name="ui_debt_statement_due_input">Payment due date</string>
+    <string name="ui_debt_statement_minimum">Statement minimum ($)</string>
+    <string name="ui_smart_drop_atomic_saved">All selected changes saved together.</string>
+    <string name="ui_recurring_radar_match_warning" formatted="false">Radar also tracks %1$s. Auto-logging doesn’t verify payment — review the Radar bill before marking it handled, or it may be reserved twice.</string>
+    <string name="ui_recurring_auto_logged_count" formatted="false">Scheduled items auto-logged on time: %1$d</string>
+    <string name="ui_recurring_manual_note" formatted="false">Logged from recurring schedule</string>
+    <string name="ui_recurring_scheduled" formatted="false">Scheduled %1$s (%2$s).</string>
+    <string name="ui_impulse_allocation_unconfirmed" formatted="false">Purchase can be skipped, but available cash is not confirmed; no savings allocation will be recorded.</string>
+    <string name="ui_impulse_allocation_recorded" formatted="false">Recorded an allocation to %1$s. No money was transferred.</string>
+    <string name="ui_impulse_expense_avoided" formatted="false">Purchase skipped — an estimated expense avoided, not a deposit.</string>
+    <string name="ui_impulse_allocation_affirmation" formatted="false">Turning a paused purchase into an intentional allocation.</string>
+    <string name="braindump_title" formatted="false">Voice Brain-Dump</string>
+    <string name="braindump_subtitle" formatted="false">Speak naturally (e.g. "6 50 ice matcha") — KindBudget cleans words, prices &amp; buckets.</string>
+    <string name="braindump_close_cd" formatted="false">Close brain dump</string>
+    <string name="braindump_speech_prompt" formatted="false">Say your purchases (e.g. 6 50 iced matcha)…</string>
+    <string name="braindump_mic_unavailable" formatted="false">Voice dictation isn’t available on this device — typing works great too!</string>
+    <string name="braindump_other_matches" formatted="false">Other voice matches (tap to switch):</string>
+    <string name="braindump_sorting_title" formatted="false">Sorting your expenses…</string>
+    <string name="braindump_sorting_subtitle" formatted="false">Cleaning words, fixing prices &amp; matching buckets</string>
+    <string name="braindump_saving_title" formatted="false">Saving your reviewed entries…</string>
+    <string name="braindump_saving_subtitle" formatted="false">Keep this sheet open while KindBudget confirms one atomic batch</string>
+    <string name="braindump_cleaned_sorted" formatted="false">Cleaned &amp; sorted</string>
+    <string name="braindump_ready_count" formatted="false">Ready to log (%1$d)</string>
+    <string name="braindump_tap_pencil" formatted="false">Tap pencil to tweak</string>
+    <string name="braindump_category_bucket" formatted="false">Category bucket</string>
+    <string name="braindump_mood_tag" formatted="false">Mood tag</string>
+    <string name="braindump_edit_cd" formatted="false">Edit %1$s</string>
+    <string name="braindump_remove_cd" formatted="false">Remove %1$s</string>
+    <string name="braindump_log_entries" formatted="false">Log %1$d (+%2$d Sparks)</string>
+    <string name="mood_planned" formatted="false">Planned</string>
+    <string name="mood_essential" formatted="false">Essential</string>
+    <string name="mood_treat" formatted="false">Treat</string>
+    <string name="mood_impulse" formatted="false">Impulse</string>
 </resources>

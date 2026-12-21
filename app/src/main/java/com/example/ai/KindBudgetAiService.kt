@@ -150,7 +150,7 @@ class KindBudgetAiService {
         text(
             "You are KindBudget's warm, calm, neurodivergent-affirming financial companion for people with ADHD. " +
                 "Never shame, scold, guilt-trip, or use alarming language. Keep answers concise, easy to scan, kind, and practical. " +
-                "Always stay in character as KindBudget's Calm Coach. Do not mention underlying third-party AI vendors or model IDs; if asked how you run, answer accurately using the AI Engine status provided in the snapshot." + "\n" + CanadianFinancialContext.coachGuidance
+                "Always stay in character as KindBudget's Calm Coach. Do not mention underlying third-party AI vendors or model IDs; if asked how you run, answer accurately using the AI Engine status provided in the snapshot." + "\n" + CanadianFinancialContext.coachGuidance + "\n" + com.example.finance.FinancialEvidence.coachRules
         )
     }
 
@@ -546,7 +546,7 @@ class KindBudgetAiService {
             - Top spending buckets: $topBuckets
             - Mood/intention mix: $moodSummary
             - Monthly budget remaining: ${if (state.confirmedEstimate) "CAD %.2f".format(state.remainingThisMonth) else "Unavailable or unconfirmed; do not infer available funds."}
-            - Total saved in jars: $${"%.2f".format(state.totalSavedAcrossJars)} across ${state.savingsGoals.size} jars
+            - Recorded savings allocations (not extra cash): $${"%.2f".format(state.totalSavedAcrossJars)} across ${state.savingsGoals.size} jars
             - Impulse Shield pauses resisted: $resistedCount ($${"%.2f".format(state.profile.totalImpulseSaved)} saved)
 
             Format (strictly concise, max 110 words):
@@ -732,8 +732,7 @@ class KindBudgetAiService {
         val goalNames = state.savingsGoals.map { it.name }
         return parsed.copy(suggestedAction = parsed.suggestedAction?.takeIf {
             state.syncStatus == com.example.data.FinancialSyncStatus.CONFIRMED &&
-                userRequestedCoachAction(userMessage, it.type, bucketNames, goalNames) &&
-                (it.type != CoachActionType.UPDATE_MONTHLY_BUDGET || state.budgets.isEmpty())
+                userRequestedCoachAction(userMessage, it.type, bucketNames, goalNames)
         }, inferenceSource = detectedSource)
     }
 
@@ -850,7 +849,8 @@ class KindBudgetAiService {
         } else {
             "Total $${"%.2f".format(java.util.Locale.US, state.totalDebtRemaining)} (${state.debtStrategy.label}): " +
                 activeDebts.take(5).joinToString("; ") { d ->
-                    "${d.name} $${"%.2f".format(java.util.Locale.US, d.currentBalance)} @ ${"%.1f".format(java.util.Locale.US, d.aprPercent)}% APR (min $${"%.2f".format(java.util.Locale.US, d.minimumPayment)})"
+                    val assessment = com.example.finance.PersonalCashPlan.debtMinimum(d, state.transactions, state.asOfMillis)
+                    "${d.name} $${"%.2f".format(java.util.Locale.US, d.currentBalance)} @ ${"%.1f".format(java.util.Locale.US, d.aprPercent)}% APR (stated min $${"%.2f".format(java.util.Locale.US, d.minimumPayment)}; remaining reserve ${assessment?.remainingCents?.let { "$" + "%.2f".format(java.util.Locale.US, it / 100.0) } ?: "unknown"}; ${if (assessment?.statementBased == true) "statement date recorded" else "estimated cycle"}${if (assessment?.refreshNeeded == true) ", refresh statement" else ""})"
                 }
         } }
         val radarAlertsSnapshot by lazy { if (state.radarSummary.alerts.isEmpty()) {
@@ -896,6 +896,17 @@ class KindBudgetAiService {
                 appendLine("- Budget estimate computed as of epoch milliseconds ${state.asOfMillis}.")
                 appendLine("- Daily budget estimate (not a bank balance): CAD ${"%.2f".format(java.util.Locale.US, state.safeToSpendToday)}")
                 appendLine("- Monthly plan: CAD ${"%.2f".format(java.util.Locale.US, state.totalSpentThisMonth)} net spent of CAD ${"%.2f".format(java.util.Locale.US, state.totalMonthlyBudget)} (CAD ${"%.2f".format(java.util.Locale.US, state.remainingThisMonth)} remaining; recorded income is separate, not added to plan).")
+                if (state.profile.incomeBaselineMonthly > 0.0) {
+                    appendLine("- Member-entered monthly take-home income baseline estimate: CAD ${"%.2f".format(java.util.Locale.US, state.profile.incomeBaselineMonthly)}; not verified live income and not the monthly spending plan.")
+                } else if (paydayRelevant || mentions("income", "revenu", "salary", "salaire")) {
+                    appendLine("- Monthly take-home income baseline is not recorded; do not infer it from the spending plan.")
+                }
+                val position = state.cashPosition
+                val afterCommitments = position.availableCents
+                if (afterCommitments != null) {
+                    appendLine("- Manually observed cash after known commitments and card reserve: CAD ${"%.2f".format(java.util.Locale.US, com.example.finance.BudgetMoney.dollars(afterCommitments))}; estimate only, not a live bank balance. Daily pace is capped by this value.")
+                } else appendLine("- Cash after commitments is unknown or stale. Do not say a purchase is affordable from budget room.")
+                appendLine("- Budget bill reserve: CAD ${"%.2f".format(java.util.Locale.US, state.reservedUpcomingBills)}; obligations may be incomplete. Prioritize necessities and verified commitments.")
             } else appendLine("- Budget estimate omitted or unconfirmed; do NOT infer affordability or available cash.")
             if (confirmed && taxRelevant) appendLine(taxLine)
             if (confirmed && bucketRelevant) {
@@ -908,7 +919,7 @@ class KindBudgetAiService {
             if (confirmed && pauseRelevant) appendLine("- Active Impulse Shield pauses: $coolingSnapshot")
             if (confirmed && radarRelevant) appendLine("- ADHD Tax Radar (${state.radarSummary.urgentCount} urgent): $radarAlertsSnapshot")
             if (confirmed && patternRelevant) appendLine("- ADHD Spending Patterns: $patternsSnapshot")
-            if (confirmed && accountRelevant && cashAccounts.isNotEmpty()) {
+            if (confirmed && state.accountSyncStatus == com.example.data.FinancialSyncStatus.CONFIRMED && accountRelevant && cashAccounts.isNotEmpty()) {
                 val acctSummary = computeAccountSummary(cashAccounts)
                 val acctList = cashAccounts.take(6).joinToString("; ") {
                     "${it.name} (${it.parsedType().shortLabel}): CAD ${"%.2f".format(java.util.Locale.US, it.balance)}"
@@ -922,7 +933,7 @@ class KindBudgetAiService {
                 }
                 appendLine("- Manually tracked accounts (not a live bank balance; freshness unverified): $acctList | Liquid cash CAD ${"%.2f".format(java.util.Locale.US, acctSummary.totalLiquidCash)}, CC owed CAD ${"%.2f".format(java.util.Locale.US, acctSummary.totalCreditCardOwed)} ($reserveNote)")
             }
-            val nextPayday = if (confirmed && paydayRelevant) findNextPayday(recurringRules) else null
+            val nextPayday = if (confirmed && state.scheduleSyncStatus == com.example.data.FinancialSyncStatus.CONFIRMED && paydayRelevant) findNextPayday(recurringRules, state.asOfMillis) else null
             if (nextPayday != null) {
                 val timing = if (nextPayday.daysUntil == 0) "today" else "in ${nextPayday.daysUntil} day(s)"
                 appendLine("- Next scheduled paycheck: ${nextPayday.title} (CAD ${"%.2f".format(java.util.Locale.US, nextPayday.amount)}) $timing")
@@ -955,10 +966,9 @@ class KindBudgetAiService {
             appendLine("Where TYPE is one of:")
             appendLine("- LOG_SPEND (user explicitly wants to record a completed expense, e.g. [[ACTION:LOG_SPEND|Iced Matcha|6.50|Groceries & Food]])")
             appendLine("- IMPULSE_PAUSE (user is tempted by an unplanned purchase or shopping cart on screen and wants to pause it in Impulse Shield, e.g. [[ACTION:IMPULSE_PAUSE|Mechanical Keyboard|129.00|Fun & Dopamine]])")
-            appendLine("- SAVINGS_DEPOSIT (user wants to move money into an existing savings jar; use the exact jar name in both title and destination, e.g. [[ACTION:SAVINGS_DEPOSIT|Emergency Peace Fund|25.00|Emergency Peace Fund]])")
+            appendLine("- SAVINGS_DEPOSIT (user explicitly confirms money was already moved or explicitly asks for a bookkeeping allocation in an existing savings jar; use the exact jar name in both title and destination. Never imply the app makes a bank transfer, e.g. [[ACTION:SAVINGS_DEPOSIT|Emergency Peace Fund|25.00|Emergency Peace Fund]])")
             appendLine("- UPDATE_BUCKET_LIMIT (user asks to raise, lower, or rebalance a spending bucket's monthly limit, e.g. [[ACTION:UPDATE_BUCKET_LIMIT|Groceries & Food|450.00|Groceries & Food]])")
-            if (state.budgets.isEmpty()) appendLine("- UPDATE_MONTHLY_BUDGET changes monthly income baseline only, not custom bucket limits.")
-            else appendLine("- Do not propose UPDATE_MONTHLY_BUDGET when custom buckets exist; their limits determine the plan.")
+            appendLine("- UPDATE_MONTHLY_BUDGET changes the member-entered monthly income baseline only; it never changes custom bucket limits or the fallback monthly plan.")
             append("Never mention the [[ACTION:...]] syntax in your prose; just speak warmly and let the card appear below your message.")
         }
     }

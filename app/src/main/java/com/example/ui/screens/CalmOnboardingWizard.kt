@@ -67,17 +67,12 @@ import androidx.compose.ui.unit.dp
 import com.example.data.CalmPalette
 import com.example.data.PaydayCadence
 import com.example.data.UserProfile
+import com.example.finance.CanadianLocale
 import com.example.ui.components.CalmProgressBar
 import com.example.ui.theme.LocalKindBudgetColors
 import com.example.ui.theme.swatchSpec
 
 private data class StarterJarPreset(val name: String, val target: Double)
-
-private val starterJars = listOf(
-    StarterJarPreset("Emergency Cushion", 500.0),
-    StarterJarPreset("Peace of Mind", 300.0),
-    StarterJarPreset("Joy & Hobby Fund", 200.0)
-)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -92,6 +87,7 @@ fun CalmOnboardingWizard(
         dyslexiaSpacing: Boolean,
         lowStimMode: Boolean,
         monthlyIncome: Double,
+        incomeBaselineMonthly: Double,
         paydayCadence: PaydayCadence,
         defaultCoolingHours: Long,
         loadStarterBuckets: Boolean,
@@ -105,15 +101,24 @@ fun CalmOnboardingWizard(
     var dyslexiaSpacing by remember { mutableStateOf(profile.dyslexiaSpacing) }
     var lowStimMode by remember { mutableStateOf(profile.lowStimMode) }
     var cadence by remember { mutableStateOf(profile.currentPaydayCadence()) }
-    var incomeText by remember { mutableStateOf(if (profile.monthlyIncome > 0) java.math.BigDecimal.valueOf(profile.monthlyIncome).stripTrailingZeros().toPlainString().replace('.', java.text.DecimalFormatSymbols.getInstance().decimalSeparator) else "") }
+    var budgetText by remember { mutableStateOf(if (profile.monthlyIncome > 0) java.math.BigDecimal.valueOf(profile.monthlyIncome).stripTrailingZeros().toPlainString().replace('.', java.text.DecimalFormatSymbols.getInstance().decimalSeparator) else "") }
+    var incomeBaselineText by remember { mutableStateOf(if (profile.incomeBaselineMonthly > 0) java.math.BigDecimal.valueOf(profile.incomeBaselineMonthly).stripTrailingZeros().toPlainString().replace('.', java.text.DecimalFormatSymbols.getInstance().decimalSeparator) else "") }
     var loadStarterBuckets by remember { mutableStateOf(false) }
     var coolingHours by remember { mutableLongStateOf(profile.defaultCoolingHours) }
     var selectedJar by remember { mutableStateOf<StarterJarPreset?>(null) }
+    val starterJars = listOf(
+        StarterJarPreset(stringResource(R.string.starter_jar_emergency), 500.0),
+        StarterJarPreset(stringResource(R.string.starter_jar_peace), 300.0),
+        StarterJarPreset(stringResource(R.string.starter_jar_joy), 200.0)
+    )
 
-    val parsedIncome = if (incomeText.isBlank()) 0.0 else parseCanadianAmount(incomeText)
-    val validIncome = parsedIncome != null && parsedIncome.isFinite() && parsedIncome in 0.0..10_000_000.0
+    val parsedBudget = if (budgetText.isBlank()) 0.0 else parseCanadianAmount(budgetText)
+    val validBudget = parsedBudget != null && parsedBudget.isFinite() && parsedBudget in 0.0..10_000_000.0
+    val parsedIncomeBaseline = if (incomeBaselineText.isBlank()) 0.0 else parseCanadianAmount(incomeBaselineText)
+    val validIncomeBaseline = parsedIncomeBaseline != null && parsedIncomeBaseline.isFinite() && parsedIncomeBaseline in 0.0..10_000_000.0
 
-    val firstName = profile.displayName.trim().substringBefore(" ").ifEmpty { "Friend" }
+    val fallbackName = stringResource(R.string.onboarding_friend)
+    val firstName = profile.displayName.trim().substringBefore(" ").ifEmpty { fallbackName }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -139,7 +144,7 @@ fun CalmOnboardingWizard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Step ${step + 1} of 3",
+                        text = stringResource(R.string.onboarding_step, step + 1),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
@@ -174,8 +179,8 @@ fun CalmOnboardingWizard(
                             0 -> {
                                 WizardHeader(
                                     icon = Icons.Rounded.Palette,
-                                    title = "Welcome, $firstName",
-                                    subtitle = "Pick a calm look that feels easiest on your eyes. You can switch anytime."
+                                    title = stringResource(R.string.onboarding_welcome_title, firstName),
+                                    subtitle = stringResource(R.string.onboarding_welcome_subtitle)
                                 )
 
                                 val isDarkPreview = LocalKindBudgetColors.current.isDark
@@ -244,7 +249,7 @@ fun CalmOnboardingWizard(
                                                         if (isSelected) {
                                                             Icon(
                                                                 Icons.Rounded.Check,
-                                                                contentDescription = "Selected",
+                                                                contentDescription = stringResource(R.string.onboarding_selected),
                                                                 tint = MaterialTheme.colorScheme.primary,
                                                                 modifier = Modifier.size(18.dp)
                                                             )
@@ -252,14 +257,14 @@ fun CalmOnboardingWizard(
                                                     }
                                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                         Text(
-                                                            text = palette.label,
+                                                            text = wizardPaletteLabel(palette),
                                                             style = MaterialTheme.typography.titleSmall,
                                                             fontWeight = FontWeight.Bold,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                         Text(
-                                                            text = palette.moodTag,
+                                                            text = wizardPaletteMood(palette),
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                             maxLines = 1,
@@ -286,8 +291,8 @@ fun CalmOnboardingWizard(
                                         verticalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
                                         WizardToggleRow(
-                                            title = "Dyslexia-Friendly Spacing",
-                                            subtitle = "Wider letter spacing & taller line height for calmer scanning.",
+                                            title = stringResource(R.string.onboarding_dyslexia_title),
+                                            subtitle = stringResource(R.string.onboarding_dyslexia_subtitle),
                                             checked = dyslexiaSpacing,
                                             onCheckedChange = {
                                                 dyslexiaSpacing = it
@@ -295,8 +300,8 @@ fun CalmOnboardingWizard(
                                             }
                                         )
                                         WizardToggleRow(
-                                            title = "Low-Stimulation Mode",
-                                            subtitle = "Softer contrast & motion-free celebrations.",
+                                            title = stringResource(R.string.onboarding_low_stim_title),
+                                            subtitle = stringResource(R.string.onboarding_low_stim_subtitle),
                                             checked = lowStimMode,
                                             onCheckedChange = {
                                                 lowStimMode = it
@@ -310,12 +315,12 @@ fun CalmOnboardingWizard(
                             1 -> {
                                 WizardHeader(
                                     icon = Icons.Rounded.Payments,
-                                    title = "Your Payday Rhythm",
-                                    subtitle = "Rough estimates are totally fine — KindBudget adapts to irregular income too."
+                                    title = stringResource(R.string.onboarding_payday_title),
+                                    subtitle = stringResource(R.string.onboarding_payday_subtitle)
                                 )
 
                                 Text(
-                                    text = "How often does money usually come in?",
+                                    text = stringResource(R.string.onboarding_payday_question),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -327,23 +332,35 @@ fun CalmOnboardingWizard(
                                         FilterChip(
                                             selected = cadence == option,
                                             onClick = { cadence = option },
-                                            label = { Text(option.label, maxLines = 1, softWrap = false) },
+                                            label = { Text(wizardPaydayCadenceLabel(option), maxLines = 1, softWrap = false) },
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         )
                                     }
                                 }
                                 Text(
-                                    text = cadence.hint,
+                                    text = wizardPaydayCadenceHint(cadence),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
 
                                 OutlinedTextField(
-                                    value = incomeText,
-                                    onValueChange = { incomeText = it },
+                                    value = budgetText,
+                                    onValueChange = { budgetText = it },
                                     label = { Text(stringResource(R.string.personal_optional_budget)) },
-                                    isError = !validIncome,
-                                    supportingText = { Text(stringResource(if (validIncome) R.string.personal_optional_budget_hint else R.string.personal_invalid_budget)) },
+                                    isError = !validBudget,
+                                    supportingText = { Text(stringResource(if (validBudget) R.string.personal_optional_budget_hint else R.string.personal_invalid_budget)) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                OutlinedTextField(
+                                    value = incomeBaselineText,
+                                    onValueChange = { incomeBaselineText = it },
+                                    label = { Text(stringResource(R.string.personal_income_baseline_title)) },
+                                    isError = !validIncomeBaseline,
+                                    supportingText = { Text(stringResource(if (validIncomeBaseline) R.string.personal_income_baseline_hint else R.string.personal_invalid_budget)) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     shape = RoundedCornerShape(16.dp),
@@ -358,8 +375,8 @@ fun CalmOnboardingWizard(
                                 ) {
                                     Box(modifier = Modifier.padding(16.dp)) {
                                         WizardToggleRow(
-                                            title = "Load 5 Calm Starter Buckets",
-                                            subtitle = "Housing, Groceries, Fun & Dopamine, Health & Care, and Buffer.",
+                                            title = stringResource(R.string.onboarding_starter_buckets_title),
+                                            subtitle = stringResource(R.string.onboarding_starter_buckets_subtitle),
                                             checked = loadStarterBuckets,
                                             onCheckedChange = { loadStarterBuckets = it }
                                         )
@@ -370,12 +387,12 @@ fun CalmOnboardingWizard(
                             else -> {
                                 WizardHeader(
                                     icon = Icons.Rounded.HourglassTop,
-                                    title = "Impulse Shield & First Jar",
-                                    subtitle = "Set a gentle buffer for unplanned buys and plant one optional savings jar."
+                                    title = stringResource(R.string.onboarding_shield_title),
+                                    subtitle = stringResource(R.string.onboarding_shield_subtitle)
                                 )
 
                                 Text(
-                                    text = "Default Impulse Shield cooling timer",
+                                    text = stringResource(R.string.onboarding_cooling_timer),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -387,7 +404,12 @@ fun CalmOnboardingWizard(
                                         FilterChip(
                                             selected = coolingHours == hrs,
                                             onClick = { coolingHours = hrs },
-                                            label = { Text(if (hrs == 24L) "24h (Recommended)" else "${hrs}h") },
+                                            label = {
+                                                Text(
+                                                    if (hrs == 24L) stringResource(R.string.onboarding_cooling_recommended)
+                                                    else stringResource(R.string.onboarding_cooling_hours, hrs)
+                                                )
+                                            },
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         )
                                     }
@@ -395,7 +417,7 @@ fun CalmOnboardingWizard(
 
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Plant a starter Savings Jar? (Optional)",
+                                    text = stringResource(R.string.onboarding_starter_jar_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -427,7 +449,10 @@ fun CalmOnboardingWizard(
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                                 Text(
-                                                    text = "Goal: $${preset.target.toInt()}",
+                                                    text = stringResource(
+                                                        R.string.onboarding_goal_amount,
+                                                        CanadianLocale.formatCurrency(preset.target, false)
+                                                    ),
                                                     style = MaterialTheme.typography.labelLarge,
                                                     color = MaterialTheme.colorScheme.primary
                                                 )
@@ -462,7 +487,7 @@ fun CalmOnboardingWizard(
                     }
 
                     Button(
-                        enabled = step == 0 || validIncome,
+                        enabled = step == 0 || (validBudget && validIncomeBaseline),
                         onClick = {
                             if (step < 2) {
                                 step += 1
@@ -471,7 +496,8 @@ fun CalmOnboardingWizard(
                                     selectedPalette,
                                     dyslexiaSpacing,
                                     lowStimMode,
-                                    parsedIncome ?: 0.0,
+                                    parsedBudget ?: 0.0,
+                                    parsedIncomeBaseline ?: 0.0,
                                     cadence,
                                     coolingHours,
                                     loadStarterBuckets,
@@ -498,6 +524,50 @@ fun CalmOnboardingWizard(
         }
     }
 }
+
+@Composable
+private fun wizardPaletteLabel(palette: CalmPalette): String = stringResource(
+    when (palette) {
+        CalmPalette.SAGE -> R.string.palette_sage_label
+        CalmPalette.SAND -> R.string.palette_sand_label
+        CalmPalette.MIST -> R.string.palette_mist_label
+        CalmPalette.LAVENDER -> R.string.palette_lavender_label
+        CalmPalette.TERRACOTTA -> R.string.palette_terracotta_label
+        CalmPalette.FOREST -> R.string.palette_forest_label
+    }
+)
+
+@Composable
+private fun wizardPaletteMood(palette: CalmPalette): String = stringResource(
+    when (palette) {
+        CalmPalette.SAGE -> R.string.palette_sage_mood
+        CalmPalette.SAND -> R.string.palette_sand_mood
+        CalmPalette.MIST -> R.string.palette_mist_mood
+        CalmPalette.LAVENDER -> R.string.palette_lavender_mood
+        CalmPalette.TERRACOTTA -> R.string.palette_terracotta_mood
+        CalmPalette.FOREST -> R.string.palette_forest_mood
+    }
+)
+
+@Composable
+private fun wizardPaydayCadenceLabel(cadence: PaydayCadence): String = stringResource(
+    when (cadence) {
+        PaydayCadence.MONTHLY -> R.string.payday_cadence_monthly
+        PaydayCadence.BIWEEKLY -> R.string.payday_cadence_biweekly
+        PaydayCadence.WEEKLY -> R.string.payday_cadence_weekly
+        PaydayCadence.VARIABLE -> R.string.payday_cadence_variable
+    }
+)
+
+@Composable
+private fun wizardPaydayCadenceHint(cadence: PaydayCadence): String = stringResource(
+    when (cadence) {
+        PaydayCadence.MONTHLY -> R.string.payday_hint_monthly
+        PaydayCadence.BIWEEKLY -> R.string.payday_hint_biweekly
+        PaydayCadence.WEEKLY -> R.string.payday_hint_weekly
+        PaydayCadence.VARIABLE -> R.string.payday_hint_variable
+    }
+)
 
 @Composable
 private fun WizardHeader(

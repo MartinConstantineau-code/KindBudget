@@ -41,7 +41,7 @@ data class CashAccount(
     val accountType: String = CashAccountType.CHEQUING.name,
     /**
      * For CHEQUING, SAVINGS, CASH: current positive cash balance on hand (may be negative for overdraft).
-     * For CREDIT_CARD: current amount owed (>= 0.0).
+     * For CREDIT_CARD: positive balance is the amount owed; negative balance is an issuer credit from refunds or overpayment.
      */
     val balance: Double = 0.0,
     val creditLimit: Double = 0.0,
@@ -97,8 +97,9 @@ fun computeAccountSummary(accounts: List<CashAccount>): AccountSummary {
 
 /**
  * Returns the updated balance for [account] after logging a transaction of [amount] with [entryType].
- * - Liquid/Savings accounts: EXPENSE decreases balance; INCOME / REFUND increases balance.
- * - Credit Card accounts: EXPENSE increases balance owed; REFUND / INCOME decreases balance owed (floored at 0).
+ * - Liquid/Savings accounts: EXPENSE / TRANSFER decreases balance; INCOME / REFUND increases balance.
+ * - Credit Card accounts: EXPENSE increases the signed balance; REFUND / INCOME / TRANSFER decreases it.
+ *   Negative credit-card balances are preserved as issuer credits rather than silently erased.
  */
 fun transactionAccountBalanceDeltaCents(
     account: CashAccount,
@@ -108,11 +109,10 @@ fun transactionAccountBalanceDeltaCents(
     val amountCents = BudgetMoney.cents(amount)
     val balanceCents = BudgetMoney.signedCents(account.balance)
     val updatedCents = if (account.parsedType().isLiability) {
-        val owedCents = balanceCents.coerceAtLeast(0L)
         when (entryType) {
-            TransactionEntryType.EXPENSE -> owedCents + amountCents
+            TransactionEntryType.EXPENSE -> balanceCents + amountCents
             TransactionEntryType.REFUND, TransactionEntryType.INCOME, TransactionEntryType.TRANSFER ->
-                (owedCents - amountCents).coerceAtLeast(0L)
+                balanceCents - amountCents
         }
     } else {
         when (entryType) {
@@ -133,6 +133,41 @@ fun applyTransactionToAccountBalance(
 
 fun reverseTransactionAccountDelta(account: CashAccount, deltaCents: Long): Double =
     BudgetMoney.dollars(BudgetMoney.signedCents(account.balance) - deltaCents)
+
+data class EditedTransactionAccountState(
+    val nextDeltaCents: Long?,
+    val nextBalance: Double?
+)
+
+/**
+ * Plans the exact account effect of editing a transaction across a reconciliation cutoff.
+ * A missing legacy delta is never inferred. Moving a pre-reconciliation entry into the
+ * post-reconciliation period is the one case where a new delta is known to be required.
+ */
+fun planEditedTransactionAccountState(
+    account: CashAccount,
+    existing: SpendTransaction,
+    exactAmount: Double,
+    entryType: TransactionEntryType,
+    requestedOccurredAtMillis: Long?
+): EditedTransactionAccountState {
+    val cutoff = account.lastReconciledAtMillis
+    val effectiveOccurredAt = requestedOccurredAtMillis?.takeIf { it > 0L } ?: existing.occurredAtMillis
+    val previousDelta = existing.accountBalanceDeltaCents
+    val hadBalanceEffect = previousDelta != null && existing.occurredAtMillis > cutoff
+    val reversedBalance = if (hadBalanceEffect) {
+        reverseTransactionAccountDelta(account, previousDelta)
+    } else account.balance
+    val reversedAccount = account.copy(balance = reversedBalance)
+    val canEstablishEffect = previousDelta != null || existing.occurredAtMillis <= cutoff
+    val nextDelta = if (effectiveOccurredAt > cutoff && canEstablishEffect) {
+        transactionAccountBalanceDeltaCents(reversedAccount, exactAmount, entryType)
+    } else null
+    val nextBalance = if (hadBalanceEffect || nextDelta != null) {
+        BudgetMoney.dollars(BudgetMoney.signedCents(reversedAccount.balance) + (nextDelta ?: 0L))
+    } else null
+    return EditedTransactionAccountState(nextDelta, nextBalance)
+}
 
 private fun reminderMatchName(raw: String): String =
     raw.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")
@@ -186,7 +221,7 @@ data class RecurringRule(
     val accountId: String = "",
     val cadence: String = RecurringCadence.MONTHLY.name,
     val nextDueAtMillis: Long = 0L,
-    val autoLogEnabled: Boolean = true,
+    val autoLogEnabled: Boolean = false,
     val active: Boolean = true,
     val lastLoggedPeriodKey: String = "",
     val anchorDayOfMonth: Int = 0,
@@ -331,13 +366,12 @@ fun findDueAutoLogRules(
     rules: List<RecurringRule>,
     nowMillis: Long = System.currentTimeMillis()
 ): List<RecurringRule> {
-    val todayStart = startOfLocalDayMillis(nowMillis)
     return rules.filter { rule ->
         rule.active &&
             rule.autoLogEnabled &&
             rule.amount > 0.0 &&
             rule.nextDueAtMillis > 0L &&
-            startOfLocalDayMillis(rule.nextDueAtMillis) <= todayStart &&
+            rule.nextDueAtMillis <= nowMillis &&
             rule.lastLoggedPeriodKey != recurringPeriodKey(rule.nextDueAtMillis)
     }
 }

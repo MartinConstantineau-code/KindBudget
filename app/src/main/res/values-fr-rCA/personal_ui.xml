@@ -97,6 +97,10 @@
     <string name="personal_purchase_within_plan">Dans les limites de votre budget mensuel enregistré. Montant quotidien estimé après l’achat : %1$s. Vérifiez vos fonds disponibles.</string>
     <string name="personal_purchase_budget_only">Simulation d’achat</string>
     <string name="personal_budget_precedence">Les limites des catégories ont priorité si elles sont définies. Laissez vide pour effacer le budget de rechange.</string>
+    <string name="personal_income_baseline_title">Revenu net mensuel (CAD, facultatif)</string>
+    <string name="personal_income_baseline_hint">Sert seulement à personnaliser les conseils. Ne modifie pas votre budget et ne prouve pas que des liquidités sont disponibles.</string>
+    <string name="personal_income_baseline_field">Revenu de référence</string>
+    <string name="personal_save_income_baseline">Enregistrer le revenu</string>
     <string name="personal_save_plan">Enregistrer le budget</string>
     <string name="personal_tab_log">Journal</string>
     <string name="personal_tab_budgets">Budgets</string>
@@ -106,4 +110,11 @@
   <string name="home_payday_today">Jour de paie</string>
   <string name="home_days_to_payday">Paie dans %1$d j</string>
   <string name="home_days_left_short">Reste %1$d j</string>
+    <string name="personal_purchase_cash_shortfall">Cet achat dépasse les liquidités estimées après les engagements protégés. Vérifiez les soldes avant de dépenser.</string>
+    <string name="personal_budget_cash_capped">Estimation budgétaire limitée par les liquidités récemment rapprochées et les engagements connus.</string>
+    <string name="personal_purchase_enter_price">Entrez un prix pour visualiser calmement son effet sur le coussin du jour.</string>
+    <string name="personal_purchase_exact_cents">Entrez un prix avec au plus deux décimales.</string>
+    <string name="personal_purchase_zero_shame">Simulation sans jugement avant d’acheter.</string>
+    <string name="personal_purchase_bucket_over" formatted="false">Cela respecte votre budget mensuel, mais fait un peu dépasser %1$s — vous pouvez toujours rééquilibrer.</string>
+    <string name="personal_purchase_plan_shortfall" formatted="false">Cela dépasse votre coussin mensuel restant de %1$s. Une pause de 24 h pourrait être utile.</string>
 </resources>

@@ -641,7 +641,7 @@ fun SmartDropSheet(
                                         text = if (summary.failedCount > 0) {
                                             "Successful items were saved; nothing failed was overwritten."
                                         } else {
-                                            "+${summary.totalTokensEarned} Spark Tokens earned • Zero manual input"
+                                            stringResource(R.string.ui_smart_drop_atomic_saved)
                                         },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
@@ -712,12 +712,11 @@ fun SmartDropSheet(
                         }
                     }
 
-                    val latestBatch = smartDropHistory.firstOrNull()
+                    val latestBatch = smartDropHistory.firstOrNull { it.atomicReceipt && it.id == smartDropState.plan.operationId }
                     if (latestBatch != null) {
                         OutlinedButton(
                             onClick = {
                                 onUndoBatch(latestBatch)
-                                onReset()
                             },
                             enabled = undoingBatchId == null,
                             shape = RoundedCornerShape(14.dp),
@@ -901,7 +900,7 @@ private fun SmartDropHistoryCard(
                     Spacer(Modifier.width(8.dp))
                     OutlinedButton(
                         onClick = { onUndoBatch(batch) },
-                        enabled = undoingBatchId == null,
+                        enabled = undoingBatchId == null && batch.atomicReceipt,
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier

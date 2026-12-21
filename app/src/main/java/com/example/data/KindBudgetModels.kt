@@ -146,7 +146,11 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
+    // Legacy Firestore field name retained for older clients: this is the fallback monthly plan/budget,
+    // not evidence of actual income.
     val monthlyIncome: Double = 0.0,
+    // Optional member-entered monthly take-home income estimate used for personalization only.
+    val incomeBaselineMonthly: Double = 0.0,
     val sparkTokens: Long = 25L,
     val totalTokensEarned: Long = 25L,
     val totalImpulseSaved: Double = 0.0,
@@ -243,11 +247,20 @@ data class SpendTransaction(
     val taxCategory: String? = null,
     val accountId: String? = null,
     val accountBalanceDeltaCents: Long? = null,
+    val linkedDebtId: String? = null,
+    /** Portion of the payment reducing the recorded balance; absent on legacy full-balance payments. */
+    val debtBalanceReductionCents: Long? = null,
+    val transferToAccountId: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun parsedMoodTag(): MoodTag = MoodTag.fromRaw(moodTag)
     fun parsedEntryType(): TransactionEntryType = TransactionEntryType.fromRaw(entryType)
+
+    /** Legacy payment rows cannot be safely reversed because the other party was not recorded. */
+    fun isLinkedPayment(): Boolean = linkedDebtId != null || transferToAccountId != null ||
+        (parsedEntryType() == TransactionEntryType.TRANSFER && title.startsWith("Card payment:")) ||
+        note == "Logged from Debt Plan"
 }
 
 @Keep
@@ -315,6 +328,9 @@ data class DebtItem(
     val minimumPayment: Double = 35.0,
     val dueDayOfMonth: Long = 15L,
     val paidOff: Boolean = false,
+    /** Actual dates from the latest statement, not inferred calendar-month dates. */
+    val statementClosedEpochDay: Long? = null,
+    val statementDueEpochDay: Long? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -376,6 +392,7 @@ enum class CoachActionType {
     IMPULSE_PAUSE,
     SAVINGS_DEPOSIT,
     UPDATE_BUCKET_LIMIT,
+    // Legacy serialized action name; it updates incomeBaselineMonthly, not the fallback monthly plan.
     UPDATE_MONTHLY_BUDGET;
 
     companion object {

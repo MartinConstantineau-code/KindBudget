@@ -64,7 +64,8 @@ object AdhdTaxRadarEngine {
         val today = Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault()).toLocalDate()
 
         // 1. User-tracked Free Trials & Recurring Bills (monthly bills auto-reset each new month)
-        reminders.filter { !it.isHandledForMonth(monthKey) }.forEach { rem ->
+        val owedBillIds = com.example.finance.PersonalCashPlan.unhandledBills(reminders, transactions, nowMillis).map { it.id }.toSet()
+        reminders.filter { if (it.isFreeTrial) !it.isHandledForMonth(monthKey) else it.id in owedBillIds }.forEach { rem ->
             val billDue = PaydayObligations.dueDate(YearMonth.from(today), rem.dueDayOfMonth.coerceIn(1L, 31L).toInt())
             val daysLeft = if (rem.isFreeTrial && rem.trialEndMillis > 0L) {
                 val diff = rem.trialEndMillis - nowMillis
@@ -74,7 +75,7 @@ object AdhdTaxRadarEngine {
             }
             val soon = daysLeft <= 5
             val label = when {
-                rem.isFreeTrial && daysLeft == 0 -> "Free trial ends today — cancel or keep mindfully"
+                rem.isFreeTrial && daysLeft == 0 -> "Free trial end date reached — verify status"
                 rem.isFreeTrial -> "Free trial ends in ${daysLeft}d — decide before auto-charge"
                 billDue < today -> "Earlier due date this month — verify whether still unpaid"
                 daysLeft == 0 -> "Renews today — gentle heads-up"
@@ -96,16 +97,23 @@ object AdhdTaxRadarEngine {
 
         // 2. Upcoming Debt Due Dates (within 10 days)
         debts.filter { !it.paidOff }.forEach { debt ->
-            val daysLeft = PaydayObligations.daysUntilNextDue(today, debt.dueDayOfMonth.coerceIn(1L, 31L).toInt())
-            if (daysLeft <= 10) {
+            val assessment = com.example.finance.PersonalCashPlan.debtMinimum(debt, transactions, nowMillis)
+            val minimum = assessment?.remainingCents
+            val due = assessment?.due ?: PaydayObligations.dueDate(YearMonth.from(today), debt.dueDayOfMonth.coerceIn(1L, 31L).toInt())
+            val daysLeft = ChronoUnit.DAYS.between(today, due).toInt().coerceAtLeast(0)
+            if (daysLeft <= 10 && (minimum == null || minimum > 0 || debt.minimumPayment <= 0.0)) {
                 alerts.add(
                     RadarAlert(
                         id = "debt_${debt.id}",
                         title = "${debt.name} (Min Pay)",
-                        amount = if (debt.minimumPayment > 0.0) debt.minimumPayment else debt.currentBalance,
+                        amount = minimum?.let { com.example.finance.BudgetMoney.dollars(it) } ?: 0.0,
                         daysUntil = daysLeft,
-                        subtitle = if (daysLeft == 0) {
-                            "Due today — log payment to avoid late fee"
+                        subtitle = if (assessment?.refreshNeeded == true) {
+                            "Review your latest statement and any outstanding payment"
+                        } else if (assessment?.statementBased != true) {
+                            "Estimated due date — verify your statement"
+                        } else if (daysLeft == 0) {
+                            "Payment due date reached — verify whether still unpaid"
                         } else {
                             "Due in ${daysLeft}d — calm reminder before due date"
                         },
@@ -119,18 +127,28 @@ object AdhdTaxRadarEngine {
 
         // 3. Local On-Device Pattern Detection from Transaction History (expenses only)
         val trackedNames = reminders.map { normalizeName(it.name) }.toSet()
+        val lookback = nowMillis - TimeUnit.DAYS.toMillis(120)
         val grouped = transactions
-            .filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
+            .filter { it.parsedEntryType() == TransactionEntryType.EXPENSE && it.amount.isFinite() && it.amount > 0 &&
+                it.occurredAtMillis in lookback..nowMillis }
             .groupBy { normalizeName(it.title) }
         var detectedCount = 0
 
         grouped.forEach { (normKey, list) ->
             if (normKey.isBlank() || trackedNames.contains(normKey)) return@forEach
-            val avgAmount = list.map { it.amount }.average()
-            val similarAmounts = list.size >= 2 && list.all { abs(it.amount - avgAmount) <= maxOf(3.0, avgAmount * 0.15) }
+            val amountCents = list.mapNotNull { tx -> runCatching { com.example.finance.BudgetMoney.cents(tx.amount) }.getOrNull() }
+            if (amountCents.size != list.size) return@forEach
+            val avgAmountCents = amountCents.fold(0L) { sum, cents -> Math.addExact(sum, cents) } / amountCents.size
+            val avgAmount = com.example.finance.BudgetMoney.dollars(avgAmountCents)
+            val toleranceCents = maxOf(300L, avgAmountCents * 15L / 100L)
+            val similarAmounts = list.size >= 2 && amountCents.all { abs(it - avgAmountCents) <= toleranceCents }
+            val dates = list.map { Instant.ofEpochMilli(it.occurredAtMillis).atZone(ZoneId.systemDefault()).toLocalDate() }.distinct().sorted()
+            val intervals = dates.zipWithNext { a, b -> ChronoUnit.DAYS.between(a, b) }
+            val regular = intervals.size >= 2 && listOf(7L, 14L, 30L).any { cadence ->
+                intervals.all { kotlin.math.abs(it - cadence) <= (if (cadence == 30L) 3L else 1L) }
+            }
             val matchesKeyword = subscriptionKeywords.any { kw -> normKey.contains(kw) }
-
-            if (similarAmounts || matchesKeyword) {
+            if (similarAmounts && regular && (matchesKeyword || dates.size >= 3)) {
                 detectedCount++
                 val sample = list.first()
                 val subtitle = if (similarAmounts) {
@@ -158,7 +176,11 @@ object AdhdTaxRadarEngine {
                 .thenByDescending { it.amount }
         )
 
-        val monthlyTotal = reminders.filter { !it.isHandledForMonth(monthKey) }.sumOf { it.amount }
+        val monthlyTotal = runCatching {
+            com.example.finance.BudgetMoney.dollars(
+                com.example.finance.BudgetMoney.sum(reminders.filter { !it.isFreeTrial }.map { it.amount })
+            )
+        }.getOrDefault(Double.NaN)
         val urgentCount = sorted.count { it.needsAttentionSoon }
 
         return AdhdTaxRadarSummary(
@@ -170,5 +192,6 @@ object AdhdTaxRadarEngine {
     }
 
     private fun normalizeName(raw: String): String =
-        raw.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim()
+        java.text.Normalizer.normalize(raw.lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFKD)
+            .replace(Regex("""\p{M}"""), "").replace(Regex("""[^\p{L}\p{N} ]"""), "").trim()
 }

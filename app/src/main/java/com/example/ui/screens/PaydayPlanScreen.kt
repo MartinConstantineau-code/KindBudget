@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.FinancialSyncStatus
 import com.example.data.PaydayPlanRepository
 import com.example.data.PaydayPlanState
 import com.example.data.RegisteredFinanceRepository
@@ -54,7 +55,7 @@ private val investments = listOf(PaydayAllocation.TFSA, PaydayAllocation.FHSA, P
 @Composable
 fun PaydayPlanScreen(state: KindBudgetUiState.Ready, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val userId = state.profile.userId
-    val today = LocalDate.now()
+    val today = com.example.finance.PersonalCashPlan.date(state.asOfMillis)
     val context = LocalContext.current
     val repository = remember(context, userId) { PaydayPlanRepository(context, userId) }
     val registeredRepository = remember(context, userId) { RegisteredFinanceRepository(context, userId) }
@@ -105,8 +106,11 @@ fun PaydayPlanScreen(state: KindBudgetUiState.Ready, onBack: () -> Unit, modifie
     fun startEdit(existing: PaydayPlan?) {
         baseEditToken = saved?.editToken
         startText = (existing?.start ?: today).toString()
-        throughText = existing?.through?.toString().orEmpty()
-        cashText = existing?.cashCents?.let(::paydayAmountInput).orEmpty()
+        val nextPayday = if (state.scheduleSyncStatus == FinancialSyncStatus.CONFIRMED)
+            com.example.data.findNextPayday(state.schedules, state.asOfMillis) else null
+        val suggestedThrough = nextPayday?.daysUntil?.takeIf { it in 1..62 }?.let { today.plusDays(it.toLong() - 1) }
+        throughText = (existing?.through ?: suggestedThrough)?.toString().orEmpty()
+        cashText = (existing?.cashCents ?: state.cashPosition.openingSpendableCents?.coerceAtLeast(0))?.let(::paydayAmountInput).orEmpty()
         amounts = PaydayAllocation.entries.map { existing?.amount(it)?.takeIf { cents -> cents != 0L }?.let(::paydayAmountInput).orEmpty() }
         investmentsOpen = existing?.let { plan -> investments.any { plan.amount(it) > 0L } } ?: false
         referencesOpen = false
@@ -150,15 +154,12 @@ fun PaydayPlanScreen(state: KindBudgetUiState.Ready, onBack: () -> Unit, modifie
         val month = YearMonth.from(today)
         val bills = state.reminders.filter { !it.isFreeTrial }.mapNotNull { reminder ->
             val cents = existingAmountCents(reminder.amount) ?: return@mapNotNull null
-            val handled = runCatching { YearMonth.parse(reminder.lastHandledMonthKey) }.getOrNull()
-                ?: month.takeIf { reminder.handled && reminder.lastHandledMonthKey.isBlank() }
+            val handled = month.takeIf { state.upcomingBillsThisMonth.none { bill -> bill.id == reminder.id } }
+                ?: runCatching { YearMonth.parse(reminder.lastHandledMonthKey) }.getOrNull()
             RecurringObligation(reminder.id, reminder.name, ObligationKind.BILL, reminder.dueDayOfMonth.toInt(), cents, listOfNotNull(handled).toSet())
         }
-        val debts = state.debts.filter { !it.paidOff && it.currentBalance > 0 }.mapNotNull { debt ->
-            val cents = existingAmountCents(minOf(debt.minimumPayment, debt.currentBalance)) ?: return@mapNotNull null
-            RecurringObligation(debt.id, debt.name, ObligationKind.DEBT_MINIMUM, debt.dueDayOfMonth.toInt(), cents)
-        }
-        PaydayObligations.references(today, through, bills + debts)
+        (PaydayObligations.references(today, through, bills) +
+            com.example.finance.PersonalCashPlan.debtReferences(state.debts, state.transactions, state.asOfMillis, through)).sortedBy { it.date }
     } else emptyList()
 
     fun write(action: suspend () -> Unit, successNotice: Int) {

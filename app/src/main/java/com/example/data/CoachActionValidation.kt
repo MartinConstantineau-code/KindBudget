@@ -44,7 +44,7 @@ data class CoachConfirmation(
         require(proposedCategory.isNotBlank() && proposedCategory.length <= 40)
         require(target.id.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
         require(target.name.isNotBlank() && target.name.length <= (if (type == CoachActionType.SAVINGS_DEPOSIT) 60 else 40))
-        if (type == CoachActionType.UPDATE_MONTHLY_BUDGET) require(target.id == "monthlyIncome")
+        if (type == CoachActionType.UPDATE_MONTHLY_BUDGET) require(target.id == "incomeBaselineMonthly")
         if (type in listOf(CoachActionType.SAVINGS_DEPOSIT, CoachActionType.UPDATE_BUCKET_LIMIT, CoachActionType.UPDATE_MONTHLY_BUDGET)) {
             require(requireNotNull(target.expectedCents) >= 0)
         }

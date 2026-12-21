@@ -34,11 +34,8 @@ fun resolveCoachAction(
         CoachActionType.UPDATE_BUCKET_LIMIT -> uniqueCoachTarget(state.budgets.map {
             CoachTarget(it.id, it.name, exactStoredCoachCents(it.monthlyLimit))
         }, action.title)?.takeIf { it.name.equals(action.categoryName, ignoreCase = true) }
-        CoachActionType.UPDATE_MONTHLY_BUDGET -> {
-            // The custom category plan is not the monthly income baseline.
-            if (state.budgets.isNotEmpty()) null else
-                CoachTarget("monthlyIncome", "Monthly income", exactStoredCoachCents(state.profile.monthlyIncome))
-        }
+        CoachActionType.UPDATE_MONTHLY_BUDGET ->
+            CoachTarget("incomeBaselineMonthly", "Monthly income", exactStoredCoachCents(state.profile.incomeBaselineMonthly))
     } ?: return null
     val chosenAccount = if (action.type == CoachActionType.LOG_SPEND) selectedAccount else null
     return runCatching {

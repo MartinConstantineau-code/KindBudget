@@ -138,6 +138,7 @@ fun RewardsVaultScreen(
     ) -> Unit,
     onToggleReserveBills: (Boolean) -> Unit,
     onUpdateMonthlyIncome: (Double) -> Unit,
+    onUpdateIncomeBaseline: (Double) -> Unit,
     onUpdateDefaultCoolingHours: (Long) -> Unit,
     onToggleGentleReminders: (Boolean) -> Unit,
     onSendTestReminder: () -> Unit,
@@ -162,6 +163,9 @@ fun RewardsVaultScreen(
     val profile = state.profile
     var incomeInput by remember(profile.monthlyIncome) {
         mutableStateOf(if (profile.monthlyIncome > 0) java.math.BigDecimal.valueOf(profile.monthlyIncome).stripTrailingZeros().toPlainString().replace('.', java.text.DecimalFormatSymbols.getInstance().decimalSeparator) else "")
+    }
+    var incomeBaselineInput by remember(profile.incomeBaselineMonthly) {
+        mutableStateOf(if (profile.incomeBaselineMonthly > 0) java.math.BigDecimal.valueOf(profile.incomeBaselineMonthly).stripTrailingZeros().toPlainString().replace('.', java.text.DecimalFormatSymbols.getInstance().decimalSeparator) else "")
     }
     val taxPercentSliderState = rememberSliderState(
         value = profile.taxSetAsidePercent.toFloat().coerceIn(0f, 60f),
@@ -692,6 +696,30 @@ fun RewardsVaultScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) { Text(stringResource(R.string.personal_save_plan)) }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val parsedBaseline = if (incomeBaselineInput.isBlank()) 0.0 else parseCanadianAmount(incomeBaselineInput)
+                            val validBaseline = parsedBaseline != null && parsedBaseline.isFinite() && parsedBaseline in 0.0..10_000_000.0
+                            Text(stringResource(R.string.personal_income_baseline_title), style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.personal_income_baseline_hint), style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(
+                                value = incomeBaselineInput,
+                                onValueChange = { incomeBaselineInput = it },
+                                label = { Text(stringResource(R.string.personal_income_baseline_field)) },
+                                isError = !validBaseline,
+                                supportingText = { if (!validBaseline) Text(stringResource(R.string.personal_invalid_budget)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                enabled = validBaseline && parsedBaseline != profile.incomeBaselineMonthly,
+                                onClick = { parsedBaseline?.let(onUpdateIncomeBaseline) },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) { Text(stringResource(R.string.personal_save_income_baseline)) }
                         }
 
                         Row(

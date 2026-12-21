@@ -60,8 +60,10 @@ class CoachAuditRegressionTest {
         assertNull(resolveCoachAction(valid.copy(isUser = true), ready))
         val nonConfirmed = FinancialSyncStatus.entries.first { it != FinancialSyncStatus.CONFIRMED }
         assertNull(resolveCoachAction(valid, ready.copy(syncStatus = nonConfirmed)))
-        assertNull(resolveCoachAction(card(CoachActionType.UPDATE_MONTHLY_BUDGET, "Monthly plan", 2000.0, "Monthly Plan"), ready))
-        assertNotNull(resolveCoachAction(card(CoachActionType.UPDATE_MONTHLY_BUDGET, "Monthly plan", 2000.0, "Monthly Plan"), state()))
+        val incomeBaseline = requireNotNull(resolveCoachAction(
+            card(CoachActionType.UPDATE_MONTHLY_BUDGET, "Monthly income", 2000.0, "Monthly Income"), ready))
+        assertEquals("incomeBaselineMonthly", incomeBaseline.target.id)
+        assertEquals(0L, incomeBaseline.target.expectedCents)
     }
 
     @Test fun rejectMultipleMalformedAndNonFinalActionTags() {

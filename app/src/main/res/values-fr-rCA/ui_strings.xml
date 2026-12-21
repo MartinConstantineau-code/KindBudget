@@ -320,12 +320,10 @@
     <string name="ui_debt_apr_min_format" formatted="false">%1$.1f %% TAP • Min %2$s</string>
     <string name="ui_debt_crushed_format" formatted="false">%1$d %% remboursé</string>
     <string name="ui_debt_zero_balance_done" formatted="false">Solde zéro — bravo!</string>
-    <string name="ui_debt_due_today_format" formatted="false">Échéance le %1$s (aujourd’hui)</string>
-    <string name="ui_debt_due_in_days_format" formatted="false">Échéance le %1$s (dans %2$d j)</string>
     <string name="ui_debt_pay_title" formatted="false">Payer %1$s</string>
     <string name="ui_debt_pay_subtitle" formatted="false">Restant : %1$s • Min : %2$s</string>
     <string name="ui_debt_pay_confirm" formatted="false">Enregistrer (+25 jetons)</string>
-    <string name="ui_debt_pay_exceeds_balance" formatted="false">Le paiement ne peut pas dépasser le solde restant.</string>
+    <string name="ui_debt_pay_exceeds_balance" formatted="false">La réduction ne peut pas dépasser le solde enregistré restant.</string>
     <string name="ui_debt_from_account_label" formatted="false">Payer depuis un compte (facultatif)</string>
     <string name="ui_debt_no_account" formatted="false">Dette seulement</string>
     <string name="ui_debt_also_budget_label" formatted="false">Compter aussi dans une catégorie du budget</string>
@@ -358,6 +356,7 @@
     <string name="ui_acct_type_credit_card" formatted="false">Carte de crédit</string>
     <string name="ui_acct_type_savings" formatted="false">Épargne</string>
     <string name="ui_acct_type_cash" formatted="false">Comptant</string>
+    <string name="ui_acct_credit_signed_hint">Utilisez un montant négatif seulement si l’émetteur vous doit un crédit.</string>
     <string name="ui_acct_balance_owed" formatted="false">Solde dû actuel ($)</string>
     <string name="ui_acct_balance_current" formatted="false">Solde actuel ($)</string>
     <string name="ui_acct_match_title" formatted="false">Ajuster %1$s</string>
@@ -416,4 +415,47 @@
     <string name="notif_fallback_title" formatted="false">Petit suivi KindBudget</string>
     <string name="notif_fallback_body" formatted="false">Aucune pression — touchez quand vous avez un moment calme.</string>
     <string name="notif_recurring_auto_note" formatted="false">Journalisé automatiquement (%1$s)</string>
+    <string name="ui_debt_statement_refresh">Vérifier le dernier relevé</string>
+    <string name="ui_debt_statement_due">Relevé dû le %1$s</string>
+    <string name="ui_debt_due_estimate">Échéance estimée — vérifier le relevé</string>
+    <string name="ui_debt_record_statement">Mettre à jour le relevé</string>
+    <string name="ui_debt_min_remaining">Minimum restant à réserver : %1$s</string>
+    <string name="ui_debt_split_payment">Une partie du paiement ne réduit pas le solde suivi</string>
+    <string name="ui_debt_balance_reduction">Montant réduisant le solde ($)</string>
+    <string name="ui_debt_split_hint">Utilisez le paiement complet si les intérêts et frais sont déjà inclus dans le solde suivi; sinon, indiquez la réduction réelle du solde.</string>
+    <string name="ui_debt_statement_hint">Utilisez les dates et le minimum du dernier relevé. Les paiements antérieurs ne sont pas déduits par supposition. Dates : AAAA-MM-JJ.</string>
+    <string name="ui_debt_statement_closed">Date de clôture du relevé</string>
+    <string name="ui_debt_statement_due_input">Date d’échéance du paiement</string>
+    <string name="ui_debt_statement_minimum">Minimum du relevé ($)</string>
+    <string name="ui_smart_drop_atomic_saved">Toutes les modifications sélectionnées sont enregistrées ensemble.</string>
+    <string name="ui_recurring_radar_match_warning" formatted="false">Radar suit aussi %1$s. La journalisation automatique ne vérifie pas le paiement — examinez la facture Radar avant de la marquer comme réglée, sinon elle pourrait être réservée deux fois.</string>
+    <string name="ui_recurring_auto_logged_count" formatted="false">Éléments prévus journalisés à temps : %1$d</string>
+    <string name="ui_recurring_manual_note" formatted="false">Journalisé depuis une règle récurrente</string>
+    <string name="ui_recurring_scheduled" formatted="false">%1$s planifié (%2$s).</string>
+    <string name="ui_impulse_allocation_unconfirmed" formatted="false">L’achat peut être évité, mais l’argent disponible n’est pas confirmé; aucune allocation d’épargne ne sera enregistrée.</string>
+    <string name="ui_impulse_allocation_recorded" formatted="false">Allocation enregistrée dans %1$s. Aucun argent n’a été transféré.</string>
+    <string name="ui_impulse_expense_avoided" formatted="false">Achat évité — dépense estimée évitée, pas un dépôt.</string>
+    <string name="ui_impulse_allocation_affirmation" formatted="false">Un achat mis en pause devient une allocation intentionnelle.</string>
+    <string name="braindump_title" formatted="false">Décharge vocale</string>
+    <string name="braindump_subtitle" formatted="false">Parlez naturellement (ex. « 6 50 matcha glacé ») — KindBudget nettoie les mots, prix et catégories.</string>
+    <string name="braindump_close_cd" formatted="false">Fermer la décharge vocale</string>
+    <string name="braindump_speech_prompt" formatted="false">Dites vos achats (ex. 6 50 matcha glacé)…</string>
+    <string name="braindump_mic_unavailable" formatted="false">La dictée vocale n’est pas disponible sur cet appareil — l’écriture fonctionne très bien aussi!</string>
+    <string name="braindump_other_matches" formatted="false">Autres interprétations vocales (touchez pour choisir) :</string>
+    <string name="braindump_sorting_title" formatted="false">Tri de vos dépenses…</string>
+    <string name="braindump_sorting_subtitle" formatted="false">Nettoyage des mots, correction des prix et correspondance des catégories</string>
+    <string name="braindump_saving_title" formatted="false">Enregistrement des entrées révisées…</string>
+    <string name="braindump_saving_subtitle" formatted="false">Gardez ce panneau ouvert pendant que KindBudget confirme un seul lot atomique</string>
+    <string name="braindump_cleaned_sorted" formatted="false">Nettoyé et trié</string>
+    <string name="braindump_ready_count" formatted="false">Prêt à journaliser (%1$d)</string>
+    <string name="braindump_tap_pencil" formatted="false">Touchez le crayon pour ajuster</string>
+    <string name="braindump_category_bucket" formatted="false">Catégorie</string>
+    <string name="braindump_mood_tag" formatted="false">État d’esprit</string>
+    <string name="braindump_edit_cd" formatted="false">Modifier %1$s</string>
+    <string name="braindump_remove_cd" formatted="false">Retirer %1$s</string>
+    <string name="braindump_log_entries" formatted="false">Journaliser %1$d (+%2$d étincelles)</string>
+    <string name="mood_planned" formatted="false">Prévu</string>
+    <string name="mood_essential" formatted="false">Essentiel</string>
+    <string name="mood_treat" formatted="false">Plaisir</string>
+    <string name="mood_impulse" formatted="false">Impulsion</string>
 </resources>

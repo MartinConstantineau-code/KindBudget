@@ -61,22 +61,23 @@ object CsvExportUtils {
         val deductibleTxs = transactions.filter {
             it.parsedEntryType() == TransactionEntryType.EXPENSE && it.isTaxDeductible
         }
-        val preTaxIncomeTotal = transactions
+        val preTaxIncomeCents = com.example.finance.BudgetMoney.sum(transactions
             .filter { it.parsedEntryType() == TransactionEntryType.INCOME && it.isPreTaxIncome }
-            .sumOf { it.amount }
-        if (deductibleTxs.isNotEmpty() || preTaxIncomeTotal > 0.0) {
-            val totalDeductible = deductibleTxs.sumOf { it.amount }
-            val estReserve = preTaxIncomeTotal * (taxSetAsidePercent / 100.0)
+            .map { it.amount })
+        if (deductibleTxs.isNotEmpty() || preTaxIncomeCents > 0L) {
+            val totalDeductibleCents = com.example.finance.BudgetMoney.sum(deductibleTxs.map { it.amount })
+            val reserveCents = com.example.finance.BudgetMoney.reserve(preTaxIncomeCents, taxSetAsidePercent)
             sb.appendLine()
             sb.appendLine("Section,Tax Metric,Amount (CAD)")
-            sb.appendLine("Tax Summary,Total Expenses Flagged for Tax Review,${"%.2f".format(Locale.US, totalDeductible)}")
-            sb.appendLine("Tax Summary,Total Untaxed Income Logged,${"%.2f".format(Locale.US, preTaxIncomeTotal)}")
-            sb.appendLine("Tax Summary,Planning Tax Reserve (${"%.0f".format(Locale.US, taxSetAsidePercent)}%),${"%.2f".format(Locale.US, estReserve)}")
+            sb.appendLine("Tax Summary,Total Expenses Flagged for Tax Review,${"%.2f".format(Locale.US, com.example.finance.BudgetMoney.dollars(totalDeductibleCents))}")
+            sb.appendLine("Tax Summary,Total Untaxed Income Logged,${"%.2f".format(Locale.US, com.example.finance.BudgetMoney.dollars(preTaxIncomeCents))}")
+            sb.appendLine("Tax Summary,Planning Tax Reserve (${"%.0f".format(Locale.US, taxSetAsidePercent)}%),${"%.2f".format(Locale.US, com.example.finance.BudgetMoney.dollars(reserveCents))}")
             deductibleTxs.groupBy { it.taxCategory?.takeIf { c -> c.isNotBlank() } ?: "Uncategorized" }
                 .entries
-                .sortedByDescending { it.value.sumOf { tx -> tx.amount } }
+                .sortedByDescending { it.value.fold(0L) { sum, tx -> sum + com.example.finance.BudgetMoney.cents(tx.amount) } }
                 .forEach { (cat, list) ->
-                    sb.appendLine("Tax Review Category,${escapeCsv(cat)},${"%.2f".format(Locale.US, list.sumOf { it.amount })}")
+                    val categoryCents = com.example.finance.BudgetMoney.sum(list.map { it.amount })
+                    sb.appendLine("Tax Review Category,${escapeCsv(cat)},${"%.2f".format(Locale.US, com.example.finance.BudgetMoney.dollars(categoryCents))}")
                 }
         }
 

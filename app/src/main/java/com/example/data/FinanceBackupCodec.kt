@@ -90,10 +90,10 @@ internal enum class BackupCollection(val path: String, val required: Set<String>
     RECURRING_RULES("recurringRules", setOf("title", "amount", "entryType", "categoryId", "categoryName", "accountId", "cadence", "nextDueAtMillis", "autoLogEnabled", "active", "lastLoggedPeriodKey"),
         setOf("anchorDayOfMonth")),
     TRANSACTIONS("transactions", setOf("title", "amount", "categoryId", "categoryName", "moodTag", "occurredAtMillis"),
-        setOf("note", "entryType", "isPreTaxIncome", "isTaxDeductible", "taxCategory", "accountId", "accountBalanceDeltaCents")),
+        setOf("note", "entryType", "isPreTaxIncome", "isTaxDeductible", "taxCategory", "accountId", "accountBalanceDeltaCents", "linkedDebtId", "transferToAccountId", "debtBalanceReductionCents")),
     SAVINGS("savingsGoals", setOf("name", "iconKey", "targetAmount", "currentAmount", "highestMilestonePct"),
         setOf("targetDateMillis")),
-    DEBTS("debts", setOf("name", "originalBalance", "currentBalance", "aprPercent", "minimumPayment", "dueDayOfMonth", "paidOff")),
+    DEBTS("debts", setOf("name", "originalBalance", "currentBalance", "aprPercent", "minimumPayment", "dueDayOfMonth", "paidOff"), setOf("statementClosedEpochDay", "statementDueEpochDay")),
     REMINDERS("reminders", setOf("name", "amount", "dueDayOfMonth", "isFreeTrial", "trialEndMillis", "handled"), setOf("lastHandledMonthKey")),
     REGISTERED_ACCOUNTS("registeredFinance", setOf("recordType", "name", "type")),
     REGISTERED_ENTRIES("registeredFinance", setOf("recordType", "type", "accountId", "kind", "amountCents", "date")),
@@ -110,7 +110,7 @@ internal data class BackupRecord(val collection: BackupCollection, val id: Strin
         require(fields.keys.containsAll(collection.requiredFields) && collection.allowedFields.containsAll(fields.keys))
         require(fields.values.all { it == null || it is String || it is Boolean || (it is Number && it.toDouble().isFinite()) })
         require(fields.all { (key, value) -> when (key) {
-            "createdAt", "updatedAt", "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents", "dateDay", "revision", "lastReconciledAtMillis", "nextDueAtMillis" ->
+            "createdAt", "updatedAt", "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents", "dateDay", "revision", "lastReconciledAtMillis", "nextDueAtMillis", "anchorDayOfMonth", "debtBalanceReductionCents", "statementClosedEpochDay", "statementDueEpochDay" ->
                 value is Number && value.toDouble() == value.toLong().toDouble() && value.toLong() >= 0L
             "accountBalanceDeltaCents" ->
                 value is Number && value.toDouble() == value.toLong().toDouble() && kotlin.math.abs(value.toLong()) <= 1_000_000_000L
@@ -119,12 +119,12 @@ internal data class BackupRecord(val collection: BackupCollection, val id: Strin
             "monthlyLimit", "amount", "targetAmount", "currentAmount", "originalBalance", "currentBalance", "minimumPayment", "aprPercent", "creditLimit" ->
                 value is Number && value.toDouble() >= 0.0
             "isPreTaxIncome", "isTaxDeductible", "paidOff", "isFreeTrial", "handled", "reviewed", "defaultAccount", "autoLogEnabled", "active" -> value is Boolean
-            else -> (value == null && key in setOf("note", "taxCategory")) || (value is String && value.length <= 200)
+            else -> (value == null && key in setOf("note", "taxCategory", "accountId")) || (value is String && value.length <= 200)
         } })
         if (collection == BackupCollection.CASH_ACCOUNTS) {
             require(fields["accountType"] in setOf("CHEQUING", "CREDIT_CARD", "SAVINGS", "CASH"))
             require((fields["creditLimit"] as Number).toDouble() <= 10_000_000.0)
-            if (fields["accountType"] == "CREDIT_CARD") require((fields["balance"] as Number).toDouble() >= 0.0)
+            // CREDIT_CARD balances are signed: positive is debt and negative is an issuer credit.
         }
         if (collection == BackupCollection.RECURRING_RULES) {
             require(fields["entryType"] in setOf("EXPENSE", "REFUND", "INCOME"))
@@ -142,6 +142,18 @@ internal data class BackupRecord(val collection: BackupCollection, val id: Strin
             require((fields["amountCents"] as Number).toLong() in 1L..1_000_000_000L)
             require((fields["revision"] as Number).toLong() in 1L..1_000_000_000L)
             require((fields["editToken"] as String).matches(Regex("[a-f0-9]{32}")))
+        }
+        if (collection == BackupCollection.DEBTS) {
+            val closed = (fields["statementClosedEpochDay"] as? Number)?.toLong()
+            val due = (fields["statementDueEpochDay"] as? Number)?.toLong()
+            require((closed == null) == (due == null))
+            if (closed != null && due != null) require(closed >= 10957L && due > closed && due <= closed + 90)
+        }
+        if (collection == BackupCollection.TRANSACTIONS && "debtBalanceReductionCents" in fields) {
+            require(!((fields["linkedDebtId"] as? String).isNullOrBlank()))
+            com.example.finance.PersonalCashPlan.debtReductionCents(
+                com.example.finance.BudgetMoney.positiveCents((fields["amount"] as Number).toDouble()),
+                (fields.getValue("debtBalanceReductionCents") as Number).toLong())
         }
         if (collection.registered) {
             require(!id.startsWith("room_"))

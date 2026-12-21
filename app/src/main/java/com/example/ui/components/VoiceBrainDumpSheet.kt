@@ -88,6 +88,8 @@ fun VoiceBrainDumpSheet(
     )
     val scrollState = rememberScrollState()
     val extended = LocalKindBudgetColors.current
+    val speechPrompt = stringResource(R.string.braindump_speech_prompt)
+    val micUnavailableHint = stringResource(R.string.braindump_mic_unavailable)
 
     var transcript by remember { mutableStateOf("") }
     var voiceAlternatives by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -105,6 +107,10 @@ fun VoiceBrainDumpSheet(
     }
 
     LaunchedEffect(brainDumpState) {
+        if (brainDumpState is BrainDumpUiState.Completed) {
+            onReset()
+            onDismiss()
+        }
         if (brainDumpState is BrainDumpUiState.Parsed) {
             editableDrafts.clear()
             editableDrafts.addAll(brainDumpState.drafts)
@@ -146,12 +152,12 @@ fun VoiceBrainDumpSheet(
             )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Say your purchases (e.g. 6 50 iced matcha)...")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, speechPrompt)
         }
         try {
             voiceLauncher.launch(intent)
         } catch (_: Exception) {
-            micHint = "Voice dictation isn't available on this device — typing works great too!"
+            micHint = micUnavailableHint
         }
     }
 
@@ -164,8 +170,10 @@ fun VoiceBrainDumpSheet(
 
     ModalBottomSheet(
         onDismissRequest = {
-            onReset()
-            onDismiss()
+            if (brainDumpState !is BrainDumpUiState.Saving) {
+                onReset()
+                onDismiss()
+            }
         },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
@@ -187,24 +195,27 @@ fun VoiceBrainDumpSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Voice Brain-Dump",
+                        text = stringResource(R.string.braindump_title),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Speak naturally (e.g. \"6 50 ice matcha\") — KindBudget cleans words, prices & buckets.",
+                        text = stringResource(R.string.braindump_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 IconButton(
                     onClick = {
-                        onReset()
-                        onDismiss()
+                        if (brainDumpState !is BrainDumpUiState.Saving) {
+                            onReset()
+                            onDismiss()
+                        }
                     },
+                    enabled = brainDumpState !is BrainDumpUiState.Saving,
                     modifier = Modifier.testTag("brain_dump_close_button")
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close brain dump")
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.braindump_close_cd))
                 }
             }
 
@@ -224,7 +235,7 @@ fun VoiceBrainDumpSheet(
             if (voiceAlternatives.size > 1) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Other voice matches (tap to switch):",
+                        text = stringResource(R.string.braindump_other_matches),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -278,7 +289,7 @@ fun VoiceBrainDumpSheet(
                             onParse(cleaned, voiceAlternatives)
                         }
                     },
-                    enabled = transcript.isNotBlank() && brainDumpState !is BrainDumpUiState.Parsing,
+                    enabled = transcript.isNotBlank() && brainDumpState !is BrainDumpUiState.Parsing && brainDumpState !is BrainDumpUiState.Saving,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1.3f)
@@ -317,12 +328,12 @@ fun VoiceBrainDumpSheet(
                             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Sorting your expenses...",
+                                    text = stringResource(R.string.braindump_sorting_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Cleaning words, fixing prices & matching buckets",
+                                    text = stringResource(R.string.braindump_sorting_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -336,6 +347,36 @@ fun VoiceBrainDumpSheet(
                         }
                     }
                 }
+                BrainDumpUiState.Saving -> {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.braindump_saving_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = stringResource(R.string.braindump_saving_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                BrainDumpUiState.Completed -> Unit
                 is BrainDumpUiState.Error -> {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -380,7 +421,7 @@ fun VoiceBrainDumpSheet(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Cleaned & sorted",
+                                        text = stringResource(R.string.braindump_cleaned_sorted),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold
@@ -401,12 +442,12 @@ fun VoiceBrainDumpSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Ready to log (${editableDrafts.size})",
+                            text = stringResource(R.string.braindump_ready_count, editableDrafts.size),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Tap pencil to tweak",
+                            text = stringResource(R.string.braindump_tap_pencil),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -455,7 +496,7 @@ fun VoiceBrainDumpSheet(
                                     }
 
                                     Text(
-                                        text = "Category bucket",
+                                        text = stringResource(R.string.braindump_category_bucket),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -473,7 +514,7 @@ fun VoiceBrainDumpSheet(
                                     }
 
                                     Text(
-                                        text = "Mood tag",
+                                        text = stringResource(R.string.braindump_mood_tag),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -485,7 +526,7 @@ fun VoiceBrainDumpSheet(
                                             FilterChip(
                                                 selected = editMood == tag,
                                                 onClick = { editMood = tag },
-                                                label = { Text(tag.label, maxLines = 1, softWrap = false) }
+                                                label = { Text(localizedMoodTagLabel(tag), maxLines = 1, softWrap = false) }
                                             )
                                         }
                                     }
@@ -538,7 +579,7 @@ fun VoiceBrainDumpSheet(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${draft.categoryName} • ${draft.moodTag.label}",
+                                            text = "${draft.categoryName} • ${localizedMoodTagLabel(draft.moodTag)}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -562,7 +603,7 @@ fun VoiceBrainDumpSheet(
                                     ) {
                                         Icon(
                                             Icons.Rounded.Edit,
-                                            contentDescription = "Edit ${draft.title}"
+                                            contentDescription = stringResource(R.string.braindump_edit_cd, draft.title)
                                         )
                                     }
                                     IconButton(
@@ -573,7 +614,7 @@ fun VoiceBrainDumpSheet(
                                     ) {
                                         Icon(
                                             Icons.Rounded.Close,
-                                            contentDescription = "Remove ${draft.title}"
+                                            contentDescription = stringResource(R.string.braindump_remove_cd, draft.title)
                                         )
                                     }
                                 }
@@ -585,7 +626,6 @@ fun VoiceBrainDumpSheet(
                     Button(
                         onClick = {
                             onConfirmDrafts(editableDrafts.toList())
-                            onDismiss()
                         },
                         enabled = editableDrafts.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -597,7 +637,7 @@ fun VoiceBrainDumpSheet(
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Log ${editableDrafts.size} (+${editableDrafts.size * 15} Sparks)",
+                            text = stringResource(R.string.braindump_log_entries, editableDrafts.size, editableDrafts.size * 15),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -607,4 +647,12 @@ fun VoiceBrainDumpSheet(
             }
         }
     }
+}
+
+@Composable
+private fun localizedMoodTagLabel(tag: MoodTag): String = when (tag) {
+    MoodTag.PLANNED -> stringResource(R.string.mood_planned)
+    MoodTag.ESSENTIAL -> stringResource(R.string.mood_essential)
+    MoodTag.TREAT -> stringResource(R.string.mood_treat)
+    MoodTag.IMPULSE -> stringResource(R.string.mood_impulse)
 }

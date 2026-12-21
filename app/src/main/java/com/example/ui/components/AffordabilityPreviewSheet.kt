@@ -114,33 +114,53 @@ fun AffordabilityPreviewSheet(
     val taxEstimate = CanadianSalesTax.estimate(BigDecimal.valueOf(basePrice), purchaseProvince, LocalDate.now())
     val estimatingTax = includeStandardSalesTax && taxEstimate != null
     val price = if (estimatingTax) requireNotNull(taxEstimate).total.toDouble() else basePrice
-    val hasValidAmount = basePrice > 0.0 && (!includeStandardSalesTax || taxEstimate != null)
+    val purchaseCents = runCatching { com.example.finance.BudgetMoney.positiveCents(price) }.getOrNull()
+    val hasValidAmount = basePrice > 0.0 && purchaseCents != null && (!includeStandardSalesTax || taxEstimate != null)
     val cleanTitle = itemName.trim().ifEmpty { "Planned Purchase" }
 
     val hasMonthlyPlan = state.confirmedEstimate
     val currentSafeToday = state.safeToSpendToday
-    val projectedRemainingMonth = state.remainingThisMonth - price
-    val projectedSafeToday = kotlin.math.floor((projectedRemainingMonth / state.daysLeftInMonth).coerceAtLeast(0.0) * 100.0) / 100.0
+    val remainingPlanCents = runCatching { com.example.finance.BudgetMoney.signedCents(state.remainingThisMonth) }.getOrNull()
+    val projectedRemainingCents = if (remainingPlanCents != null && purchaseCents != null) {
+        Math.subtractExact(remainingPlanCents, purchaseCents)
+    } else null
+    val cashFit = purchaseCents?.let { state.cashPosition.purchaseFits(it) }
+    val projectedCash = state.cashPosition.availableCents?.let { available -> purchaseCents?.let { (available - it).coerceAtLeast(0) } }
+    val planDailyCents = projectedRemainingCents?.let { com.example.finance.BudgetMoney.daily(it, state.daysLeftInMonth) }
+    val projectedSafeCents = if (projectedCash != null && planDailyCents != null) {
+        minOf(planDailyCents, com.example.finance.BudgetMoney.daily(projectedCash, state.daysLeftInMonth))
+    } else planDailyCents
+    val projectedSafeToday = projectedSafeCents?.let(com.example.finance.BudgetMoney::dollars) ?: Double.NaN
 
     val activeBucket = selectedBucket
-    val bucketSpentNow = activeBucket?.let { state.spentForCategory(it) } ?: 0.0
-    val bucketSpentAfter = bucketSpentNow + price
-    val bucketLimit = activeBucket?.monthlyLimit ?: 0.0
-    val bucketFracAfter = if (bucketLimit > 0.0) (bucketSpentAfter / bucketLimit).toFloat().coerceIn(0f, 1f) else 0f
+    val bucketSpentNowCents = activeBucket?.let { runCatching { com.example.finance.BudgetMoney.signedCents(state.spentForCategory(it)) }.getOrNull() }
+    val bucketSpentAfterCents = if (bucketSpentNowCents != null && purchaseCents != null) {
+        Math.addExact(bucketSpentNowCents, purchaseCents)
+    } else null
+    val bucketLimitCents = activeBucket?.let { runCatching { com.example.finance.BudgetMoney.cents(it.monthlyLimit) }.getOrNull() } ?: 0L
+    val bucketFracAfter = if (bucketLimitCents > 0L && bucketSpentAfterCents != null) {
+        (bucketSpentAfterCents.toDouble() / bucketLimitCents).toFloat().coerceIn(0f, 1f)
+    } else 0f
+    val projectedRemainingMonth = projectedRemainingCents?.let(com.example.finance.BudgetMoney::dollars) ?: Double.NaN
+    val bucketSpentAfter = bucketSpentAfterCents?.let(com.example.finance.BudgetMoney::dollars) ?: 0.0
+    val bucketLimit = com.example.finance.BudgetMoney.dollars(bucketLimitCents)
 
     val topGoal = state.savingsGoals.firstOrNull { it.progressFraction() < 1f } ?: state.savingsGoals.firstOrNull()
 
 
     val verdictText = when {
-        !hasValidAmount -> "Type any price to preview its calm impact on today's cushion."
+        priceText.isBlank() -> stringResource(R.string.personal_purchase_enter_price)
+        parsedPrice != null && purchaseCents == null && !estimatingTax -> stringResource(R.string.personal_purchase_exact_cents)
+        !hasValidAmount -> stringResource(R.string.personal_purchase_enter_price)
         state.syncStatus != com.example.data.FinancialSyncStatus.CONFIRMED -> stringResource(R.string.reliability_purchase_sync)
-        !hasMonthlyPlan -> stringResource(R.string.personal_purchase_no_plan)
-        projectedRemainingMonth >= 0.0 && (bucketLimit <= 0.0 || bucketSpentAfter <= bucketLimit) ->
+        !hasMonthlyPlan || projectedRemainingCents == null -> stringResource(R.string.personal_purchase_no_plan)
+        cashFit == false && projectedRemainingCents >= 0L -> stringResource(R.string.personal_purchase_cash_shortfall)
+        projectedRemainingCents >= 0L && (bucketLimitCents <= 0L || (bucketSpentAfterCents ?: Long.MAX_VALUE) <= bucketLimitCents) ->
             stringResource(R.string.personal_purchase_within_plan, formatCurrency(projectedSafeToday))
-        projectedRemainingMonth >= 0.0 ->
-            "Fits your monthly plan, though it nudges ${activeBucket?.name ?: "this bucket"} over — you can always rebalance."
+        projectedRemainingCents >= 0L ->
+            stringResource(R.string.personal_purchase_bucket_over, activeBucket?.name.orEmpty())
         else ->
-            "This stretches past your remaining monthly cushion by ${formatCurrency(-projectedRemainingMonth)}. A 24h pause might feel good."
+            stringResource(R.string.personal_purchase_plan_shortfall, formatCurrency(com.example.finance.BudgetMoney.dollars(-projectedRemainingCents)))
     }
 
     ModalBottomSheet(
@@ -173,7 +193,7 @@ fun AffordabilityPreviewSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Zero-shame impact preview before you tap buy.",
+                        text = stringResource(R.string.personal_purchase_zero_shame),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

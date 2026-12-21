@@ -18,7 +18,16 @@ for key in en:
 refs = set()
 for path in java.rglob("*.kt"):
     refs.update(re.findall(r"R.string.(payday_\w+)", path.read_text()))
-assert refs == en.keys(), (refs - en.keys(), en.keys() - refs)
+onboarding_en = {x.attrib["name"]: x.text for x in ET.parse(res / "values/onboarding.xml").getroot()}
+onboarding_fr = {x.attrib["name"]: x.text for x in ET.parse(res / "values-fr-rCA/onboarding.xml").getroot()}
+payday_onboarding_en = {k: v for k, v in onboarding_en.items() if k.startswith("payday_")}
+payday_onboarding_fr = {k: v for k, v in onboarding_fr.items() if k.startswith("payday_")}
+assert payday_onboarding_en.keys() == payday_onboarding_fr.keys()
+assert not (en.keys() & payday_onboarding_en.keys())
+assert refs == (en.keys() | payday_onboarding_en.keys()), (
+    refs - (en.keys() | payday_onboarding_en.keys()),
+    (en.keys() | payday_onboarding_en.keys()) - refs,
+)
 
 domain = (java / "finance/PaydayPlanning.kt").read_text()
 fields = set(re.findall(r'\b[A-Z_]+\("([a-z]+[A-Za-z]*Cents)"\)', domain))

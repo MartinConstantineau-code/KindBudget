@@ -202,13 +202,16 @@ class KindBudgetRobolectricTest {
         assertTrue(plan.bills[1].isFreeTrial)
         assertEquals(7, plan.bills[1].trialDaysFromNow)
 
-        // Savings: first matched existing goal_1; second created new jar with fallback target >= $500
+        // Savings: first matched existing goal_1; second requires an explicit goal target
         assertEquals(2, plan.savings.size)
         assertEquals("goal_1", plan.savings[0].matchedGoalId)
         assertFalse(plan.savings[0].isNewJar)
         assertNull(plan.savings[1].matchedGoalId)
         assertTrue(plan.savings[1].isNewJar)
-        assertEquals(500.0, plan.savings[1].targetAmount!!, 0.01)
+        assertNull(plan.savings[1].targetAmount)
+        assertTrue(plan.savings.none { it.selected })
+        assertTrue(plan.debts.none { it.selected })
+        assertFalse(invoice.selected)
 
         // Debts: first matched existing debt_1 as payment; second clamped APR to 100 and dueDay to 1
         assertEquals(2, plan.debts.size)

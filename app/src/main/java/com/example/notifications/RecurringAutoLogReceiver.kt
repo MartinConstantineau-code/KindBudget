@@ -11,6 +11,7 @@ import com.example.data.RecurringRuleRepository
 import com.example.data.advanceNextDueMillis
 import com.example.data.findDueAutoLogRules
 import com.example.data.recurrenceAnchorDay
+import com.example.data.recurringCadenceShortLabel
 import com.example.data.recurringPeriodKey
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -40,11 +41,16 @@ class RecurringAutoLogReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val uid = waitForSignedInUser()
+                if (uid == null) {
+                    RecurringAutoLogScheduler.restoreAfterReboot(context.applicationContext)
+                    return@launch
+                }
                 if (uid != expectedOwner) return@launch
                 val db = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
                 val rulesRepository = RecurringRuleRepository(db)
                 val repository = KindBudgetRepository(db)
-                val rules = withTimeoutOrNull(15_000L) { rulesRepository.getRulesOnce(uid) }.orEmpty()
+                val rules = withTimeoutOrNull(15_000L) { rulesRepository.getRulesOnce(uid) }
+                    ?: throw IllegalStateException("Schedule sync not confirmed.")
                 for (rule in findDueAutoLogRules(rules)) {
                     try {
                         repository.addTransaction(
@@ -56,7 +62,7 @@ class RecurringAutoLogReceiver : BroadcastReceiver() {
                             moodTag = MoodTag.ESSENTIAL,
                             note = context.applicationContext.getString(
                                 R.string.notif_recurring_auto_note,
-                                rule.parsedCadence().shortLabel
+                                rule.parsedCadence().let { recurringCadenceShortLabel(context.applicationContext, it) }
                             ),
                             occurredAtMillis = rule.nextDueAtMillis,
                             entryType = rule.parsedEntryType(),
@@ -76,7 +82,7 @@ class RecurringAutoLogReceiver : BroadcastReceiver() {
                         Log.w(TAG, "Background recurring auto-log deferred for ${rule.id}", e)
                     }
                 }
-                val latest = runCatching { rulesRepository.getRulesOnce(uid) }.getOrElse { rules }
+                val latest = withTimeoutOrNull(15_000L) { rulesRepository.getRulesOnce(uid) } ?: rules
                 RecurringAutoLogScheduler.sync(context.applicationContext, latest)
             } catch (e: CancellationException) {
                 throw e

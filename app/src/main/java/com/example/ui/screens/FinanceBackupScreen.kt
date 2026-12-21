@@ -34,6 +34,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BackupPartialRestoreException
+import com.example.data.BackupRestoreConflictException
 import com.example.data.BackupPreview
 import com.example.data.FinanceBackup
 import com.example.data.FinanceBackupCodec
@@ -133,6 +134,8 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
                     message = resources.getString(R.string.backup_failed)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: BackupRestoreConflictException) {
+                    message = resources.getString(R.string.backup_linked_conflict)
                 } catch (_: Exception) {
                     message = resources.getString(R.string.backup_open_failed)
                 } finally { secret.fill('\u0000'); busy = false }
@@ -224,6 +227,8 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
                                 message = resources.getString(R.string.backup_failed)
                             } catch (e: CancellationException) {
                                 throw e
+                            } catch (e: BackupRestoreConflictException) {
+                                message = resources.getString(R.string.backup_linked_conflict)
                             } catch (_: Exception) {
                                 message = resources.getString(R.string.backup_open_failed)
                             } finally {
@@ -333,15 +338,15 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
                             val count = repository.restore(backup)
                             reset()
                             message = resources.getQuantityString(R.plurals.backup_restored, count, count)
+                        } catch (e: BackupRestoreConflictException) {
+                            resumableBackup = backup
+                            message = resources.getString(R.string.backup_linked_conflict)
                         } catch (e: BackupPartialRestoreException) {
                             resumableBackup = backup
-                            message = when {
-                                e.rolledBackCount > 0 && e.remainingCount == 0 ->
-                                    resources.getString(R.string.backup_rolled_back, e.rolledBackCount)
-                                e.remainingCount > 0 ->
-                                    resources.getString(R.string.backup_partial_counts, e.rolledBackCount, e.remainingCount)
-                                else ->
-                                    resources.getString(R.string.backup_partial)
+                            message = if (e.createdCount > 0) {
+                                resources.getString(R.string.backup_partial_created, e.createdCount)
+                            } else {
+                                resources.getString(R.string.backup_partial)
                             }
                         } catch (e: TimeoutCancellationException) {
                             resumableBackup = backup
