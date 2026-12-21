@@ -69,7 +69,7 @@ object AdhdPatternDetector {
         }
 
         // 2. Small Dopamine Drips (under $15)
-        val smallDrips = expenses.filter { it.amount in 0.01..15.0 }
+        val smallDrips = expenses.filter { it.amount >= 0.01 && it.amount < 15.0 }
         if (smallDrips.size >= 3) {
             val dripTotal = smallDrips.sumOf { it.amount }
             patterns.add(

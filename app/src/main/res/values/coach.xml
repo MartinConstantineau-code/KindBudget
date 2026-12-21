@@ -61,7 +61,6 @@
     <string name="coach_start_pause">Start pause</string>
     <string name="coach_add_deposit">Add deposit</string>
     <string name="coach_set_limit">Set monthly limit</string>
-    <string name="coach_update_plan">Update plan</string>
     <plurals name="coach_reset_explanation">
         <item quantity="one">This clears %d loaded message. Your budgets, transactions and goals stay untouched.</item>
         <item quantity="other">This clears %d loaded messages. Your budgets, transactions and goals stay untouched.</item>
@@ -147,7 +146,10 @@
     <string name="coach_attachment_limit">Choose up to four files at a time. Your previous selection is unchanged.</string>
     <string name="coach_attachment_separate">Send the screen snapshot or the files separately.</string>
     <string name="coach_attachment_incomplete">Coach could not read the complete selection within its limits. Try fewer or smaller files. Videos use sampled frames.</string>
-    <string name="coach_pause_duration">Pause duration: %1$d hours</string>
+    <plurals name="coach_pause_duration">
+        <item quantity="one">Pause duration: %1$d hour</item>
+        <item quantity="other">Pause duration: %1$d hours</item>
+    </plurals>
     <string name="coach_local_voice_unavailable">An installed offline voice for this language is unavailable.</string>
     <string name="coach_history_sync_wait">Waiting for Coach history to sync. Check your connection or tap Try again above.</string>
     <string name="coach_retry_save">Retry save</string>

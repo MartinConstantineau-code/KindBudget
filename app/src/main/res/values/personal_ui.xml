@@ -102,5 +102,4 @@
   <string name="home_payday_today">Payday today</string>
   <string name="home_days_to_payday">%1$d d to payday</string>
   <string name="home_days_left_short">%1$d d left</string>
-  <string name="home_payday_pace_estimate">%1$s/day pace to %2$s · %3$s</string>
 </resources>

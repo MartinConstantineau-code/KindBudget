@@ -241,7 +241,7 @@ class ScreenGlanceService : Service() {
                 } catch (e: Exception) {
                     Log.w(TAG, "Skipped screen frame read", e)
                 } finally {
-                    runCatching { image.close() }
+                    ignoreFailure { image.close() }
                 }
             }, handler)
 
@@ -273,8 +273,8 @@ class ScreenGlanceService : Service() {
             display.setSurface(newReader.surface)
             imageReader = newReader
             replacement = null
-            runCatching { old.setOnImageAvailableListener(null, null) }
-            runCatching { old.close() }
+            ignoreFailure { old.setOnImageAvailableListener(null, null) }
+            ignoreFailure { old.close() }
             // Withdraw the old snapshot-ready notification, so it cannot be mistaken for the new view.
             (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
                 ?.notify(NOTIFICATION_ID, buildPersistentNotification())
@@ -435,7 +435,7 @@ class ScreenGlanceService : Service() {
             this, 5103, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(if (snapshotReady) R.string.coach_notification_snapshot_ready else R.string.coach_screen_active))
             .setContentText(getString(if (snapshotReady) R.string.coach_notification_snapshot_text else R.string.coach_notification_capture_text))
             .setOngoing(true)
@@ -449,22 +449,26 @@ class ScreenGlanceService : Service() {
             .build()
     }
 
+    private fun ignoreFailure(block: () -> Unit) {
+        try { block() } catch (_: Exception) {}
+    }
+
     private fun releaseProjectionResources() {
         ++sessionGeneration
         captureJob?.cancel()
         captureJob = null
-        runCatching { virtualDisplay?.release() }
+        ignoreFailure { virtualDisplay?.release() }
         virtualDisplay = null
 
-        runCatching { imageReader?.setOnImageAvailableListener(null, null) }
-        runCatching { imageReader?.close() }
+        ignoreFailure { imageReader?.setOnImageAvailableListener(null, null) }
+        ignoreFailure { imageReader?.close() }
         imageReader = null
 
         val oldProjection = mediaProjection
         mediaProjection = null
-        projectionCallback?.let { callback -> runCatching { oldProjection?.unregisterCallback(callback) } }
+        projectionCallback?.let { callback -> ignoreFailure { oldProjection?.unregisterCallback(callback) } }
         projectionCallback = null
-        runCatching { oldProjection?.stop() }
+        ignoreFailure { oldProjection?.stop() }
 
         synchronized(frameLock) {
             rollingBitmap?.recycle()
@@ -473,7 +477,7 @@ class ScreenGlanceService : Service() {
             lastFrameStoredMillis = 0L
         }
 
-        runCatching { captureThread?.quitSafely() }
+        ignoreFailure { captureThread?.quitSafely() }
         captureThread = null
         captureHandler = null
     }

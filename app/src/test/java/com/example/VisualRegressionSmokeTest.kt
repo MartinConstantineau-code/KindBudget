@@ -136,6 +136,7 @@ class VisualRegressionSmokeTest {
                         autoLogEnabled = true
                     )
                 ),
+                reminders = emptyList(),
                 budgets = sampleState().budgets,
                 onAddAccount = { _, _, _, _ -> },
                 onReconcileAccount = { _, _, _ -> },

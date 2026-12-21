@@ -74,6 +74,17 @@ class KindBudgetAiLogicTest {
     }
 
     @Test
+    fun adhdPatternDetector_exactlyFifteenDollarsIsNotAnUnderFifteenDrip() {
+        val txs = listOf(
+            SpendTransaction(id = "1", title = "Bookshop", amount = 15.0, occurredAtMillis = millisFor(2026, Calendar.MAY, 4, 10, 0)),
+            SpendTransaction(id = "2", title = "Bakery", amount = 6.0, occurredAtMillis = millisFor(2026, Calendar.MAY, 4, 11, 0)),
+            SpendTransaction(id = "3", title = "Tea Shop", amount = 5.0, occurredAtMillis = millisFor(2026, Calendar.MAY, 4, 12, 0))
+        )
+
+        assertFalse(AdhdPatternDetector.analyze(txs).any { it.kind == AdhdPatternKind.DOPAMINE_DRIPS })
+    }
+
+    @Test
     fun adhdPatternDetector_surfacesLateNightDripsWeekendDriftFrequentSpotAndCapsAtFour() {
         // 2026-05-01 is Friday (weekday), 2026-05-02 is Saturday (weekend), 2026-05-03 is Sunday (weekend)
         val txs = listOf(
