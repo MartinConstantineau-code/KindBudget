@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="coach_title">Calm Coach</string>
+    <string name="coach_more">Coach options</string>
+    <string name="coach_ai_attachment">Attachments may use cloud AI when sent</string>
     <string name="coach_ai_last_device">Last reply: on-device AI</string>
     <string name="coach_ai_last_cloud">Last reply: cloud AI</string>
     <string name="coach_ai_device">On-device text preferred · cloud fallback</string>
@@ -9,8 +11,14 @@
     <string name="coach_read_off">Turn off read aloud</string>
     <string name="coach_read_on">Turn on read aloud</string>
     <string name="coach_new_chat">Start a new conversation</string>
+    <string name="coach_latest">Go to latest message</string>
+    <string name="coach_dismiss_notice">Dismiss notice</string>
     <string name="coach_question_optional">Add a question (optional)</string>
+    <string name="coach_message_placeholder">Message Calm Coach</string>
     <string name="coach_screen_start_failed">Could not start screen sharing. Try again or attach a screenshot.</string>
+    <string name="coach_screen_notification_required">Enable notifications to use Live Screen Glance safely. You can still attach a screenshot.</string>
+    <string name="coach_action_done">Previously confirmed</string>
+    <string name="coach_action_unsaved">This reply must be saved before you can confirm the action.</string>
     <string name="coach_context">Budget &amp; conversation context</string>
     <string name="coach_estimate_today">%1$s estimated for today</string>
     <string name="coach_estimate_unconfirmed">Daily estimate not confirmed</string>
@@ -50,11 +58,20 @@
     <string name="coach_reset_confirm">Start fresh</string>
     <string name="coach_reset_cancel">Keep conversation</string>
     <string name="coach_log_expense">Log expense</string>
+    <string name="coach_start_pause">Start pause</string>
+    <string name="coach_add_deposit">Add deposit</string>
+    <string name="coach_set_limit">Set monthly limit</string>
+    <string name="coach_update_plan">Update plan</string>
     <plurals name="coach_reset_explanation">
         <item quantity="one">This clears %d loaded message. Your budgets, transactions and goals stay untouched.</item>
         <item quantity="other">This clears %d loaded messages. Your budgets, transactions and goals stay untouched.</item>
     </plurals>
     <string name="coach_action_sync">Connect and wait for financial records to sync before confirming.</string>
+    <string name="coach_action_custom_plan">Your spending plan uses category limits. Adjust an existing category instead.</string>
+    <string name="coach_action_unavailable">The amount or destination is not valid or unique. Ask Coach to clarify.</string>
+    <string name="coach_income_baseline">Update monthly income</string>
+    <string name="coach_destination_label">Destination: %1$s</string>
+    <string name="coach_amount_change">%1$s → %2$s</string>
     <string name="coach_saving">Saving…</string>
     <string name="coach_screen_rotated">Screen configuration changed. Start screen sharing again to capture the correct view.</string>
     <string name="coach_screen_unsupported">Screen sharing is unavailable. You can still attach a screenshot.</string>
@@ -72,7 +89,12 @@
     <string name="coach_notification_stop">Stop</string>
     <string name="coach_screen_capture_failed">Could not capture the screen. Try again or attach a screenshot.</string>
     <string name="coach_share_multiple">Select one shared item for screen review, or attach multiple files inside Coach.</string>
+    <string name="coach_load_earlier">Load earlier messages</string>
+    <string name="coach_history_unavailable">Saved history is unavailable or not confirmed synced. Showing available messages.</string>
+    <string name="coach_clearing">Clearing saved conversation…</string>
+    <string name="coach_reset_all">This clears all saved Coach messages. Your budgets, transactions and goals stay untouched.</string>
     <string name="coach_retry">Try again</string>
+    <string name="coach_input_too_long">Message is too long. Shorten it to 3,800 characters before sending.</string>
     <string name="coach_starter_budget">Rebalance my budget categories</string>
     <string name="coach_starter_receipt">Check my receipt for Canadian tax deductions</string>
     <string name="coach_starter_afford">Can I afford $35 takeout today?</string>
@@ -98,11 +120,13 @@
     <string name="coach_thinking">Preparing reply…</string>
     <string name="coach_writing">Writing…</string>
     <string name="coach_speak">Read reply aloud</string>
+    <string name="coach_cloud_disclosure">Relevant budget details and recent chat may be processed by cloud AI when you send a message.</string>
     <string name="coach_greeting">Hi %1$s — ask about your budget, pause an impulse or ask to record an expense.</string>
     <string name="coach_friend">friend</string>
     <string name="coach_preparing_attachment">Preparing selected attachment…</string>
     <string name="coach_preparing_screen">Preparing selected screen…</string>
     <string name="coach_user_save_failed">Your message could not be confirmed saved. Check your connection before sending again.</string>
+    <string name="coach_reply_unsaved">Reply not confirmed saved.</string>
     <string name="coach_no_reply_media">No reply arrived. Reattach the item to ask again.</string>
     <string name="coach_no_reply">No reply arrived. Try again when ready.</string>
     <string name="coach_timeout_media">Reply timed out. Reconnect and reattach the item.</string>
@@ -119,19 +143,13 @@
     <string name="coach_share_unreadable">Could not read the shared item. Try attaching it directly.</string>
     <string name="coach_retry_original_unavailable">The original request is no longer the latest message. Enter it again to retry.</string>
     <string name="coach_screen_resized">Screen size changed. Capture the new view before sending.</string>
+    <string name="coach_save_unconfirmed">Save not confirmed.</string>
+    <string name="coach_attachment_limit">Choose up to four files at a time. Your previous selection is unchanged.</string>
+    <string name="coach_attachment_separate">Send the screen snapshot or the files separately.</string>
     <string name="coach_attachment_incomplete">Coach could not read the complete selection within its limits. Try fewer or smaller files. Videos use sampled frames.</string>
-    <string name="coach_close">Close Calm Coach</string>
-    <string name="coach_conversation_continuing">Continuing your conversation</string>
-    <string name="coach_input_screen_optional">Ask about your screen (optional)</string>
-    <string name="coach_input_default">Ask, share screen, or log</string>
-    <string name="coach_action_impulse_shield">Impulse Shield</string>
-    <string name="coach_action_savings_deposit">Savings Jar Deposit</string>
-    <string name="coach_action_adjust_limit">Adjust Bucket Limit</string>
-    <string name="coach_action_monthly_plan">Update Monthly Plan</string>
-    <string name="coach_action_done_synced">Done &amp; synced to KindBudget</string>
-    <string name="coach_action_log_amount">Log %1$s (+15 Sparks)</string>
-    <string name="coach_action_pause_button">Start Pause (+30 Sparks)</string>
-    <string name="coach_action_deposit_amount">Add %1$s (+20 Sparks)</string>
-    <string name="coach_action_limit_amount">Set to %1$s/mo</string>
-    <string name="coach_action_plan_amount">Set Plan to %1$s</string>
+    <string name="coach_pause_duration">Pause duration: %1$d hours</string>
+    <string name="coach_local_voice_unavailable">An installed offline voice for this language is unavailable.</string>
+    <string name="coach_history_sync_wait">Waiting for Coach history to sync. Check your connection or tap Try again above.</string>
+    <string name="coach_retry_save">Retry save</string>
+    <string name="coach_action_destination_hint">Try asking Coach to use an exact existing name: %1$s.</string>
 </resources>

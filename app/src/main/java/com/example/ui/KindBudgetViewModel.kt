@@ -76,8 +76,6 @@ import com.example.data.advanceNextDueMillis
 import com.example.data.currentCalendarMonthKey
 import com.example.data.findDueAutoLogRules
 import com.example.data.recurringPeriodKey
-import com.example.data.recurrenceAnchorDay
-import com.example.notifications.RecurringAutoLogScheduler
 import com.example.ui.components.BudgetLimitCue
 import com.example.ui.components.computeBudgetLimitCues
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -116,6 +114,12 @@ data class CoachChatMessage(
     val isPersisted: Boolean = false,
     val saveUnconfirmed: Boolean = false,
     val sentAtMillis: Long = 0L
+)
+
+data class CoachFailedDraft(
+    val id: String = UUID.randomUUID().toString(),
+    val text: String,
+    val attachments: List<Uri>
 )
 
 /** Firestore may echo a write before the awaiting coroutine resumes, or much later. */
@@ -373,12 +377,7 @@ sealed interface KindBudgetUiState {
             get() = remainderCents?.let { BudgetMoney.dollars(BudgetMoney.daily(it, daysLeftInMonth)) } ?: Double.NaN
 
         val unspentBucketRoom: Double
-            get() = amountOrUnavailable {
-                budgets.fold(0L) { sum, budget ->
-                    val room = BudgetMoney.cents(budget.monthlyLimit) - BudgetMoney.cents(spentForCategory(budget))
-                    Math.addExact(sum, room.coerceAtLeast(0L))
-                }
-            }
+            get() = budgets.sumOf { (it.monthlyLimit - spentForCategory(it)).coerceAtLeast(0.0) }
 
         val adhdPatterns: List<AdhdSpendingPattern>
             get() = AdhdPatternDetector.analyze(transactions, profile.taxAwareEnabled)
@@ -456,13 +455,13 @@ sealed interface KindBudgetUiState {
             get() = profile.recentCheckInDays.contains(todayDayKey)
 
         val totalSavedAcrossJars: Double
-            get() = amountOrUnavailable { sumCents(savingsGoals.map { it.currentAmount }) }
+            get() = savingsGoals.sumOf { it.currentAmount }
 
         val totalSavingsTarget: Double
-            get() = amountOrUnavailable { sumCents(savingsGoals.map { it.targetAmount }) }
+            get() = savingsGoals.sumOf { it.targetAmount }
 
         val totalDebtRemaining: Double
-            get() = amountOrUnavailable { sumCents(debts.filter { !it.paidOff }.map { it.currentBalance }) }
+            get() = debts.filter { !it.paidOff }.sumOf { it.currentBalance }
 
         val activeCoolingItems: List<ImpulseItem>
             get() = impulseItems.filter { it.parsedStatus() == ImpulseStatus.COOLING }
@@ -483,8 +482,7 @@ sealed interface KindBudgetUiState {
 
         fun spentForCategory(budget: BudgetCategory): Double {
             val matching = thisMonthTransactions.filter {
-                val categoryIdIsLive = budgets.any { b -> b.id == it.categoryId }
-                it.categoryId == budget.id || (!categoryIdIsLive &&
+                it.categoryId == budget.id || (it.categoryId.isBlank() &&
                     budgets.count { b -> b.name.equals(it.categoryName, ignoreCase = true) } == 1 &&
                     it.categoryName.equals(budget.name, ignoreCase = true))
             }
@@ -616,6 +614,12 @@ class KindBudgetViewModel(
     val coachHistoryUnavailable: StateFlow<Boolean> = _coachHistoryUnavailable.asStateFlow()
     private val _coachHasEarlier = MutableStateFlow(false)
     val coachHasEarlier: StateFlow<Boolean> = _coachHasEarlier.asStateFlow()
+    private val _coachDraftToRestore = MutableStateFlow<CoachFailedDraft?>(null)
+    val coachDraftToRestore: StateFlow<CoachFailedDraft?> = _coachDraftToRestore.asStateFlow()
+
+    fun consumeCoachDraftToRestore() {
+        _coachDraftToRestore.value = null
+    }
 
     fun loadEarlierCoachMessages() {
         if (_coachHasEarlier.value && !_coachHistoryUnavailable.value && !isClearingCoachChat) {
@@ -727,7 +731,6 @@ class KindBudgetViewModel(
         if (recurringRuleRepository == null) return
         viewModelScope.launch {
             recurringRules.collect { rules ->
-                coachAppContext?.let { RecurringAutoLogScheduler.sync(it, rules) }
                 val dueRules = findDueAutoLogRules(rules)
                 if (dueRules.isEmpty()) return@collect
                 var loggedCount = 0
@@ -735,27 +738,26 @@ class KindBudgetViewModel(
                     val periodKey = recurringPeriodKey(rule.nextDueAtMillis)
                     val dedupeKey = "${rule.id}:$periodKey"
                     if (!processedRecurringKeys.add(dedupeKey)) continue
-                    val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence(), recurrenceAnchorDay(rule))
+                    val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence())
                     try {
-                        val ok = logTransactionInternal(
-                            title = rule.title,
-                            amount = rule.amount,
-                            categoryId = rule.categoryId.ifBlank { "general" },
-                            categoryName = rule.categoryName.ifBlank { "General" },
-                            moodTag = MoodTag.ESSENTIAL,
-                            note = "Auto-logged on schedule (${rule.parsedCadence().shortLabel})",
-                            entryType = rule.parsedEntryType(),
-                            occurredAtMillis = rule.nextDueAtMillis,
-                            accountId = rule.accountId.takeIf { it.isNotBlank() },
-                            recurringRuleId = rule.id,
-                            recurringPeriodKey = periodKey,
-                            recurringNextDueAtMillis = nextDue,
-                            recurringExpectedDueAtMillis = rule.nextDueAtMillis
+                        val claimed = recurringRuleRepository.claimAndAdvanceOccurrence(
+                            ruleId = rule.id,
+                            expectedPeriodKey = periodKey,
+                            nextDueAtMillis = nextDue
                         )
-                        if (ok) {
-                            loggedCount += 1
-                        } else {
-                            processedRecurringKeys.remove(dedupeKey)
+                        if (claimed) {
+                            val ok = logTransactionInternal(
+                                title = rule.title,
+                                amount = rule.amount,
+                                categoryId = rule.categoryId.ifBlank { "general" },
+                                categoryName = rule.categoryName.ifBlank { "General" },
+                                moodTag = MoodTag.ESSENTIAL,
+                                note = "Auto-logged on schedule (${rule.parsedCadence().shortLabel})",
+                                entryType = rule.parsedEntryType(),
+                                occurredAtMillis = System.currentTimeMillis(),
+                                accountId = rule.accountId.takeIf { it.isNotBlank() }
+                            )
+                            if (ok) loggedCount += 1
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -874,17 +876,11 @@ class KindBudgetViewModel(
         val repo = cashAccountRepository ?: return
         viewModelScope.launch {
             try {
-                val linkedRuleIds = recurringRules.value
-                    .filter { it.accountId == accountId }
-                    .map { it.id }
-                repo.deleteAccount(accountId, linkedRuleIds)
+                repo.deleteAccount(accountId)
                 if (_defaultAccountId.value == accountId) {
                     setDefaultAccountId(cashAccounts.value.firstOrNull { it.id != accountId }?.id)
                 }
-                emitToast(
-                    if (linkedRuleIds.isEmpty()) "Account removed."
-                    else "Account and ${linkedRuleIds.size} linked schedule${if (linkedRuleIds.size == 1) "" else "s"} removed."
-                )
+                emitToast("Account removed.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -932,22 +928,21 @@ class KindBudgetViewModel(
         viewModelScope.launch {
             try {
                 val periodKey = recurringPeriodKey(rule.nextDueAtMillis)
-                val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence(), recurrenceAnchorDay(rule))
-                logTransactionInternal(
-                    title = rule.title,
-                    amount = rule.amount,
-                    categoryId = rule.categoryId.ifBlank { "general" },
-                    categoryName = rule.categoryName.ifBlank { "General" },
-                    moodTag = MoodTag.ESSENTIAL,
-                    note = "Logged from recurring schedule",
-                    entryType = rule.parsedEntryType(),
-                    occurredAtMillis = System.currentTimeMillis(),
-                    accountId = rule.accountId.takeIf { it.isNotBlank() },
-                    recurringRuleId = rule.id,
-                    recurringPeriodKey = periodKey,
-                    recurringNextDueAtMillis = nextDue,
-                    recurringExpectedDueAtMillis = rule.nextDueAtMillis
-                )
+                val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence())
+                val claimed = repo.claimAndAdvanceOccurrence(rule.id, periodKey, nextDue)
+                if (claimed) {
+                    logTransactionInternal(
+                        title = rule.title,
+                        amount = rule.amount,
+                        categoryId = rule.categoryId.ifBlank { "general" },
+                        categoryName = rule.categoryName.ifBlank { "General" },
+                        moodTag = MoodTag.ESSENTIAL,
+                        note = "Logged from recurring schedule",
+                        entryType = rule.parsedEntryType(),
+                        occurredAtMillis = System.currentTimeMillis(),
+                        accountId = rule.accountId.takeIf { it.isNotBlank() }
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -960,7 +955,7 @@ class KindBudgetViewModel(
         val repo = recurringRuleRepository ?: return
         viewModelScope.launch {
             try {
-                val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence(), recurrenceAnchorDay(rule))
+                val nextDue = advanceNextDueMillis(rule.nextDueAtMillis, rule.parsedCadence())
                 repo.skipNextOccurrence(rule.id, nextDue)
                 emitToast("Skipped this occurrence of ${rule.title}.")
             } catch (e: CancellationException) {
@@ -1724,11 +1719,7 @@ class KindBudgetViewModel(
         isTaxDeductible: Boolean = false,
         taxCategory: String? = null,
         occurredAtMillis: Long = System.currentTimeMillis(),
-        accountId: String? = null,
-        recurringRuleId: String? = null,
-        recurringPeriodKey: String? = null,
-        recurringNextDueAtMillis: Long? = null,
-        recurringExpectedDueAtMillis: Long? = null
+        accountId: String? = null
     ) {
         viewModelScope.launch {
             logTransactionInternal(
@@ -1743,11 +1734,7 @@ class KindBudgetViewModel(
                 isTaxDeductible = isTaxDeductible,
                 taxCategory = taxCategory,
                 occurredAtMillis = occurredAtMillis,
-                accountId = accountId,
-                recurringRuleId = recurringRuleId,
-                recurringPeriodKey = recurringPeriodKey,
-                recurringNextDueAtMillis = recurringNextDueAtMillis,
-                recurringExpectedDueAtMillis = recurringExpectedDueAtMillis
+                accountId = accountId
             )
         }
     }
@@ -1764,11 +1751,7 @@ class KindBudgetViewModel(
         isTaxDeductible: Boolean = false,
         taxCategory: String? = null,
         occurredAtMillis: Long = System.currentTimeMillis(),
-        accountId: String? = null,
-        recurringRuleId: String? = null,
-        recurringPeriodKey: String? = null,
-        recurringNextDueAtMillis: Long? = null,
-        recurringExpectedDueAtMillis: Long? = null
+        accountId: String? = null
     ): Boolean {
         val ready = uiState.value as? KindBudgetUiState.Ready
         val safeOccurredAt = occurredAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
@@ -1785,14 +1768,16 @@ class KindBudgetViewModel(
             entryType = entryType,
             isPreTaxIncome = isPreTaxIncome,
             isTaxDeductible = isTaxDeductible,
-            taxCategory = taxCategory,
-            accountId = accountId,
-            recurringRuleId = recurringRuleId,
-            recurringPeriodKey = recurringPeriodKey,
-            recurringNextDueAtMillis = recurringNextDueAtMillis,
-            recurringExpectedDueAtMillis = recurringExpectedDueAtMillis
+            taxCategory = taxCategory
         ).onSuccess { newId ->
             succeeded = true
+            if (!accountId.isNullOrBlank()) {
+                runCatching {
+                    cashAccountRepository?.adjustBalanceForTransaction(accountId, amount, entryType)
+                }.onFailure { err ->
+                    Log.w(TAG, "Account balance sync deferred for $accountId", err)
+                }
+            }
             repository.awardTokens(currentUserId, TOKENS_LOG_TRANSACTION)
             val snapshot = SpendTransaction(
                 id = newId,
@@ -1893,8 +1878,7 @@ class KindBudgetViewModel(
             isPreTaxIncome = tx.isPreTaxIncome,
             isTaxDeductible = tx.isTaxDeductible,
             taxCategory = tx.taxCategory,
-            occurredAtMillis = System.currentTimeMillis(),
-            accountId = tx.accountId
+            occurredAtMillis = System.currentTimeMillis()
         )
     }
 
@@ -1915,8 +1899,7 @@ class KindBudgetViewModel(
             isPreTaxIncome = false,
             isTaxDeductible = false,
             taxCategory = null,
-            occurredAtMillis = System.currentTimeMillis(),
-            accountId = tx.accountId
+            occurredAtMillis = System.currentTimeMillis()
         )
     }
 
@@ -2953,21 +2936,28 @@ class KindBudgetViewModel(
         if (screenSnapshot != null && ScreenGlanceStateHolder.latestSnapshot.value?.id != screenSnapshot.id) return false
         if (trimmed.isEmpty() && attachmentUris.isEmpty() && screenSnapshot == null) return false
         val state = uiState.value as? KindBudgetUiState.Ready ?: return false
-        if (_isCoachResponding.value || isClearingCoachChat || coachHistoryResetPending || coachChatJob?.isCompleted == false ||
+        if (_isCoachResponding.value || isClearingCoachChat || coachChatJob?.isCompleted == false ||
             !repository.isSignedInAs(currentUserId)) return false
-        if (_coachHistoryUnavailable.value) {
-            emitToast(coachText(com.example.R.string.coach_action_sync, "Records unavailable. Reconnect and retry."))
+        if (coachHistoryResetPending) {
+            emitToast(coachText(com.example.R.string.coach_clearing, "Clearing saved conversation…"))
             return false
         }
         if (attachmentUris.isNotEmpty() && context == null) return false
         if (attachmentUris.size > 4 || (screenSnapshot != null && attachmentUris.isNotEmpty())) return false
+
+        val hasMedia = attachmentUris.isNotEmpty() || screenSnapshot != null
+        val canAnswerOfflineOnDevice = !hasMedia && _preferOnDeviceAi.value && _localAiStatus.value is LocalAiStatus.Ready
+        if (_coachHistoryUnavailable.value && !canAnswerOfflineOnDevice) {
+            emitToast(coachText(com.example.R.string.coach_history_sync_wait, "Waiting for Coach history to sync. Check your connection or tap Try again above."))
+            return false
+        }
+
         val currentHistory = coachMessages.value.drop(1).filter { !it.isError && !it.isStreaming && it.text.isNotBlank() }
         val retryTurn = retryUserMessageId?.let { id -> currentHistory.lastOrNull()?.takeIf { it.id == id && it.isUser } }
         if (retryUserMessageId != null && retryTurn == null) return false
         if (skipUserPersistence && (retryTurn == null || retryTurn.saveUnconfirmed)) return false
 
         val requestGeneration = ++coachRequestGeneration
-        val hasMedia = attachmentUris.isNotEmpty() || screenSnapshot != null
         val canRetryText = !hasMedia
 
         val rawHistory = currentHistory
@@ -2975,7 +2965,6 @@ class KindBudgetViewModel(
             .takeLast(42)
             .map { CoachChatTurn(isUser = it.isUser, text = it.text) }
 
-        // If retrying an unanswered prompt, drop the trailing duplicate user turn so we don't repeat it
         val priorHistory = rawHistory
 
         val botId = UUID.randomUUID().toString()
@@ -3000,21 +2989,35 @@ class KindBudgetViewModel(
 
         val userMessageId = retryUserMessageId ?: UUID.randomUUID().toString()
         val persistedIds = acknowledgedCoachIds.toSet()
+        val optimisticEntries = buildList {
+            if (!skipUserPersistence) {
+                add(
+                    CoachChatMessage(
+                        id = userMessageId,
+                        isUser = true,
+                        text = persistedUserText,
+                        sentAtMillis = userSentAt,
+                        saveUnconfirmed = true
+                    )
+                )
+            }
+            add(
+                CoachChatMessage(
+                    id = botId,
+                    isUser = false,
+                    text = when {
+                        screenSnapshot != null -> coachText(com.example.R.string.coach_preparing_screen, "Looking at your screen calmly...")
+                        attachmentUris.isNotEmpty() -> coachText(com.example.R.string.coach_preparing_attachment, "Preparing selected attachment…")
+                        else -> ""
+                    },
+                    isStreaming = true,
+                    sentAtMillis = now + 1L
+                )
+            )
+        }
         _pendingCoachMessages.value = _pendingCoachMessages.value.filterNot {
             it.id in persistedIds || it.isError || it.isStreaming || (it.id == retryUserMessageId && !skipUserPersistence)
-        } + listOf(
-            CoachChatMessage(
-                id = botId,
-                isUser = false,
-                text = when {
-                    screenSnapshot != null -> coachText(com.example.R.string.coach_preparing_screen, "Looking at your screen calmly...")
-                    attachmentUris.isNotEmpty() -> coachText(com.example.R.string.coach_preparing_attachment, "Preparing selected attachment…")
-                    else -> ""
-                },
-                isStreaming = true,
-                sentAtMillis = now + 1L
-            )
-        )
+        } + optimisticEntries
         _isCoachResponding.value = true
 
         val appContext = context?.applicationContext
@@ -3046,6 +3049,8 @@ class KindBudgetViewModel(
                     return@launch
                 }
                 if (payload != null && !payload.isCompleteForCoach(attachmentUris.size, 4, 4000)) {
+                    _pendingCoachMessages.value = _pendingCoachMessages.value.filterNot { it.id == userMessageId }
+                    _coachDraftToRestore.value = CoachFailedDraft(text = trimmed, attachments = attachmentUris)
                     updatePendingCoachMessage(botId) {
                         it.copy(text = coachText(com.example.R.string.coach_attachment_incomplete, "The selected attachment could not be read completely. Use fewer or smaller files."),
                             isStreaming = false, isError = true)
@@ -3053,21 +3058,20 @@ class KindBudgetViewModel(
                     return@launch
                 }
                 if (!skipUserPersistence) {
-                    _pendingCoachMessages.value += CoachChatMessage(
-                        id = userMessageId, isUser = true, text = persistedUserText, sentAtMillis = userSentAt,
-                        saveUnconfirmed = true
-                    )
                     val savedUser = repository.addCoachMessage(userId = currentUserId, isUser = true,
                         text = persistedUserText, sentAtMillis = userSentAt, messageId = userMessageId)
                     if (savedUser.isFailure) {
-                        updatePendingCoachMessage(botId) {
-                            it.copy(text = coachText(com.example.R.string.coach_user_save_failed, "Could not confirm your message was saved."),
-                                isStreaming = false, isError = true, retryPrompt = effectivePrompt.takeIf { canRetryText },
-                                retryUserMessageId = userMessageId.takeIf { canRetryText })
+                        if (!canAnswerOfflineOnDevice) {
+                            updatePendingCoachMessage(botId) {
+                                it.copy(text = coachText(com.example.R.string.coach_user_save_failed, "Could not confirm your message was saved."),
+                                    isStreaming = false, isError = true, retryPrompt = effectivePrompt.takeIf { canRetryText },
+                                    retryUserMessageId = userMessageId.takeIf { canRetryText })
+                            }
+                            return@launch
                         }
-                        return@launch
+                    } else {
+                        updatePendingCoachMessage(userMessageId) { it.copy(saveUnconfirmed = false, isPersisted = true) }
                     }
-                    updatePendingCoachMessage(userMessageId) { it.copy(saveUnconfirmed = false, isPersisted = true) }
                 }
                 if (coachRequestGeneration != requestGeneration || !repository.isSignedInAs(currentUserId)) return@launch
                 val liveState = uiState.value as? KindBudgetUiState.Ready ?: run {
@@ -3144,6 +3148,10 @@ class KindBudgetViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Calm Coach chat failed", e)
+                if (attachmentUris.isNotEmpty() && _pendingCoachMessages.value.any { it.id == userMessageId && it.saveUnconfirmed }) {
+                    _pendingCoachMessages.value = _pendingCoachMessages.value.filterNot { it.id == userMessageId }
+                    _coachDraftToRestore.value = CoachFailedDraft(text = trimmed, attachments = attachmentUris)
+                }
                 updatePendingCoachMessage(botId) {
                     it.copy(
                         text = if (hasMedia) coachText(com.example.R.string.coach_error_media, "Couldn't reach Coach. Reattach the item to try again.") else coachText(com.example.R.string.coach_error, "Couldn't reach Coach right now."),
@@ -3160,11 +3168,34 @@ class KindBudgetViewModel(
         return true
     }
 
-    fun executeCoachAction(message: CoachChatMessage, confirmation: CoachConfirmation?) {
+    fun retrySaveCoachReply(messageId: String) {
+        if (isClearingCoachChat || coachHistoryResetPending || !repository.isSignedInAs(currentUserId)) return
+        val pending = _pendingCoachMessages.value.firstOrNull {
+            it.id == messageId && !it.isUser && it.saveUnconfirmed && !it.isStreaming && !it.isError
+        } ?: return
+        viewModelScope.launch {
+            val action = pending.suggestedAction
+            repository.addCoachMessage(
+                userId = currentUserId,
+                isUser = false,
+                text = pending.text,
+                actionType = action?.type,
+                actionTitle = action?.title,
+                actionAmount = action?.amount,
+                actionCategory = action?.categoryName,
+                sentAtMillis = pending.sentAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                messageId = pending.id
+            ).onSuccess {
+                updatePendingCoachMessage(pending.id) { it.copy(saveUnconfirmed = false, isPersisted = true) }
+            }.onFailure { showError(it) }
+        }
+    }
+
+    fun executeCoachAction(message: CoachChatMessage, confirmation: CoachConfirmation) {
         if (isClearingCoachChat || coachHistoryResetPending) return
         val state = uiState.value as? KindBudgetUiState.Ready ?: return
         val current = coachMessages.value.firstOrNull { it.id == message.id } ?: return
-        if (confirmation == null || resolveCoachAction(current, state) != confirmation) {
+        if (resolveCoachAction(current, state) != confirmation) {
             emitToast(coachText(com.example.R.string.coach_action_changed, "Coach action changed or is not confirmed. Review the card again."))
             return
         }
@@ -3183,9 +3214,84 @@ class KindBudgetViewModel(
                     CoachActionType.UPDATE_MONTHLY_BUDGET -> coachText(com.example.R.string.coach_income_recorded, "Monthly income baseline updated.")
                 }
                 recordUndo(label, UndoAction.CoachConfirmed(confirmation, receipt))
+                triggerCoachActionMicroReward(confirmation, receipt, state)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { showError(e) }
             finally { coachActionGuard.finish(current.id, succeeded = succeeded) }
+        }
+    }
+
+    private fun triggerCoachActionMicroReward(
+        confirmation: CoachConfirmation,
+        receipt: com.example.data.CoachActionReceipt,
+        state: KindBudgetUiState.Ready
+    ) {
+        when (confirmation.type) {
+            CoachActionType.SAVINGS_DEPOSIT -> {
+                val goalCents = receipt.savingsGoalCents ?: 0L
+                val afterCents = (confirmation.target.expectedCents ?: 0L) + confirmation.amountCents
+                val pct = if (goalCents > 0L) ((afterCents * 100L) / goalCents).coerceIn(0L, 100L) else 0L
+                val milestone = receipt.savingsMajorMilestone
+                val formatted = "$${"%.2f".format(java.util.Locale.US, confirmation.amount)}"
+                triggerCelebration(
+                    title = if (milestone > 0L) "${confirmation.target.name} hit $milestone%!" else "Savings Added!",
+                    subtitle = if (goalCents > 0L) {
+                        "Added $formatted to ${confirmation.target.name} ($pct% of goal)."
+                    } else {
+                        "Added $formatted to ${confirmation.target.name}."
+                    },
+                    tokens = when (milestone) {
+                        100L -> 120L
+                        25L, 50L, 75L -> 70L
+                        else -> 20L
+                    },
+                    milestoneHighlight = milestone > 0L,
+                    animationOverride = RewardAnimation.CONFETTI_BLOOM,
+                    kind = if (milestone > 0L) CelebrationKind.MILESTONE else CelebrationKind.SAVINGS,
+                    microReward = true,
+                    badgeLabel = if (milestone > 0L) "$milestone% goal" else "+$formatted saved"
+                )
+            }
+            CoachActionType.LOG_SPEND -> {
+                val matchedBucket = state.budgets.firstOrNull { it.id == confirmation.target.id }
+                val bucketUnder = matchedBucket != null && matchedBucket.monthlyLimit > 0.0 &&
+                    (state.spentForCategory(matchedBucket) + confirmation.amount) <= matchedBucket.monthlyLimit
+                val monthUnder = state.totalMonthlyBudget > 0.0 &&
+                    (state.remainingThisMonth - confirmation.amount) >= 0.0
+                if (bucketUnder || monthUnder) {
+                    val leftRoom = if (bucketUnder && matchedBucket != null) {
+                        (matchedBucket.monthlyLimit - (state.spentForCategory(matchedBucket) + confirmation.amount)).coerceAtLeast(0.0)
+                    } else {
+                        (state.remainingThisMonth - confirmation.amount).coerceAtLeast(0.0)
+                    }
+                    val roomText = "$${"%.0f".format(java.util.Locale.US, leftRoom)}"
+                    triggerCelebration(
+                        title = if (bucketUnder) "Still Under Budget!" else "On Track & Under Budget!",
+                        subtitle = if (bucketUnder && matchedBucket != null) {
+                            "${confirmation.title} logged — $roomText left in ${matchedBucket.name}."
+                        } else {
+                            "${confirmation.title} logged — $roomText left this month."
+                        },
+                        tokens = 15L,
+                        animationOverride = RewardAnimation.CONFETTI_BLOOM,
+                        kind = CelebrationKind.UNDER_BUDGET,
+                        microReward = true,
+                        badgeLabel = "Under budget"
+                    )
+                }
+            }
+            CoachActionType.IMPULSE_PAUSE -> {
+                triggerCelebration(
+                    title = "Impulse Shield Active!",
+                    subtitle = "${confirmation.title} is cooling off for ${confirmation.coolingHours}h.",
+                    tokens = 30L,
+                    animationOverride = RewardAnimation.CONFETTI_BLOOM,
+                    kind = CelebrationKind.SAVINGS,
+                    microReward = true,
+                    badgeLabel = "Paused ${confirmation.coolingHours}h"
+                )
+            }
+            else -> Unit
         }
     }
 
@@ -3320,7 +3426,7 @@ class KindBudgetViewModel(
             }
             val essentialsBucket = state?.budgets?.firstOrNull { bucket ->
                 val lower = bucket.name.lowercase()
-                "essential" in lower || "essentiel" in lower || "bill" in lower || "facture" in lower || "home" in lower || "util" in lower
+                "essential" in lower || "bill" in lower || "home" in lower || "util" in lower
             } ?: state?.budgets?.firstOrNull()
             repository.handleBill(currentUserId, reminder, logAsExpense,
                 essentialsBucket?.id ?: "general", essentialsBucket?.name ?: "Essentials & Bills")
@@ -3395,12 +3501,6 @@ class KindBudgetViewModel(
     ) {
         val state = uiState.value as? KindBudgetUiState.Ready ?: return
         if (uris.isEmpty() && sharedText.isNullOrBlank()) return
-        if (uris.size > UniversalMediaExtractor.MAX_SHARED_URIS) {
-            _smartDropState.value = SmartDropUiState.Error(
-                "Smart Drop supports up to ${UniversalMediaExtractor.MAX_SHARED_URIS} files at once. Split this drop and try again."
-            )
-            return
-        }
         val appContext = context.applicationContext
         val hint = when {
             uris.size > 1 -> "${uris.size} dropped items"
@@ -4077,7 +4177,7 @@ class KindBudgetViewModel(
             is UndoAction.SavingsContributed -> {
                 val ready = uiState.value as? KindBudgetUiState.Ready
                 val currentGoal = ready?.savingsGoals?.firstOrNull { it.id == action.goal.id } ?: action.goal
-                repository.contributeToSavingsGoal(currentUserId, currentGoal, action.amount).exceptionOrNull()?.let { throw it }
+                repository.contributeToSavingsGoal(currentUserId, currentGoal, action.amount).getOrThrow()
                 action
             }
             is UndoAction.DebtCreated -> {
@@ -4094,7 +4194,7 @@ class KindBudgetViewModel(
             is UndoAction.DebtPaymentLogged -> {
                 val ready = uiState.value as? KindBudgetUiState.Ready
                 val currentDebt = ready?.debts?.firstOrNull { it.id == action.debt.id } ?: action.debt
-                repository.logDebtPayment(currentUserId, currentDebt, action.paymentAmount).exceptionOrNull()?.let { throw it }
+                repository.logDebtPayment(currentUserId, currentDebt, action.paymentAmount).getOrThrow()
                 action
             }
             is UndoAction.ReminderHandledToggled -> {
@@ -4130,10 +4230,7 @@ class KindBudgetViewModel(
             entryType = tx.parsedEntryType(),
             isPreTaxIncome = tx.isPreTaxIncome,
             isTaxDeductible = tx.isTaxDeductible,
-            taxCategory = tx.taxCategory,
-            accountId = tx.accountId,
-            // Do not reattach the consumed recurring occurrence: its schedule has already advanced.
-            accountBalanceDeltaOverrideCents = tx.accountBalanceDeltaCents
+            taxCategory = tx.taxCategory
         )
     }
 

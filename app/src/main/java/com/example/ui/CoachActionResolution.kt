@@ -19,7 +19,12 @@ fun resolveCoachAction(message: CoachChatMessage, state: KindBudgetUiState.Ready
                     .takeIf { (exactStoredCoachCents(goal.targetAmount) ?: 0L) > 0L })
             }
             val named = uniqueCoachTarget(goals, action.title)
-            val categoryMatches = goals.filter { it.name.equals(action.categoryName, ignoreCase = true) }
+            val isGenericSavingsLabel = action.categoryName.trim().equals("Savings", ignoreCase = true)
+            val categoryMatches = if (isGenericSavingsLabel) {
+                emptyList()
+            } else {
+                goals.filter { it.name.equals(action.categoryName.trim(), ignoreCase = true) }
+            }
             named?.takeIf { goal -> categoryMatches.all { it.id == goal.id } }
         }
         CoachActionType.UPDATE_BUCKET_LIMIT -> uniqueCoachTarget(state.budgets.map {

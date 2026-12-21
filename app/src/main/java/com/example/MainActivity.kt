@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -114,7 +113,6 @@ import com.example.ai.configureAppCheck
 import com.example.auth.signOutFromGoogle
 import com.example.coach.ScreenGlanceService
 import com.example.coach.ScreenGlanceStateHolder
-import com.example.notifications.RecurringAutoLogScheduler
 import com.example.data.AppearancePreferencesStore
 import com.example.data.CalmPalette
 import com.example.data.CashAccountRepository
@@ -134,7 +132,6 @@ import com.example.data.computeAccountSummary
 import com.example.ui.KindBudgetUiState
 import com.example.ui.KindBudgetViewModel
 import com.example.ui.SnackbarActionType
-import com.example.ui.resolveCoachAction
 import com.example.ui.components.ActionHistorySheet
 import com.example.ui.components.AffordabilityPreviewSheet
 import com.example.ui.components.CustomizeQuickPinsSheet
@@ -163,7 +160,6 @@ import com.example.ui.theme.KindBudgetTheme
 import com.example.widget.SafeToSpendWidgetProvider
 import com.example.widget.SafeToSpendWidgetStore
 import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -289,29 +285,19 @@ private fun KindBudgetRoot(
     onConsumeSharedDrop: () -> Unit
 ) {
     val rootContext = androidx.compose.ui.platform.LocalContext.current
-    val firebaseReady = remember(rootContext) { FirebaseApp.getApps(rootContext).isNotEmpty() }
-    var currentUser by remember { mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null) }
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
-    DisposableEffect(firebaseReady) {
-        if (!firebaseReady) return@DisposableEffect onDispose {}
+    DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             if (auth.currentUser == null || auth.currentUser?.uid != currentUser?.uid) {
                 SafeToSpendWidgetStore.clear(rootContext)
                 GentleReminderManager.cancelAll(rootContext)
-                RecurringAutoLogScheduler.cancel(rootContext)
-                ScreenGlanceService.stop(rootContext)
-                ScreenGlanceStateHolder.clearSnapshot()
                 androidx.core.app.NotificationManagerCompat.from(rootContext).cancelAll()
             }
             currentUser = auth.currentUser
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
-    }
-
-    if (!firebaseReady) {
-        MissingFirebaseConfigurationScreen()
-        return
     }
 
     val user = currentUser
@@ -357,37 +343,6 @@ private fun KindBudgetRoot(
     }
 }
 
-
-@Composable
-private fun MissingFirebaseConfigurationScreen() {
-    KindBudgetTheme {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .safeDrawingPadding()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = stringResource(R.string.firebase_setup_missing_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.firebase_setup_missing_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun KindBudgetAuthenticatedShell(
     currentUserId: String,
@@ -420,11 +375,22 @@ private fun KindBudgetAuthenticatedShell(
                     appearanceStore = AppearancePreferencesStore(app.applicationContext),
                     cashAccountRepository = CashAccountRepository(db),
                     recurringRuleRepository = RecurringRuleRepository(db),
-                    homeQuickPinStore = HomeQuickPinStore(app.applicationContext)
+                    homeQuickPinStore = HomeQuickPinStore(app.applicationContext),
+                    coachContext = app.applicationContext
                 )
             }
         }
     )
+
+    DisposableEffect(currentUserId) {
+        onDispose {
+            viewModel.invalidateCoachOnUserChange()
+            if (Firebase.auth.currentUser?.uid != currentUserId) {
+                ScreenGlanceService.stop(context)
+                ScreenGlanceStateHolder.resetAll()
+            }
+        }
+    }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val appearanceOverrides by viewModel.appearanceOverrides.collectAsStateWithLifecycle()
@@ -443,6 +409,10 @@ private fun KindBudgetAuthenticatedShell(
     val weeklyStoryState by viewModel.weeklyStoryState.collectAsStateWithLifecycle()
     val coachMessages by viewModel.coachMessages.collectAsStateWithLifecycle()
     val isCoachResponding by viewModel.isCoachResponding.collectAsStateWithLifecycle()
+    val isClearingCoachChat by viewModel.clearingCoachChat.collectAsStateWithLifecycle()
+    val coachHistoryUnavailable by viewModel.coachHistoryUnavailable.collectAsStateWithLifecycle()
+    val coachHasEarlier by viewModel.coachHasEarlier.collectAsStateWithLifecycle()
+    val coachDraftToRestore by viewModel.coachDraftToRestore.collectAsStateWithLifecycle()
     val localAiStatus by viewModel.localAiStatus.collectAsStateWithLifecycle()
     val preferOnDeviceAi by viewModel.preferOnDeviceAi.collectAsStateWithLifecycle()
     val lastCoachInferenceSource by viewModel.lastCoachInferenceSource.collectAsStateWithLifecycle()
@@ -991,6 +961,8 @@ private fun KindBudgetAuthenticatedShell(
                             onDownloadLocalAi = { viewModel.downloadLocalAiModel() },
                             onSignOut = {
                                 showRewardsVault = false
+                                ScreenGlanceService.stop(context)
+                                ScreenGlanceStateHolder.resetAll()
                                 signOutFromGoogle(credentialManager, scope)
                             }
                         )
@@ -1435,6 +1407,9 @@ private fun KindBudgetAuthenticatedShell(
                                         state = current,
                                         messages = coachMessages,
                                         isResponding = isCoachResponding,
+                                        isClearingChat = isClearingCoachChat,
+                                        historyUnavailable = coachHistoryUnavailable,
+                                        hasEarlierMessages = coachHasEarlier,
                                         localAiStatus = localAiStatus,
                                         preferOnDeviceAi = preferOnDeviceAi,
                                         lastInferenceSource = lastCoachInferenceSource,
@@ -1443,24 +1418,32 @@ private fun KindBudgetAuthenticatedShell(
                                         screenGlanceSnapshot = screenGlanceSnapshot,
                                         screenGlanceNotice = screenGlanceNotice,
                                         onSendMessage = { text, uris, snap ->
-                                            viewModel.sendCoachMessage(
+                                            val accepted = viewModel.sendCoachMessage(
                                                 rawMessage = text,
                                                 attachmentUris = uris,
                                                 context = context,
                                                 screenSnapshot = snap
                                             )
-                                            if (snap != null) {
-                                                ScreenGlanceStateHolder.clearSnapshot()
+                                            if (accepted && snap != null) {
+                                                ScreenGlanceStateHolder.clearSnapshotIfMatches(snap.id)
                                             }
+                                            accepted
                                         },
                                         onClearScreenSnapshot = { ScreenGlanceStateHolder.clearSnapshot() },
                                         onDismissScreenNotice = { ScreenGlanceStateHolder.setStatusNotice(null) },
-                                        onExecuteAction = { message ->
-                                            viewModel.executeCoachAction(message, resolveCoachAction(message, current))
+                                        onExecuteAction = { message, confirmation ->
+                                            viewModel.executeCoachAction(message, confirmation)
                                         },
                                         onRetryMessage = { id, prompt ->
                                             viewModel.retryCoachMessage(id, prompt)
                                         },
+                                        onRetrySaveReply = { id ->
+                                            viewModel.retrySaveCoachReply(id)
+                                        },
+                                        draftToRestore = coachDraftToRestore,
+                                        onConsumeDraftToRestore = { viewModel.consumeCoachDraftToRestore() },
+                                        onRetryHistory = { viewModel.retryCoachHistory() },
+                                        onLoadEarlierMessages = { viewModel.loadEarlierCoachMessages() },
                                         onStopResponse = { viewModel.stopCoachResponse() },
                                         onClearChat = { viewModel.clearCoachChat() },
                                         onClose = { showCoach = false },

@@ -160,4 +160,53 @@ class CoachAuditRegressionTest {
         assertFalse(payload.copy(sources = listOf(missingImage)).isCompleteForCoach(1, 4, 4000))
     }
 
+    @Test fun followUpContextNamedDestinationsAndMediaIncludeRelevantNumbers() {
+        val service = KindBudgetAiService()
+        val ready = state(
+            budgets = listOf(BudgetCategory(id = "dining", name = "Dining Out", monthlyLimit = 250.0)),
+            goals = listOf(SavingsGoal(id = "japan", name = "Japan Trip", currentAmount = 100.0, targetAmount = 2000.0))
+        )
+        val followUp = service.buildLiveContextBlock(
+            state = ready,
+            aiEngineNote = "test",
+            requestText = "What about $20 instead?",
+            recentTurns = listOf(com.example.ai.CoachChatTurn(isUser = true, text = "Can I afford $35 takeout today?"))
+        )
+        assertTrue(followUp.contains("Monthly plan:"))
+
+        val namedGoal = service.buildLiveContextBlock(
+            state = ready,
+            aiEngineNote = "test",
+            requestText = "Put $50 toward Japan Trip"
+        )
+        assertTrue(namedGoal.contains("Japan Trip"))
+
+        val attachedDefault = service.buildLiveContextBlock(
+            state = ready,
+            aiEngineNote = "test",
+            requestText = "Review the selected attachment and help me understand it.",
+            hasAttachments = true
+        )
+        assertTrue(attachedDefault.contains("Monthly plan:"))
+        assertTrue(attachedDefault.contains("Dining Out"))
+    }
+
+    @Test fun naturalActionPhrasingAndGenericSavingsLabelWorkSafely() {
+        val service = KindBudgetAiService()
+        assertTrue(service.userRequestedCoachAction("I spent $12 on lunch", CoachActionType.LOG_SPEND))
+        assertTrue(service.userRequestedCoachAction("Please log.", CoachActionType.LOG_SPEND))
+        assertTrue(service.userRequestedCoachAction("Put $50 toward Japan Trip", CoachActionType.SAVINGS_DEPOSIT, goalNames = listOf("Japan Trip")))
+        assertTrue(service.userRequestedCoachAction("Raise Dining Out to 300", CoachActionType.UPDATE_BUCKET_LIMIT, bucketNames = listOf("Dining Out")))
+        assertEquals("Here is your note.", service.stripCoachActionTail("Here is your note. [[ACT"))
+
+        val ready = state(
+            goals = listOf(
+                SavingsGoal(id = "g1", name = "Japan Trip", currentAmount = 100.0, targetAmount = 1000.0),
+                SavingsGoal(id = "g2", name = "Savings", currentAmount = 200.0, targetAmount = 1000.0)
+            )
+        )
+        val resolved = requireNotNull(resolveCoachAction(card(CoachActionType.SAVINGS_DEPOSIT, "Japan Trip", 25.0, "Savings"), ready))
+        assertEquals("g1", resolved.target.id)
+    }
+
 }

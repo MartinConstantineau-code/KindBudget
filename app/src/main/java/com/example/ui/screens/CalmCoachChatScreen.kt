@@ -43,7 +43,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ScreenShare
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.automirrored.rounded.StopScreenShare
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
@@ -56,6 +55,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Savings
@@ -75,6 +75,7 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,9 +83,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -105,26 +109,46 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.ai.AiInferenceSource
 import com.example.ai.LocalAiStatus
 import com.example.coach.ScreenGlanceService
 import com.example.coach.ScreenGlanceSnapshot
 import com.example.data.CoachActionType
+import com.example.data.CoachConfirmation
+import com.example.data.FinancialSyncStatus
+import com.example.finance.BudgetMoney
 import com.example.ui.CoachChatMessage
+import com.example.ui.CoachFailedDraft
 import com.example.ui.KindBudgetUiState
 import com.example.ui.components.CoachContextMemoryBanner
 import com.example.ui.components.ScreenGlanceAttachedCard
 import com.example.ui.components.formatCurrency
-import com.example.ui.theme.LocalKindBudgetColors
+import com.example.ui.resolveCoachAction
+import kotlinx.coroutines.launch
 import java.util.Locale
 
+private val STARTER_PROMPT_IDS = listOf(
+    R.string.coach_starter_budget,
+    R.string.coach_starter_receipt,
+    R.string.coach_starter_afford,
+    R.string.coach_starter_win
+)
+
+private const val MAX_COACH_ATTACHMENTS = 4
+private const val MAX_COACH_INPUT_CHARS = 3800
 
 @Composable
 fun CalmCoachChatScreen(
     state: KindBudgetUiState.Ready,
     messages: List<CoachChatMessage>,
     isResponding: Boolean,
+    isClearingChat: Boolean = false,
+    historyUnavailable: Boolean = false,
+    hasEarlierMessages: Boolean = false,
     localAiStatus: LocalAiStatus,
     preferOnDeviceAi: Boolean,
     lastInferenceSource: AiInferenceSource?,
@@ -132,50 +156,98 @@ fun CalmCoachChatScreen(
     screenGlanceCapturing: Boolean,
     screenGlanceSnapshot: ScreenGlanceSnapshot?,
     screenGlanceNotice: String?,
-    onSendMessage: (String, List<Uri>, ScreenGlanceSnapshot?) -> Unit,
+    onSendMessage: (String, List<Uri>, ScreenGlanceSnapshot?) -> Boolean,
     onClearScreenSnapshot: () -> Unit,
     onDismissScreenNotice: () -> Unit,
-    onExecuteAction: (CoachChatMessage) -> Unit,
+    onExecuteAction: (CoachChatMessage, CoachConfirmation) -> Unit,
     onRetryMessage: (messageId: String, prompt: String) -> Unit,
+    onRetrySaveReply: (messageId: String) -> Unit = {},
+    draftToRestore: CoachFailedDraft? = null,
+    onConsumeDraftToRestore: () -> Unit = {},
+    onRetryHistory: () -> Unit = {},
+    onLoadEarlierMessages: () -> Unit = {},
     onStopResponse: () -> Unit,
     onClearChat: () -> Unit,
-    modifier: Modifier = Modifier,
-    onClose: (() -> Unit)? = null
+    onClose: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val starterPrompts = listOf(
-        stringResource(R.string.coach_starter_budget),
-        stringResource(R.string.coach_starter_receipt),
-        stringResource(R.string.coach_starter_afford),
-        stringResource(R.string.coach_starter_win)
-    )
-    val defaultScreenPrompt = stringResource(R.string.coach_default_screen_prompt)
-    val defaultFilePrompt = stringResource(R.string.coach_default_file_prompt)
-    val taxReceiptPrompt = stringResource(R.string.coach_tax_prompt)
-    val extended = LocalKindBudgetColors.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var inputText by rememberSaveable { mutableStateOf("") }
     var pendingAttachments by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var showAttachMenu by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var showContextDrawer by rememberSaveable { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
-    var micNotice by remember { mutableStateOf<String?>(null) }
+    var localNotice by remember { mutableStateOf<String?>(null) }
     var autoReadAloud by rememberSaveable { mutableStateOf(false) }
     var lastAutoSpokenId by remember { mutableStateOf<String?>(null) }
+    var userSendScrollTick by remember { mutableStateOf(0) }
+    val observedStreamingIds = remember { mutableStateListOf<String>() }
+
+    LaunchedEffect(draftToRestore?.id) {
+        val draft = draftToRestore ?: return@LaunchedEffect
+        if (inputText.isBlank() && draft.text.isNotBlank()) {
+            inputText = draft.text
+        }
+        if (pendingAttachments.isEmpty() && draft.attachments.isNotEmpty()) {
+            pendingAttachments = draft.attachments
+        }
+        onConsumeDraftToRestore()
+    }
 
     val rememberedTurnCount = remember(messages) {
         messages.count { it.isPersisted && it.id != "coach_welcome" }
     }
 
-    // On-device Android TextToSpeech for optional gentle voice read-aloud
+    // Track only replies observed streaming in this live session so old history is never auto-spoken.
+    LaunchedEffect(messages) {
+        messages.forEach { msg ->
+            if (!msg.isUser && msg.isStreaming && msg.id !in observedStreamingIds) {
+                observedStreamingIds.add(msg.id)
+            }
+        }
+    }
+
+    // On-device Android TextToSpeech with strict offline voice matching
     var ttsReady by remember { mutableStateOf(false) }
+    var ttsHasOfflineVoice by remember { mutableStateOf(false) }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(context) {
+        var engineRef: TextToSpeech? = null
         val engine = TextToSpeech(context.applicationContext) { status ->
-            ttsReady = status == TextToSpeech.SUCCESS
+            if (status == TextToSpeech.SUCCESS) {
+                val activeEngine = engineRef
+                val locale = Locale.getDefault()
+                val offlineVoice = runCatching {
+                    activeEngine?.voices
+                        ?.filter { voice ->
+                            !voice.isNetworkConnectionRequired &&
+                                voice.locale.language.equals(locale.language, ignoreCase = true)
+                        }
+                        ?.sortedWith(
+                            compareByDescending<android.speech.tts.Voice> {
+                                it.locale.country.equals(locale.country, ignoreCase = true)
+                            }.thenBy { it.latency }
+                        )
+                        ?.firstOrNull()
+                }.getOrNull()
+                if (offlineVoice != null) {
+                    activeEngine?.voice = offlineVoice
+                    activeEngine?.setSpeechRate(0.96f)
+                    ttsHasOfflineVoice = true
+                } else {
+                    ttsHasOfflineVoice = false
+                }
+                ttsReady = true
+            } else {
+                ttsReady = false
+                ttsHasOfflineVoice = false
+            }
         }
-        engine.language = Locale.getDefault()
-        engine.setSpeechRate(0.96f)
+        engineRef = engine
         ttsEngine = engine
         onDispose {
             engine.stop()
@@ -184,18 +256,43 @@ fun CalmCoachChatScreen(
         }
     }
 
-    val speakText: (String) -> Unit = { text ->
-        if (ttsReady) {
-            ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "coach_${System.nanoTime()}")
+    // Stop speech whenever the screen backgrounds
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                ttsEngine?.stop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
-    // Auto-read newest completed Coach message if user turned on Read Aloud
+    val speakText: (String) -> Unit = { text ->
+        if (ttsReady && ttsHasOfflineVoice) {
+            ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "coach_${System.nanoTime()}")
+        } else if (ttsReady) {
+            localNotice = context.getString(R.string.coach_local_voice_unavailable)
+        }
+    }
+
+    LaunchedEffect(ttsReady, ttsHasOfflineVoice, autoReadAloud) {
+        if (autoReadAloud && ttsReady && !ttsHasOfflineVoice) {
+            localNotice = context.getString(R.string.coach_local_voice_unavailable)
+        }
+    }
+
+    // Auto-read only completed replies observed streaming in the current session
     val latestCompletedCoach = messages.lastOrNull {
         !it.isUser && !it.isStreaming && !it.isError && it.id != "coach_welcome"
     }
     LaunchedEffect(latestCompletedCoach?.id, autoReadAloud) {
-        if (autoReadAloud && latestCompletedCoach != null && latestCompletedCoach.id != lastAutoSpokenId) {
+        if (autoReadAloud &&
+            latestCompletedCoach != null &&
+            latestCompletedCoach.id in observedStreamingIds &&
+            latestCompletedCoach.id != lastAutoSpokenId
+        ) {
             lastAutoSpokenId = latestCompletedCoach.id
             speakText(latestCompletedCoach.text)
         }
@@ -206,33 +303,45 @@ fun CalmCoachChatScreen(
     ) { result ->
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
-            ScreenGlanceService.start(context, result.resultCode, data)
-            showContextDrawer = true
+            if (!ScreenGlanceService.notificationsAvailable(context)) {
+                localNotice = context.getString(R.string.coach_screen_notification_required)
+            } else {
+                runCatching {
+                    ScreenGlanceService.start(context, result.resultCode, data)
+                    showContextDrawer = true
+                }.onFailure {
+                    localNotice = context.getString(R.string.coach_screen_start_failed)
+                }
+            }
         }
     }
 
-    val screenUnsupportedText = stringResource(R.string.coach_screen_unsupported)
-    val dictatePromptText = stringResource(R.string.coach_dictate_prompt)
-    val dictateUnavailableText = stringResource(R.string.coach_dictate_unavailable)
-
     val launchScreenProjection: () -> Unit = {
-        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-        if (manager != null) {
-            projectionLauncher.launch(manager.createScreenCaptureIntent())
+        if (!ScreenGlanceService.notificationsAvailable(context)) {
+            localNotice = context.getString(R.string.coach_screen_notification_required)
         } else {
-            micNotice = screenUnsupportedText
+            val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+            if (manager != null) {
+                projectionLauncher.launch(manager.createScreenCaptureIntent())
+            } else {
+                localNotice = context.getString(R.string.coach_screen_unsupported)
+            }
         }
     }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) {
-        // Proceed with system MediaProjection consent regardless so user isn't blocked
-        launchScreenProjection()
+    ) { granted ->
+        if (granted && ScreenGlanceService.notificationsAvailable(context)) {
+            launchScreenProjection()
+        } else {
+            localNotice = context.getString(R.string.coach_screen_notification_required)
+        }
     }
 
     val requestStartScreenGlance: () -> Unit = {
         onDismissScreenNotice()
+        localNotice = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -252,50 +361,85 @@ fun CalmCoachChatScreen(
                 .orEmpty()
             if (spoken.isNotEmpty()) {
                 inputText = if (inputText.isBlank()) spoken else "$inputText $spoken"
-                micNotice = null
+                localNotice = null
+            }
+        }
+    }
+
+    val addAttachmentsSafely: (List<Uri>) -> Unit = { incoming ->
+        if (incoming.isNotEmpty()) {
+            val combined = (pendingAttachments + incoming).distinct()
+            if (combined.size > MAX_COACH_ATTACHMENTS) {
+                localNotice = context.getString(R.string.coach_attachment_limit)
+            } else {
+                pendingAttachments = combined
+                localNotice = null
             }
         }
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4)
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            pendingAttachments = (pendingAttachments + uris).distinct().take(4)
-        }
-    }
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_COACH_ATTACHMENTS)
+    ) { uris -> addAttachmentsSafely(uris) }
 
     val documentPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            pendingAttachments = (pendingAttachments + uris).distinct().take(4)
+    ) { uris -> addAttachmentsSafely(uris) }
+
+    // Respect user reading position — never force scroll during streaming or when scrolled up,
+    // while smoothly scrolling on explicit sends or when the keyboard opens at the bottom.
+    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val isNearBottom by remember {
+        derivedStateOf {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val total = listState.layoutInfo.totalItemsCount
+            total <= 1 || lastVisible >= total - 2
         }
     }
-
-    val lastMessageLength = messages.lastOrNull()?.text?.length ?: 0
-    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-    LaunchedEffect(messages.size, lastMessageLength, imeBottom > 0) {
-        if (messages.isNotEmpty()) {
+    var lastMessageCount by remember { mutableStateOf(messages.size) }
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty() && messages.size > lastMessageCount && isNearBottom) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+        lastMessageCount = messages.size
+    }
+    LaunchedEffect(userSendScrollTick) {
+        if (userSendScrollTick > 0 && messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+    }
+    LaunchedEffect(imeOpen) {
+        if (imeOpen && isNearBottom && messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
         }
     }
 
     val sendCurrentInput = {
         val trimmed = inputText.trim()
-        if ((trimmed.isNotEmpty() || pendingAttachments.isNotEmpty() || screenGlanceSnapshot != null) && !isResponding) {
-            ttsEngine?.stop()
-            val files = pendingAttachments
-            val snap = screenGlanceSnapshot
-            val prompt = when {
-                trimmed.isNotEmpty() -> trimmed
-                snap != null -> defaultScreenPrompt
-                else -> defaultFilePrompt
+        when {
+            isResponding || isClearingChat -> Unit
+            trimmed.length > MAX_COACH_INPUT_CHARS -> {
+                localNotice = context.getString(R.string.coach_input_too_long)
             }
-            onSendMessage(prompt, files, snap)
-            inputText = ""
-            pendingAttachments = emptyList()
-            micNotice = null
+            pendingAttachments.isNotEmpty() && screenGlanceSnapshot != null -> {
+                localNotice = context.getString(R.string.coach_attachment_separate)
+            }
+            trimmed.isNotEmpty() || pendingAttachments.isNotEmpty() || screenGlanceSnapshot != null -> {
+                ttsEngine?.stop()
+                val files = pendingAttachments
+                val snap = screenGlanceSnapshot
+                val prompt = when {
+                    trimmed.isNotEmpty() -> trimmed
+                    snap != null -> context.getString(R.string.coach_default_screen_prompt)
+                    else -> context.getString(R.string.coach_default_file_prompt)
+                }
+                if (onSendMessage(prompt, files, snap)) {
+                    inputText = ""
+                    pendingAttachments = emptyList()
+                    localNotice = null
+                    userSendScrollTick += 1
+                }
+            }
         }
     }
 
@@ -305,7 +449,15 @@ fun CalmCoachChatScreen(
             title = { Text(stringResource(R.string.coach_reset_title)) },
             text = {
                 Text(
-                    pluralStringResource(R.plurals.coach_reset_explanation, rememberedTurnCount, rememberedTurnCount)
+                    if (hasEarlierMessages || historyUnavailable || rememberedTurnCount == 0) {
+                        stringResource(R.string.coach_reset_all)
+                    } else {
+                        pluralStringResource(
+                            R.plurals.coach_reset_explanation,
+                            rememberedTurnCount,
+                            rememberedTurnCount
+                        )
+                    }
                 )
             },
             confirmButton = {
@@ -315,6 +467,7 @@ fun CalmCoachChatScreen(
                         ttsEngine?.stop()
                         onClearChat()
                     },
+                    enabled = !isClearingChat && !isResponding,
                     modifier = Modifier.testTag("coach_confirm_clear_button")
                 ) {
                     Text(stringResource(R.string.coach_reset_confirm))
@@ -347,7 +500,7 @@ fun CalmCoachChatScreen(
                         start = if (onClose != null) 4.dp else 16.dp,
                         end = 4.dp,
                         top = 8.dp,
-                        bottom = 8.dp
+                        bottom = 6.dp
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -361,7 +514,7 @@ fun CalmCoachChatScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = stringResource(R.string.coach_close),
+                            contentDescription = stringResource(R.string.coach_close_context),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -391,6 +544,7 @@ fun CalmCoachChatScreen(
                     )
                     val aiBadge = when {
                         screenGlanceSnapshot != null -> stringResource(R.string.coach_ai_screen)
+                        pendingAttachments.isNotEmpty() -> stringResource(R.string.coach_ai_attachment)
                         lastInferenceSource == AiInferenceSource.ON_DEVICE -> stringResource(R.string.coach_ai_last_device)
                         lastInferenceSource == AiInferenceSource.CLOUD -> stringResource(R.string.coach_ai_last_cloud)
                         preferOnDeviceAi && localAiStatus is LocalAiStatus.Ready -> stringResource(R.string.coach_ai_device)
@@ -398,11 +552,7 @@ fun CalmCoachChatScreen(
                         else -> stringResource(R.string.coach_ai_cloud)
                     }
                     Text(
-                        text = if (state.confirmedEstimate) {
-                            stringResource(R.string.coach_estimate_today, formatCurrency(state.safeToSpendToday)) + " • " + aiBadge
-                        } else {
-                            aiBadge
-                        },
+                        text = aiBadge,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -411,28 +561,12 @@ fun CalmCoachChatScreen(
                 }
                 IconButton(
                     onClick = {
-                        if (screenGlanceActive) {
-                            ScreenGlanceService.stop(context)
-                        } else {
-                            requestStartScreenGlance()
-                        }
-                    },
-                    modifier = Modifier.testTag("coach_screen_glance_toggle")
-                ) {
-                    Icon(
-                        imageVector = if (screenGlanceActive) {
-                            Icons.AutoMirrored.Rounded.StopScreenShare
-                        } else {
-                            Icons.AutoMirrored.Rounded.ScreenShare
-                        },
-                        contentDescription = stringResource(if (screenGlanceActive) R.string.coach_stop_sharing else R.string.coach_start_sharing),
-                        tint = if (screenGlanceActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = {
                         autoReadAloud = !autoReadAloud
-                        if (!autoReadAloud) ttsEngine?.stop()
+                        if (!autoReadAloud) {
+                            ttsEngine?.stop()
+                        } else if (ttsReady && !ttsHasOfflineVoice) {
+                            localNotice = context.getString(R.string.coach_local_voice_unavailable)
+                        }
                     },
                     modifier = Modifier.testTag("coach_read_aloud_toggle")
                 ) {
@@ -442,30 +576,63 @@ fun CalmCoachChatScreen(
                         } else {
                             Icons.AutoMirrored.Rounded.VolumeOff
                         },
-                        contentDescription = stringResource(if (autoReadAloud) R.string.coach_read_off else R.string.coach_read_on),
+                        contentDescription = stringResource(
+                            if (autoReadAloud) R.string.coach_read_off else R.string.coach_read_on
+                        ),
                         tint = if (autoReadAloud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = {
-                        if (rememberedTurnCount > 0) {
-                            showResetConfirm = true
-                        } else {
-                            ttsEngine?.stop()
-                            onClearChat()
-                        }
-                    },
-                    modifier = Modifier.testTag("coach_reset_chat_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.coach_new_chat),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Box {
+                    IconButton(
+                        onClick = { showOverflowMenu = true },
+                        modifier = Modifier.testTag("coach_more_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.coach_more),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (screenGlanceActive) R.string.coach_stop_sharing
+                                        else R.string.coach_start_sharing
+                                    )
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(Icons.AutoMirrored.Rounded.ScreenShare, contentDescription = null)
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                if (screenGlanceActive) {
+                                    ScreenGlanceService.stop(context)
+                                } else {
+                                    requestStartScreenGlance()
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.coach_new_chat)) },
+                            leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                            enabled = !isResponding && !isClearingChat,
+                            onClick = {
+                                showOverflowMenu = false
+                                showResetConfirm = true
+                            },
+                            modifier = Modifier.testTag("coach_reset_chat_button")
+                        )
+                    }
                 }
             }
 
-            // Expandable Context, Continuous Memory & Live Screen Glance Strip
+            // Context, Conversation Memory & Live Screen Glance Banner
             CoachContextMemoryBanner(
                 state = state,
                 rememberedTurnCount = rememberedTurnCount,
@@ -478,63 +645,133 @@ fun CalmCoachChatScreen(
                 onStopScreenGlance = { ScreenGlanceService.stop(context) }
             )
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-            )
-
-            // Message Thread
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(messages, key = { it.id }) { msg ->
-                    ChatBubbleRow(
-                        message = msg,
-                        onExecuteAction = { onExecuteAction(msg) },
-                        onSpeakMessage = { speakText(msg.text) },
-                        onRetry = {
-                            val prompt = msg.retryPrompt
-                            if (!prompt.isNullOrBlank()) {
-                                onRetryMessage(msg.id, prompt)
-                            }
+            if (historyUnavailable || isClearingChat) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isClearingChat) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         }
-                    )
-                    if (msg.id == "coach_welcome" && rememberedTurnCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        Text(
+                            text = stringResource(
+                                if (isClearingChat) R.string.coach_clearing
+                                else R.string.coach_history_unavailable
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (historyUnavailable && !isClearingChat) {
+                            TextButton(
+                                onClick = onRetryHistory,
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text(
-                                    text = stringResource(R.string.coach_conversation_continuing) + " • " + pluralStringResource(R.plurals.coach_remembered_messages, rememberedTurnCount, rememberedTurnCount),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                )
+                                Text(stringResource(R.string.coach_retry))
                             }
                         }
                     }
                 }
             }
 
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+            )
+
+            // Message Thread + Jump-to-Latest Button
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (hasEarlierMessages) {
+                        item(key = "load_earlier_history") {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                OutlinedButton(
+                                    onClick = onLoadEarlierMessages,
+                                    enabled = !isClearingChat,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("coach_load_earlier_button")
+                                ) {
+                                    Text(stringResource(R.string.coach_load_earlier))
+                                }
+                            }
+                        }
+                    }
+                    items(messages, key = { it.id }) { msg ->
+                        ChatBubbleRow(
+                            state = state,
+                            message = msg,
+                            isClearingChat = isClearingChat,
+                            onExecuteAction = { confirmation -> onExecuteAction(msg, confirmation) },
+                            onSpeakMessage = { speakText(msg.text) },
+                            onRetry = {
+                                val prompt = msg.retryPrompt
+                                if (!prompt.isNullOrBlank()) {
+                                    onRetryMessage(msg.id, prompt)
+                                }
+                            },
+                            onRetrySaveReply = { onRetrySaveReply(msg.id) }
+                        )
+                    }
+                }
+
+                if (!isNearBottom && messages.isNotEmpty()) {
+                    SmallFloatingActionButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                listState.animateScrollToItem(messages.lastIndex)
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(12.dp)
+                            .testTag("coach_jump_latest_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.coach_latest)
+                        )
+                    }
+                }
+            }
+
             // Starter Prompt Chips (shown when chat is fresh and no screen snapshot is docked)
-            if (messages.size <= 2 && !isResponding && screenGlanceSnapshot == null) {
+            if (messages.size <= 2 && !isResponding && !isClearingChat && screenGlanceSnapshot == null) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(starterPrompts) { prompt ->
+                    items(STARTER_PROMPT_IDS) { promptId ->
+                        val prompt = stringResource(promptId)
                         SuggestionChip(
-                            onClick = { onSendMessage(prompt, emptyList(), null) },
+                            onClick = {
+                                if (!isResponding && !isClearingChat && onSendMessage(prompt, emptyList(), null)) {
+                                    userSendScrollTick += 1
+                                }
+                            },
                             label = {
                                 Text(
                                     text = prompt,
@@ -551,26 +788,49 @@ fun CalmCoachChatScreen(
                 }
             }
 
-            val combinedNotice = screenGlanceNotice ?: micNotice
+            val combinedNotice = screenGlanceNotice ?: localNotice
             if (combinedNotice != null) {
-                Text(
-                    text = combinedNotice,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = combinedNotice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            if (screenGlanceNotice != null) onDismissScreenNotice()
+                            localNotice = null
+                        },
+                        modifier = Modifier.testTag("coach_dismiss_notice_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.coach_dismiss_notice),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             // Live Screen Glance / Shared Screen Preview Card
             ScreenGlanceAttachedCard(
                 snapshot = screenGlanceSnapshot,
                 isCapturing = screenGlanceCapturing,
-                isResponding = isResponding,
+                isResponding = isResponding || isClearingChat,
+                showQuickPrompts = pendingAttachments.isEmpty(),
                 onAskQuickPrompt = { quickPrompt ->
-                    if (!isResponding) {
+                    if (!isResponding && !isClearingChat && screenGlanceSnapshot != null &&
+                        onSendMessage(quickPrompt, emptyList(), screenGlanceSnapshot)
+                    ) {
                         ttsEngine?.stop()
-                        onSendMessage(quickPrompt, pendingAttachments, screenGlanceSnapshot)
-                        pendingAttachments = emptyList()
+                        userSendScrollTick += 1
                     }
                 },
                 onClearSnapshot = onClearScreenSnapshot
@@ -591,34 +851,35 @@ fun CalmCoachChatScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            item(key = "tax_qa_quick_chip") {
-                                SuggestionChip(
-                                    onClick = {
-                                        if (!isResponding) {
-                                            ttsEngine?.stop()
-                                            val files = pendingAttachments
-                                            onSendMessage(
-                                                taxReceiptPrompt,
-                                                files,
-                                                screenGlanceSnapshot
+                            if (screenGlanceSnapshot == null) {
+                                item(key = "tax_qa_quick_chip") {
+                                    val taxPrompt = stringResource(R.string.coach_tax_prompt)
+                                    SuggestionChip(
+                                        onClick = {
+                                            if (!isResponding && !isClearingChat) {
+                                                ttsEngine?.stop()
+                                                val files = pendingAttachments
+                                                if (onSendMessage(taxPrompt, files, null)) {
+                                                    pendingAttachments = emptyList()
+                                                    inputText = ""
+                                                    localNotice = null
+                                                }
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = stringResource(R.string.coach_tax_qa),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
-                                            pendingAttachments = emptyList()
-                                            inputText = ""
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            text = stringResource(R.string.coach_tax_qa),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("coach_tax_qa_chip")
-                                )
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("coach_tax_qa_chip")
+                                    )
+                                }
                             }
                             items(pendingAttachments.indices.toList()) { idx ->
                                 val uri = pendingAttachments[idx]
@@ -645,7 +906,11 @@ fun CalmCoachChatScreen(
                                     },
                                     label = {
                                         Text(
-                                            text = stringResource(if (isImage) R.string.coach_image_num else R.string.coach_doc_num, idx + 1),
+                                            text = if (isImage) {
+                                                stringResource(R.string.coach_image_num, idx + 1)
+                                            } else {
+                                                stringResource(R.string.coach_doc_num, idx + 1)
+                                            },
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -665,6 +930,7 @@ fun CalmCoachChatScreen(
                         Box {
                             IconButton(
                                 onClick = { showAttachMenu = true },
+                                enabled = !isClearingChat,
                                 modifier = Modifier.testTag("coach_attach_button")
                             ) {
                                 Icon(
@@ -679,9 +945,16 @@ fun CalmCoachChatScreen(
                             ) {
                                 DropdownMenuItem(
                                     text = {
-                                        Text(stringResource(if (screenGlanceActive) R.string.coach_capture_screen else R.string.coach_start_sharing))
+                                        Text(
+                                            stringResource(
+                                                if (screenGlanceActive) R.string.coach_capture_screen
+                                                else R.string.coach_start_sharing
+                                            )
+                                        )
                                     },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ScreenShare, contentDescription = null) },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Rounded.ScreenShare, contentDescription = null)
+                                    },
                                     onClick = {
                                         showAttachMenu = false
                                         if (screenGlanceActive) {
@@ -707,7 +980,13 @@ fun CalmCoachChatScreen(
                                     onClick = {
                                         showAttachMenu = false
                                         documentPickerLauncher.launch(
-                                            arrayOf("application/pdf", "text/csv", "text/comma-separated-values", "text/plain", "image/*")
+                                            arrayOf(
+                                                "application/pdf",
+                                                "text/csv",
+                                                "text/comma-separated-values",
+                                                "text/plain",
+                                                "image/*"
+                                            )
                                         )
                                     }
                                 )
@@ -723,14 +1002,18 @@ fun CalmCoachChatScreen(
                                         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                                     )
                                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, dictatePromptText)
+                                    putExtra(
+                                        RecognizerIntent.EXTRA_PROMPT,
+                                        context.getString(R.string.coach_dictate_prompt)
+                                    )
                                 }
                                 try {
                                     voiceLauncher.launch(intent)
                                 } catch (_: Exception) {
-                                    micNotice = dictateUnavailableText
+                                    localNotice = context.getString(R.string.coach_dictate_unavailable)
                                 }
                             },
+                            enabled = !isClearingChat,
                             modifier = Modifier.testTag("coach_mic_input_button")
                         ) {
                             Icon(
@@ -745,11 +1028,13 @@ fun CalmCoachChatScreen(
                             onValueChange = { inputText = it },
                             placeholder = {
                                 Text(
-                                    text = when {
-                                        screenGlanceSnapshot != null -> stringResource(R.string.coach_input_screen_optional)
-                                        pendingAttachments.isNotEmpty() -> stringResource(R.string.coach_question_optional)
-                                        else -> stringResource(R.string.coach_input_default)
-                                    },
+                                    text = stringResource(
+                                        if (screenGlanceSnapshot != null || pendingAttachments.isNotEmpty()) {
+                                            R.string.coach_question_optional
+                                        } else {
+                                            R.string.coach_message_placeholder
+                                        }
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -773,8 +1058,8 @@ fun CalmCoachChatScreen(
                             FilledIconButton(
                                 onClick = onStopResponse,
                                 colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = extended.gentleAlertContainer,
-                                    contentColor = extended.onGentleAlertContainer
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
                                 ),
                                 modifier = Modifier
                                     .size(48.dp)
@@ -788,7 +1073,8 @@ fun CalmCoachChatScreen(
                         } else {
                             FilledIconButton(
                                 onClick = sendCurrentInput,
-                                enabled = inputText.isNotBlank() || pendingAttachments.isNotEmpty() || screenGlanceSnapshot != null,
+                                enabled = !isClearingChat &&
+                                    (inputText.isNotBlank() || pendingAttachments.isNotEmpty() || screenGlanceSnapshot != null),
                                 colors = IconButtonDefaults.filledIconButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -804,6 +1090,16 @@ fun CalmCoachChatScreen(
                             }
                         }
                     }
+                    if (!imeOpen) {
+                        Text(
+                            text = stringResource(R.string.coach_cloud_disclosure),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
+                        )
+                    }
                 }
             }
         }
@@ -812,12 +1108,14 @@ fun CalmCoachChatScreen(
 
 @Composable
 private fun ChatBubbleRow(
+    state: KindBudgetUiState.Ready,
     message: CoachChatMessage,
-    onExecuteAction: () -> Unit,
+    isClearingChat: Boolean,
+    onExecuteAction: (CoachConfirmation) -> Unit,
     onSpeakMessage: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onRetrySaveReply: () -> Unit
 ) {
-    val extended = LocalKindBudgetColors.current
     val isUser = message.isUser
 
     Row(
@@ -831,7 +1129,7 @@ private fun ChatBubbleRow(
                     .size(30.dp)
                     .clip(CircleShape)
                     .background(
-                        if (message.isError) extended.gentleAlertContainer
+                        if (message.isError) MaterialTheme.colorScheme.errorContainer
                         else MaterialTheme.colorScheme.primaryContainer
                     ),
                 contentAlignment = Alignment.Center
@@ -839,7 +1137,7 @@ private fun ChatBubbleRow(
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = null,
-                    tint = if (message.isError) extended.gentleAlert else MaterialTheme.colorScheme.primary,
+                    tint = if (message.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -854,13 +1152,13 @@ private fun ChatBubbleRow(
 
         val containerColor = when {
             isUser -> MaterialTheme.colorScheme.primary
-            message.isError -> extended.gentleAlertContainer
+            message.isError -> MaterialTheme.colorScheme.errorContainer
             else -> MaterialTheme.colorScheme.surface
         }
 
         val contentColor = when {
             isUser -> MaterialTheme.colorScheme.onPrimary
-            message.isError -> extended.onGentleAlertContainer
+            message.isError -> MaterialTheme.colorScheme.onErrorContainer
             else -> MaterialTheme.colorScheme.onSurface
         }
 
@@ -877,7 +1175,7 @@ private fun ChatBubbleRow(
             color = containerColor,
             border = border,
             tonalElevation = if (isUser) 0.dp else 1.dp,
-            modifier = Modifier.widthIn(max = 316.dp)
+            modifier = Modifier.widthIn(max = 324.dp)
         ) {
             Column(
                 modifier = Modifier.padding(
@@ -914,6 +1212,42 @@ private fun ChatBubbleRow(
                         color = contentColor
                     )
 
+                    if (message.saveUnconfirmed) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (isUser) R.string.coach_save_unconfirmed
+                                    else R.string.coach_reply_unsaved
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isUser) {
+                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (!isUser && !message.isStreaming && !message.isError) {
+                                TextButton(
+                                    onClick = onRetrySaveReply,
+                                    enabled = !isClearingChat,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("coach_retry_save_button")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.coach_retry_save),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (message.isStreaming) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -932,35 +1266,18 @@ private fun ChatBubbleRow(
                         }
                     }
 
-                    // Tap-to-confirm Action Card attached by Coach
+                    // Audited Tap-to-Confirm Action Card
                     val action = message.suggestedAction
                     if (action != null && !message.isStreaming) {
-                        val (actionLabel, buttonLabel, actionIcon) = when (action.type) {
-                            CoachActionType.LOG_SPEND -> Triple(
-                                stringResource(R.string.coach_log_expense) + " • " + action.categoryName,
-                                stringResource(R.string.coach_action_log_amount, formatCurrency(action.amount)),
-                                Icons.Rounded.Add
-                            )
-                            CoachActionType.IMPULSE_PAUSE -> Triple(
-                                stringResource(R.string.coach_action_impulse_shield) + " • " + action.categoryName,
-                                stringResource(R.string.coach_action_pause_button),
-                                Icons.Rounded.PauseCircle
-                            )
-                            CoachActionType.SAVINGS_DEPOSIT -> Triple(
-                                stringResource(R.string.coach_action_savings_deposit),
-                                stringResource(R.string.coach_action_deposit_amount, formatCurrency(action.amount)),
-                                Icons.Rounded.Savings
-                            )
-                            CoachActionType.UPDATE_BUCKET_LIMIT -> Triple(
-                                stringResource(R.string.coach_action_adjust_limit),
-                                stringResource(R.string.coach_action_limit_amount, formatCurrency(action.amount, false)),
-                                Icons.Rounded.Tune
-                            )
-                            CoachActionType.UPDATE_MONTHLY_BUDGET -> Triple(
-                                stringResource(R.string.coach_action_monthly_plan),
-                                stringResource(R.string.coach_action_plan_amount, formatCurrency(action.amount, false)),
-                                Icons.Rounded.CalendarMonth
-                            )
+                        val confirmation = remember(message, state) {
+                            resolveCoachAction(message, state)
+                        }
+                        val (actionLabel, actionIcon) = when (action.type) {
+                            CoachActionType.LOG_SPEND -> stringResource(R.string.coach_log_expense) to Icons.Rounded.Add
+                            CoachActionType.IMPULSE_PAUSE -> stringResource(R.string.coach_start_pause) to Icons.Rounded.PauseCircle
+                            CoachActionType.SAVINGS_DEPOSIT -> stringResource(R.string.coach_add_deposit) to Icons.Rounded.Savings
+                            CoachActionType.UPDATE_BUCKET_LIMIT -> stringResource(R.string.coach_set_limit) to Icons.Rounded.Tune
+                            CoachActionType.UPDATE_MONTHLY_BUDGET -> stringResource(R.string.coach_income_baseline) to Icons.Rounded.CalendarMonth
                         }
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -974,7 +1291,7 @@ private fun ChatBubbleRow(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.Top
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -984,71 +1301,161 @@ private fun ChatBubbleRow(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = action.title,
+                                            text = confirmation?.title ?: action.title,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.coach_destination_label,
+                                                confirmation?.target?.name ?: action.categoryName
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                        )
+                                        if (confirmation != null) {
+                                            val beforeCents = confirmation.target.expectedCents
+                                            if (beforeCents != null) {
+                                                val afterCents = if (confirmation.type == CoachActionType.SAVINGS_DEPOSIT) {
+                                                    beforeCents + confirmation.amountCents
+                                                } else {
+                                                    confirmation.amountCents
+                                                }
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.coach_amount_change,
+                                                        formatCurrency(BudgetMoney.dollars(beforeCents)),
+                                                        formatCurrency(BudgetMoney.dollars(afterCents))
+                                                    ),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                            if (confirmation.type == CoachActionType.IMPULSE_PAUSE) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.coach_pause_duration,
+                                                        confirmation.coolingHours
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                                )
+                                            }
+                                        }
                                     }
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = formatCurrency(action.amount),
+                                        text = formatCurrency(confirmation?.amount ?: action.amount),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
-                                if (message.actionExecuted) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+
+                                when {
+                                    message.actionExecuted -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.coach_action_done),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                    !message.isPersisted -> {
                                         Text(
-                                            text = stringResource(R.string.coach_action_done_synced),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold
+                                            text = stringResource(R.string.coach_action_unsaved),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                     }
-                                } else {
-                                    Button(
-                                        onClick = onExecuteAction,
-                                        enabled = !message.isExecutingAction,
-                                        shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .testTag("coach_action_confirm_button")
-                                    ) {
-                                        if (message.isExecutingAction) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(16.dp),
-                                                strokeWidth = 2.dp
-                                            )
-                                            Spacer(Modifier.width(8.dp))
+                                    state.syncStatus != FinancialSyncStatus.CONFIRMED -> {
+                                        Text(
+                                            text = stringResource(R.string.coach_action_sync),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    action.type == CoachActionType.UPDATE_MONTHLY_BUDGET && state.budgets.isNotEmpty() -> {
+                                        Text(
+                                            text = stringResource(R.string.coach_action_custom_plan),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    confirmation == null -> {
+                                        val destinationOptions = remember(action.type, state.budgets, state.savingsGoals) {
+                                            when (action.type) {
+                                                CoachActionType.SAVINGS_DEPOSIT -> state.savingsGoals.take(4).map { it.name }
+                                                CoachActionType.UPDATE_BUCKET_LIMIT -> state.budgets.take(4).map { it.name }
+                                                CoachActionType.LOG_SPEND, CoachActionType.IMPULSE_PAUSE ->
+                                                    (state.budgets.take(3).map { it.name } + "General").distinct()
+                                                CoachActionType.UPDATE_MONTHLY_BUDGET -> emptyList()
+                                            }
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
-                                                text = stringResource(R.string.coach_saving),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
+                                                text = stringResource(R.string.coach_action_unavailable),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
                                             )
-                                        } else {
-                                            Icon(actionIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = buttonLabel,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            if (destinationOptions.isNotEmpty()) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.coach_action_destination_hint,
+                                                        destinationOptions.joinToString(", ")
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    else -> {
+                                        Button(
+                                            onClick = { onExecuteAction(confirmation) },
+                                            enabled = !message.isExecutingAction && !isClearingChat,
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("coach_action_confirm_button")
+                                        ) {
+                                            if (message.isExecutingAction) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    text = stringResource(R.string.coach_saving),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            } else {
+                                                Icon(actionIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = actionLabel,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
                                 }

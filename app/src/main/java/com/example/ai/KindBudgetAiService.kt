@@ -634,7 +634,9 @@ class KindBudgetAiService {
             screenContextNote = screenContextNote,
             cashAccounts = cashAccounts,
             recurringRules = recurringRules,
-            requestText = userMessage
+            requestText = userMessage,
+            recentTurns = recentTurns,
+            hasAttachments = attachedPayload != null
         )
 
         val effectiveMessage = buildString {
@@ -726,27 +728,40 @@ class KindBudgetAiService {
         }
 
         val parsed = parseCoachReply(rawFull)
+        val bucketNames = state.budgets.map { it.name }
+        val goalNames = state.savingsGoals.map { it.name }
         return parsed.copy(suggestedAction = parsed.suggestedAction?.takeIf {
             state.syncStatus == com.example.data.FinancialSyncStatus.CONFIRMED &&
-                userRequestedCoachAction(userMessage, it.type) &&
+                userRequestedCoachAction(userMessage, it.type, bucketNames, goalNames) &&
                 (it.type != CoachActionType.UPDATE_MONTHLY_BUDGET || state.budgets.isEmpty())
         }, inferenceSource = detectedSource)
     }
 
-    internal fun userRequestedCoachAction(request: String, type: CoachActionType): Boolean {
-        val text = request.lowercase(java.util.Locale.ROOT)
+    internal fun userRequestedCoachAction(
+        request: String,
+        type: CoachActionType,
+        bucketNames: List<String> = emptyList(),
+        goalNames: List<String> = emptyList()
+    ): Boolean {
+        val text = request.lowercase(java.util.Locale.ROOT).trim()
         fun mentions(vararg terms: String) = terms.any { text.contains(it) }
+        fun hasWord(pattern: Regex) = pattern.containsMatchIn(text)
         // A coaching question or explicit refusal should never produce an action card.
         if (mentions("don't ", "don’t ", "do not ", "never ", "not to ", "ne pas ", "n’enregistr", "n'enregistr", "sans enregistr", "pas de ")) return false
-        if (text.trimStart().startsWith("how ") || text.trimStart().startsWith("why ") ||
-            text.trimStart().startsWith("comment ") || text.trimStart().startsWith("pourquoi ")) return false
+        if (text.startsWith("how ") || text.startsWith("why ") ||
+            text.startsWith("comment ") || text.startsWith("pourquoi ")) return false
+        val mentionsKnownBucket = bucketNames.any { it.length >= 3 && text.contains(it.lowercase(java.util.Locale.ROOT)) }
+        val mentionsKnownGoal = goalNames.any { it.length >= 3 && text.contains(it.lowercase(java.util.Locale.ROOT)) }
         return when (type) {
-            CoachActionType.LOG_SPEND -> mentions("log ", "record ", "enregistr", "consign", "noter", "add expense")
-            CoachActionType.IMPULSE_PAUSE -> mentions("pause", "cooling", "impulse shield", "mettre en attente")
-            CoachActionType.SAVINGS_DEPOSIT -> mentions("deposit", "contribute", "add to savings", "épargn", "dépos", "verser")
-            CoachActionType.UPDATE_BUCKET_LIMIT -> mentions("set ", "adjust", "change", "raise", "lower", "rebalance", "ajust", "modifi", "rééquilibr", "augment", "réduire") &&
-                mentions("budget", "bucket", "category", "limit", "plan", "catégor", "limite")
-            CoachActionType.UPDATE_MONTHLY_BUDGET -> mentions("set ", "adjust", "change", "update", "modifi", "ajust") &&
+            CoachActionType.LOG_SPEND -> hasWord(LOG_SPEND_INTENT_REGEX) ||
+                mentions("add expense", "i spent ", "enregistr", "consign", "noter", "j'ai dépensé", "j’ai dépensé")
+            CoachActionType.IMPULSE_PAUSE -> mentions("pause", "cooling", "impulse shield", "cool off", "mettre en attente", "mettre en pause")
+            CoachActionType.SAVINGS_DEPOSIT -> hasWord(SAVINGS_INTENT_REGEX) ||
+                mentions("deposit", "contribute", "add to savings", "épargn", "dépos", "verser") ||
+                (mentionsKnownGoal && hasWord(MOVE_MONEY_INTENT_REGEX))
+            CoachActionType.UPDATE_BUCKET_LIMIT -> hasWord(ADJUST_INTENT_REGEX) &&
+                (mentions("budget", "bucket", "categor", "limit", "plan", "catégor", "limite") || mentionsKnownBucket)
+            CoachActionType.UPDATE_MONTHLY_BUDGET -> hasWord(ADJUST_INTENT_REGEX) &&
                 mentions("monthly", "income", "payday", "mensuel", "revenu", "paie")
         }
     }
@@ -758,20 +773,39 @@ class KindBudgetAiService {
         screenContextNote: String? = null,
         cashAccounts: List<CashAccount> = emptyList(),
         recurringRules: List<RecurringRule> = emptyList(),
-        requestText: String = ""
+        requestText: String = "",
+        recentTurns: List<CoachChatTurn> = emptyList(),
+        hasAttachments: Boolean = false
     ): String {
-        // Data minimization: only explicitly relevant sections of the existing Coach context.
-        // The conservative keyword classifier is not an access-control boundary; it may omit
-        // relevant details, so the model should ask rather than infer.
-        val query = requestText.lowercase(java.util.Locale.ROOT)
+        // Data minimization: include sections relevant to the current request, immediate follow-up
+        // context, named destinations, or attached screen/document review.
+        val followUpWindow = recentTurns.takeLast(2).joinToString(" ") { it.text.take(240) }
+        val query = buildString {
+            append(requestText.lowercase(java.util.Locale.ROOT))
+            if (followUpWindow.isNotBlank()) {
+                append(' ')
+                append(followUpWindow.lowercase(java.util.Locale.ROOT))
+            }
+        }
         fun mentions(vararg words: String) = words.any { query.contains(it) }
-        val budgetRelevant = mentions("budget", "afford", "spend", "purchase", "buy", "cost", "pay", "plan", "income", "dépens", "achat", "acheter", "coût", "revenu", "payer", "argent")
-        val bucketRelevant = mentions("bucket", "categor", "limit", "log", "record", "expense", "épicer", "catégor", "limite", "enregistr", "dépense")
-        val savingsRelevant = mentions("saving", "goal", "deposit", "jar", "épargn", "objectif", "dépôt")
-        val debtRelevant = mentions("debt", "credit card", "loan", "apr", "dette", "crédit", "prêt")
-        val accountRelevant = mentions("bank", "account", "cash balance", "cash available", "banque", "compte", "solde")
+        val namesBucket = state.budgets.any { it.name.length >= 3 && query.contains(it.name.lowercase(java.util.Locale.ROOT)) }
+        val namesGoal = state.savingsGoals.any { it.name.length >= 3 && query.contains(it.name.lowercase(java.util.Locale.ROOT)) }
+        val namesDebt = state.debts.any { it.name.length >= 3 && query.contains(it.name.lowercase(java.util.Locale.ROOT)) }
+        val namesAccount = cashAccounts.any { it.name.length >= 3 && query.contains(it.name.lowercase(java.util.Locale.ROOT)) }
+        val hasVisualOrDoc = !screenContextNote.isNullOrBlank() || hasAttachments
+
+        val budgetRelevant = hasVisualOrDoc || namesBucket ||
+            mentions("budget", "afford", "spend", "spent", "purchase", "buy", "bought", "cost", "pay", "paid", "plan", "income", "takeout", "dépens", "achat", "acheter", "coût", "revenu", "payer", "argent", "safe-to-spend", "safe to spend")
+        val bucketRelevant = hasVisualOrDoc || namesBucket ||
+            mentions("bucket", "categor", "limit", "log", "record", "track", "expense", "spent", "épicer", "catégor", "limite", "enregistr", "dépense")
+        val savingsRelevant = namesGoal ||
+            mentions("saving", "save ", "goal", "deposit", "jar", "cushion", "emergency", "épargn", "objectif", "dépôt", "verser")
+        val debtRelevant = namesDebt ||
+            mentions("debt", "credit card", "loan", "apr", "dette", "crédit", "prêt")
+        val accountRelevant = namesAccount ||
+            mentions("bank", "account", "cash balance", "cash available", "chequing", "checking", "banque", "compte", "solde")
         val entriesRelevant = mentions("transaction", "recent entries", "spending history", "historique", "opération")
-        val pauseRelevant = mentions("impulse", "pause", "cooling", "impulsion", "attendre")
+        val pauseRelevant = mentions("impulse", "pause", "cooling", "cool off", "impulsion", "attendre")
         val radarRelevant = mentions("bill", "subscription", "trial", "radar", "facture", "abonnement", "essai")
         val patternRelevant = mentions("pattern", "habit", "adhd", "habitude", "tdah")
         val taxRelevant = mentions("tax", "receipt", "invoice", "cra", "rrsp", "tfsa", "fhsa", "impôt", "reçu", "facture", "céli", "reer", "celiapp")
@@ -921,7 +955,7 @@ class KindBudgetAiService {
             appendLine("Where TYPE is one of:")
             appendLine("- LOG_SPEND (user explicitly wants to record a completed expense, e.g. [[ACTION:LOG_SPEND|Iced Matcha|6.50|Groceries & Food]])")
             appendLine("- IMPULSE_PAUSE (user is tempted by an unplanned purchase or shopping cart on screen and wants to pause it in Impulse Shield, e.g. [[ACTION:IMPULSE_PAUSE|Mechanical Keyboard|129.00|Fun & Dopamine]])")
-            appendLine("- SAVINGS_DEPOSIT (user wants to move money into a savings jar, e.g. [[ACTION:SAVINGS_DEPOSIT|Emergency Peace Fund|25.00|Savings]])")
+            appendLine("- SAVINGS_DEPOSIT (user wants to move money into an existing savings jar; use the exact jar name in both title and destination, e.g. [[ACTION:SAVINGS_DEPOSIT|Emergency Peace Fund|25.00|Emergency Peace Fund]])")
             appendLine("- UPDATE_BUCKET_LIMIT (user asks to raise, lower, or rebalance a spending bucket's monthly limit, e.g. [[ACTION:UPDATE_BUCKET_LIMIT|Groceries & Food|450.00|Groceries & Food]])")
             if (state.budgets.isEmpty()) appendLine("- UPDATE_MONTHLY_BUDGET changes monthly income baseline only, not custom bucket limits.")
             else appendLine("- Do not propose UPDATE_MONTHLY_BUDGET when custom buckets exist; their limits determine the plan.")
@@ -980,16 +1014,20 @@ class KindBudgetAiService {
 
     internal fun stripCoachActionTail(raw: String): String {
         val markerIdx = raw.indexOf("[[ACTION:", ignoreCase = true)
-        return if (markerIdx >= 0) {
-            raw.substring(0, markerIdx).trimEnd()
-        } else {
-            val partialBracket = raw.lastIndexOf("[[")
-            if (partialBracket >= 0 && raw.length - partialBracket < 12) {
-                raw.substring(0, partialBracket).trimEnd()
-            } else {
-                raw
+        if (markerIdx >= 0) {
+            return raw.substring(0, markerIdx).trimEnd()
+        }
+        val doubleBracket = raw.lastIndexOf("[[")
+        if (doubleBracket >= 0) {
+            val tail = raw.substring(doubleBracket)
+            if (tail.length <= 10 && "[[ACTION:".startsWith(tail, ignoreCase = true)) {
+                return raw.substring(0, doubleBracket).trimEnd()
             }
         }
+        if (raw.endsWith("[")) {
+            return raw.dropLast(1).trimEnd()
+        }
+        return raw
     }
 
     internal fun parseCoachReply(raw: String): CoachReplyResult {
@@ -1048,6 +1086,22 @@ class KindBudgetAiService {
         private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
         private val COACH_ACTION_REGEX = Regex(
             "\\[\\[ACTION:(LOG_SPEND|IMPULSE_PAUSE|SAVINGS_DEPOSIT|UPDATE_BUCKET_LIMIT|UPDATE_MONTHLY_BUDGET)\\|([^|\\]]+)\\|([^|\\]]+)\\|([^|\\]]+)\\]\\]",
+            RegexOption.IGNORE_CASE
+        )
+        private val LOG_SPEND_INTENT_REGEX = Regex(
+            "\\b(?:log|record|track)\\b|\\b(?:spent|paid|bought)\\s+\\$?\\d",
+            RegexOption.IGNORE_CASE
+        )
+        private val SAVINGS_INTENT_REGEX = Regex(
+            "\\b(?:save|deposit|contribute)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        private val MOVE_MONEY_INTENT_REGEX = Regex(
+            "\\b(?:put|add|move|transfer|send|mettre|ajouter|transférer)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        private val ADJUST_INTENT_REGEX = Regex(
+            "\\b(?:set|adjust|change|raise|lower|increase|decrease|rebalance|update)\\b|ajust|modifi|rééquilibr|augment|réduire",
             RegexOption.IGNORE_CASE
         )
 
