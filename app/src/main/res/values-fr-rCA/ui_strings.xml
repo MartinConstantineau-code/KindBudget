@@ -212,9 +212,8 @@
     <string name="ui_amount_left" formatted="false">%1$s restant</string>
     <string name="ui_amount_over" formatted="false">+%1$s de trop</string>
     <string name="ui_voice" formatted="false">Voix</string>
-    <string name="ui_scan" formatted="false">Numériser</string>
-    <string name="ui_entries_sort_format" formatted="false">%1$s · %2$s</string>
-    <string name="ui_sort_newest" formatted="false">Plus récentes</string>
+    <string name="ui_scan" formatted="false">Scanner</string>
+    <string name="ui_sort_newest" formatted="false">Récent</string>
     <string name="ui_sort_highest" formatted="false">Montant le plus élevé</string>
     <string name="ui_sort_lowest" formatted="false">Montant le plus faible</string>
     <string name="ui_filter" formatted="false">Filtrer</string>
@@ -231,4 +230,67 @@
         <item quantity="many">%1$d opérations</item>
         <item quantity="other">%1$d opérations</item>
     </plurals>
+    <string name="ui_good_morning" formatted="false">Bonjour</string>
+    <string name="ui_good_afternoon" formatted="false">Bonjour</string>
+    <string name="ui_good_evening" formatted="false">Bonsoir</string>
+    <string name="ui_greeting_name" formatted="false">%1$s, %2$s</string>
+    <string name="ui_welcome_back" formatted="false">Bon retour — reprenez calmement ici</string>
+    <string name="ui_focus" formatted="false">Focus</string>
+    <string name="ui_full" formatted="false">Complet</string>
+    <string name="ui_track_real_balances" formatted="false">Suivre les soldes réels et la réserve</string>
+    <string name="ui_track_real_balances_subtitle" formatted="false">Chèques, cartes, comptant et factures</string>
+    <string name="ui_net_spendable_amount" formatted="false">Net disponible · %1$s</string>
+    <string name="ui_liquid_card_covered" formatted="false">Liquide %1$s · Carte %2$s couverte</string>
+    <string name="ui_card_reserve_short" formatted="false">Réserve de carte insuffisante de %1$s</string>
+    <string name="ui_check_in" formatted="false">Suivi</string>
+    <string name="ui_quick_shortcuts" formatted="false">Raccourcis rapides</string>
+    <string name="ui_interac_text" formatted="false">Interac / Texto</string>
+    <string name="ui_real_balances" formatted="false">Soldes réels</string>
+    <string name="ui_check" formatted="false">Vérifier</string>
+    <string name="ui_auto_log_rules" formatted="false">Règles automatiques</string>
+    <string name="ui_days_short" formatted="false">%1$d j</string>
+    <string name="ui_due" formatted="false">Dû</string>
+    <string name="ui_instant_interac_bank_text_log" formatted="false">Journal instantané Interac / texto bancaire</string>
+    <string name="ui_real_balances_auto_log_schedule" formatted="false">Soldes réels et horaire automatique</string>
+    <string name="ui_grown" formatted="false">cumulé</string>
+    <string name="ui_savings_garden" formatted="false">JARDIN D’ÉPARGNE</string>
+    <string name="ui_plant_first_jar" formatted="false">Créez votre première jarre pour la voir grandir</string>
+    <string name="ui_micro_wins_format" formatted="false">%1$d / %2$d micro-victoires</string>
+    <string name="ui_show_another_affirmation" formatted="false">Afficher une autre affirmation douce</string>
+    <string name="ui_registered_account_types" formatted="false">CELI · CELIAPP · REER</string>
+    <string name="ui_planning_shortcuts" formatted="false">Docs · Maison · Retraite</string>
+    <string name="ui_real_balances_auto_log" formatted="false">Soldes réels et journal auto</string>
+    <string name="ui_net_spendable_savings_format" formatted="false">Net disponible %1$s · Épargne %2$s</string>
+    <string name="ui_track_accounts_bills" formatted="false">Comptes, cartes et factures</string>
+    <string name="ui_hide_payday_savings_simulator" formatted="false">Masquer le simulateur d’épargne</string>
+    <string name="ui_payday_savings_simulator" formatted="false">Simulateur d’épargne de paie</string>
+    <string name="ui_your_savings_jars" formatted="false">Vos jarres d’épargne</string>
+    <string name="ui_eight_micro_milestones" formatted="false">8 micro-étapes douces par jarre</string>
+    <string name="ui_plant_first_savings_jar" formatted="false">Créez votre première jarre d’épargne</string>
+    <string name="ui_first_savings_jar_message" formatted="false">Commencez avec un coussin pour imprévus, un fonds de paix ou un plaisir sans culpabilité. Chaque jarre débloque 8 micro-étapes avec des affirmations douces et des jetons bonus!</string>
+    <string name="ui_next_win_spotlight" formatted="false">PROCHAINE VICTOIRE</string>
+    <string name="ui_reminders_active_manage" formatted="false">Rappels doux actifs — toucher pour gérer</string>
+    <string name="ui_enable_gentle_nudges" formatted="false">Activer les rappels doux</string>
+    <string name="ui_unlocks_milestone_format" formatted="false">%1$s débloque %2$s (%3$d %%)</string>
+    <string name="ui_all_jars_complete" formatted="false">Toutes les jarres sont à 100 %! Ouvrez-en une ci-dessous pour revivre la célébration.</string>
+    <string name="ui_quiet_days_format" formatted="false">%1$s • tranquille depuis %2$d j</string>
+    <string name="ui_quiet_boost_hint" formatted="false">Zéro culpabilité — même +5 $ la fait briller.</string>
+    <string name="ui_entries_in_month_format" formatted="false">%1$s en %2$s%3$s</string>
+    <plurals name="ui_savings_target_across_jars">
+        <item quantity="one">sur %1$s dans %2$d jarre</item>
+                <item quantity="many">sur %1$s dans %2$d jarres</item>
+                <item quantity="other">sur %1$s dans %2$d jarres</item>
+    </plurals>
+    <string name="ui_mood_planned" formatted="false">Prévu</string>
+    <string name="ui_mood_essential" formatted="false">Essentiel</string>
+    <string name="ui_mood_treat" formatted="false">Plaisir</string>
+    <string name="ui_mood_impulse" formatted="false">Impulsif</string>
+    <string name="ui_mood_planned_hint" formatted="false">Bien sur la bonne voie</string>
+    <string name="ui_mood_essential_hint" formatted="false">Prendre soin de l’essentiel</string>
+    <string name="ui_mood_treat_hint" formatted="false">Dépense joyeuse et intentionnelle</string>
+    <string name="ui_mood_impulse_hint" formatted="false">Remarqué avec gentillesse — sans honte</string>
+    <string name="ui_refund_badge" formatted="false">Remboursement</string>
+    <string name="ui_pre_tax_badge" formatted="false">Avant impôt</string>
+    <string name="ui_income_badge" formatted="false">Revenu</string>
+    <string name="ui_tax_badge" formatted="false">Impôt</string>
 </resources>

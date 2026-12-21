@@ -104,6 +104,7 @@ import com.example.ui.components.EmptyCalmCard
 import com.example.ui.components.MonthlySpendingTrendCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.formatCurrency
+import com.example.ui.components.localizedLabel
 import com.example.ui.theme.LocalKindBudgetColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -1655,7 +1656,7 @@ private fun MoodBalanceCard(
                         )
                         Column {
                             Text(
-                                text = "${mood.label} ($count)",
+                                text = "${mood.localizedLabel()} ($count)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface

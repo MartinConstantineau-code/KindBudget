@@ -213,7 +213,6 @@
     <string name="ui_amount_over" formatted="false">+%1$s over</string>
     <string name="ui_voice" formatted="false">Voice</string>
     <string name="ui_scan" formatted="false">Scan</string>
-    <string name="ui_entries_sort_format" formatted="false">%1$s · %2$s</string>
     <string name="ui_sort_newest" formatted="false">Newest</string>
     <string name="ui_sort_highest" formatted="false">Highest $</string>
     <string name="ui_sort_lowest" formatted="false">Lowest $</string>
@@ -230,4 +229,67 @@
         <item quantity="one">%1$d entry</item>
         <item quantity="other">%1$d entries</item>
     </plurals>
+    <string name="ui_good_morning" formatted="false">Good morning</string>
+    <string name="ui_good_afternoon" formatted="false">Good afternoon</string>
+    <string name="ui_good_evening" formatted="false">Good evening</string>
+    <string name="ui_greeting_name" formatted="false">%1$s, %2$s</string>
+    <string name="ui_welcome_back" formatted="false">Welcome back — pick up calmly right here</string>
+    <string name="ui_focus" formatted="false">Focus</string>
+    <string name="ui_full" formatted="false">Full</string>
+    <string name="ui_track_real_balances" formatted="false">Track Real Balances &amp; Payoff Reserve</string>
+    <string name="ui_track_real_balances_subtitle" formatted="false">Chequing, credit cards, cash &amp; auto-logged bills</string>
+    <string name="ui_net_spendable_amount" formatted="false">Net Spendable · %1$s</string>
+    <string name="ui_liquid_card_covered" formatted="false">Liquid %1$s · Card %2$s covered</string>
+    <string name="ui_card_reserve_short" formatted="false">Card reserve short %1$s</string>
+    <string name="ui_check_in" formatted="false">Check-in</string>
+    <string name="ui_quick_shortcuts" formatted="false">Quick Shortcuts</string>
+    <string name="ui_interac_text" formatted="false">Interac / Text</string>
+    <string name="ui_real_balances" formatted="false">Real Balances</string>
+    <string name="ui_check" formatted="false">Check</string>
+    <string name="ui_auto_log_rules" formatted="false">Auto-Log Rules</string>
+    <string name="ui_days_short" formatted="false">%1$dd</string>
+    <string name="ui_due" formatted="false">Due</string>
+    <string name="ui_instant_interac_bank_text_log" formatted="false">Instant Interac / Bank Text Log</string>
+    <string name="ui_real_balances_auto_log_schedule" formatted="false">Real Balances &amp; Auto-Log Schedule</string>
+    <string name="ui_grown" formatted="false">grown</string>
+    <string name="ui_savings_garden" formatted="false">SAVINGS GARDEN</string>
+    <string name="ui_plant_first_jar" formatted="false">Plant your first jar to watch it grow</string>
+    <string name="ui_micro_wins_format" formatted="false">%1$d / %2$d micro-wins</string>
+    <string name="ui_show_another_affirmation" formatted="false">Show another gentle affirmation</string>
+    <string name="ui_registered_account_types" formatted="false">TFSA · FHSA · RRSP</string>
+    <string name="ui_planning_shortcuts" formatted="false">Docs · Home · Retire</string>
+    <string name="ui_real_balances_auto_log" formatted="false">Real Balances &amp; Auto-Log</string>
+    <string name="ui_net_spendable_savings_format" formatted="false">Net spendable %1$s · Savings %2$s</string>
+    <string name="ui_track_accounts_bills" formatted="false">Track chequing, credit card reserve &amp; recurring bills</string>
+    <string name="ui_hide_payday_savings_simulator" formatted="false">Hide Payday Savings Simulator</string>
+    <string name="ui_payday_savings_simulator" formatted="false">Payday Savings Simulator</string>
+    <string name="ui_your_savings_jars" formatted="false">Your Savings Jars</string>
+    <string name="ui_eight_micro_milestones" formatted="false">8 gentle micro-milestones per jar</string>
+    <string name="ui_plant_first_savings_jar" formatted="false">Plant Your First Savings Jar</string>
+    <string name="ui_first_savings_jar_message" formatted="false">Start with an ADHD Tax Cushion, an emergency peace fund, or a guilt-free treat. Every jar unlocks 8 micro-milestones with gentle affirmations and bonus Spark Tokens!</string>
+    <string name="ui_next_win_spotlight" formatted="false">NEXT WIN SPOTLIGHT</string>
+    <string name="ui_reminders_active_manage" formatted="false">Gentle reminders active — tap to manage</string>
+    <string name="ui_enable_gentle_nudges" formatted="false">Enable gentle check-in nudges</string>
+    <string name="ui_unlocks_milestone_format" formatted="false">%1$s unlocks %2$s (%3$d%%)</string>
+    <string name="ui_all_jars_complete" formatted="false">Every savings jar is at 100%! Expand any jar below to replay a celebration.</string>
+    <string name="ui_quiet_days_format" formatted="false">%1$s • quiet %2$dd</string>
+    <string name="ui_quiet_boost_hint" formatted="false">Zero guilt — even +$5 keeps it glowing.</string>
+    <string name="ui_entries_in_month_format" formatted="false">%1$s in %2$s%3$s</string>
+    <plurals name="ui_savings_target_across_jars">
+        <item quantity="one">of %1$s across %2$d jar</item>
+                <item quantity="many">of %1$s across %2$d jars</item>
+                <item quantity="other">of %1$s across %2$d jars</item>
+    </plurals>
+    <string name="ui_mood_planned" formatted="false">Planned</string>
+    <string name="ui_mood_essential" formatted="false">Essential</string>
+    <string name="ui_mood_treat" formatted="false">Treat</string>
+    <string name="ui_mood_impulse" formatted="false">Impulse</string>
+    <string name="ui_mood_planned_hint" formatted="false">Right on track</string>
+    <string name="ui_mood_essential_hint" formatted="false">Taking care of basics</string>
+    <string name="ui_mood_treat_hint" formatted="false">Joyful intentional spend</string>
+    <string name="ui_mood_impulse_hint" formatted="false">Noticed with kindness — no shame</string>
+    <string name="ui_refund_badge" formatted="false">Refund</string>
+    <string name="ui_pre_tax_badge" formatted="false">Pre-Tax</string>
+    <string name="ui_income_badge" formatted="false">Income</string>
+    <string name="ui_tax_badge" formatted="false">Tax</string>
 </resources>

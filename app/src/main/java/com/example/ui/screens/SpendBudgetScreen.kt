@@ -140,6 +140,7 @@ import com.example.ui.components.iconForKey
 import com.example.ui.components.isMathExpression
 import com.example.ui.components.shameFreeBudgetStatus
 import com.example.ui.components.utcPickerMillisToLocalNoon
+import com.example.ui.components.localizedLabel
 import com.example.ui.theme.LocalKindBudgetColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -585,7 +586,7 @@ fun SpendBudgetScreen(
                             ) {
                                 val countLabel = pluralStringResource(R.plurals.ui_transaction_entries, filteredTransactions.size, filteredTransactions.size)
                                 Text(
-                                    text = stringResource(R.string.ui_entries_sort_format, countLabel, sortMode.localizedLabel()),
+                                    text = countLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -677,7 +678,7 @@ fun SpendBudgetScreen(
                                             FilterChip(
                                                 selected = true,
                                                 onClick = { selectedMoodFilter = null },
-                                                label = { Text(mood.label, maxLines = 1, softWrap = false) },
+                                                label = { Text(mood.localizedLabel(), maxLines = 1, softWrap = false) },
                                                 trailingIcon = {
                                                     Icon(Icons.Rounded.Close, contentDescription = "Clear mood filter", modifier = Modifier.size(15.dp))
                                                 },
@@ -876,7 +877,7 @@ fun SpendBudgetScreen(
                                                     onClick = {
                                                         selectedMoodFilter = if (selectedMoodFilter == mood) null else mood
                                                     },
-                                                    label = { Text(mood.label, maxLines = 1, softWrap = false) },
+                                                    label = { Text(mood.localizedLabel(), maxLines = 1, softWrap = false) },
                                                     modifier = Modifier.heightIn(min = 48.dp)
                                                 )
                                             }
@@ -1492,7 +1493,7 @@ private fun ActivityMonthlyPulseCard(
                         Spacer(modifier = Modifier.height(2.dp))
                         val creditsSuffix = if (monthCredits > 0.0) stringResource(R.string.ui_credited_suffix, formatCurrency(monthCredits)) else ""
                         Text(
-                            text = "$entryLabel in $monthLabel$creditsSuffix",
+                            text = stringResource(R.string.ui_entries_in_month_format, entryLabel, monthLabel, creditsSuffix),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -1867,9 +1868,9 @@ private fun SpendTransactionCard(
         else -> extended.onShieldLavenderContainer
     }
     val badgeText = when (entryType) {
-        TransactionEntryType.REFUND -> "Refund"
-        TransactionEntryType.INCOME -> if (tx.isPreTaxIncome) "Pre-Tax" else "Income"
-        TransactionEntryType.EXPENSE -> mood.label
+        TransactionEntryType.REFUND -> stringResource(R.string.ui_refund_badge)
+        TransactionEntryType.INCOME -> stringResource(if (tx.isPreTaxIncome) R.string.ui_pre_tax_badge else R.string.ui_income_badge)
+        TransactionEntryType.EXPENSE -> mood.localizedLabel()
     }
     val leadingIcon = when (entryType) {
         TransactionEntryType.REFUND -> Icons.Rounded.Replay
@@ -1960,7 +1961,7 @@ private fun SpendTransactionCard(
                             color = extended.sparkGoldContainer
                         ) {
                             Text(
-                                text = "Tax",
+                                text = stringResource(R.string.ui_tax_badge),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = extended.onSparkGoldContainer,

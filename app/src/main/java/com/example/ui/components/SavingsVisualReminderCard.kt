@@ -454,7 +454,7 @@ fun SavingsGentleReminderBanner(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "NEXT WIN SPOTLIGHT",
+                        text = stringResource(R.string.ui_next_win_spotlight),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = extended.onShieldLavenderContainer
@@ -471,9 +471,9 @@ fun SavingsGentleReminderBanner(
                             Icons.Rounded.NotificationsNone
                         },
                         contentDescription = if (gentleRemindersEnabled) {
-                            "Gentle reminders active — tap to manage"
+                            stringResource(R.string.ui_reminders_active_manage)
                         } else {
-                            "Enable gentle check-in nudges"
+                            stringResource(R.string.ui_enable_gentle_nudges)
                         },
                         tint = if (gentleRemindersEnabled) MaterialTheme.colorScheme.primary else extended.onShieldLavenderContainer,
                         modifier = Modifier.size(20.dp)
@@ -504,7 +504,7 @@ fun SavingsGentleReminderBanner(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${formatCurrency(needed, false)} unlocks ${milestone.title} (${milestone.percent}%)",
+                            text = stringResource(R.string.ui_unlocks_milestone_format, formatCurrency(needed, false), milestone.title, milestone.percent),
                             style = MaterialTheme.typography.bodySmall,
                             color = extended.onShieldLavenderContainer.copy(alpha = 0.85f)
                         )
@@ -539,7 +539,7 @@ fun SavingsGentleReminderBanner(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "Every savings jar is at 100%! Expand any jar below to replay a celebration.",
+                        text = stringResource(R.string.ui_all_jars_complete),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = extended.onShieldLavenderContainer
@@ -562,7 +562,7 @@ fun SavingsGentleReminderBanner(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${quietGoal.name} • quiet ${days}d",
+                            text = stringResource(R.string.ui_quiet_days_format, quietGoal.name, days),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = extended.onShieldLavenderContainer,
@@ -570,7 +570,7 @@ fun SavingsGentleReminderBanner(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Zero guilt — even +$5 keeps it glowing.",
+                            text = stringResource(R.string.ui_quiet_boost_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = extended.onShieldLavenderContainer.copy(alpha = 0.82f)
                         )

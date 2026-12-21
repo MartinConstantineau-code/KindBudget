@@ -232,7 +232,7 @@ fun GoalsDebtScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "TFSA · FHSA · RRSP",
+                                    text = stringResource(R.string.ui_registered_account_types),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -280,10 +280,10 @@ fun GoalsDebtScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Docs · Home · Retire",
+                                    text = stringResource(R.string.ui_planning_shortcuts),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -327,15 +327,15 @@ fun GoalsDebtScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Real Balances & Auto-Log",
+                                    text = stringResource(R.string.ui_real_balances_auto_log),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = if (accountsSummary != null && (accountsSummary.totalLiquidCash > 0.0 || accountsSummary.totalSavingsCash > 0.0 || accountsSummary.totalCreditCardOwed > 0.0)) {
-                                        "Net spendable ${formatCurrency(accountsSummary.netSpendableCash, false)} · Savings ${formatCurrency(accountsSummary.totalSavingsCash, false)}"
+                                        stringResource(R.string.ui_net_spendable_savings_format, formatCurrency(accountsSummary.netSpendableCash, false), formatCurrency(accountsSummary.totalSavingsCash, false))
                                     } else {
-                                        "Track chequing, credit card reserve & recurring bills"
+                                        stringResource(R.string.ui_track_accounts_bills)
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -387,7 +387,7 @@ fun GoalsDebtScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = if (showSavingsSimulator) "Hide Payday Savings Simulator" else "Payday Savings Simulator",
+                                        text = stringResource(if (showSavingsSimulator) R.string.ui_hide_payday_savings_simulator else R.string.ui_payday_savings_simulator),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -407,8 +407,8 @@ fun GoalsDebtScreen(
 
                 item {
                     SectionHeader(
-                        title = "Your Savings Jars",
-                        subtitle = "8 gentle micro-milestones per jar",
+                        title = stringResource(R.string.ui_your_savings_jars),
+                        subtitle = stringResource(R.string.ui_eight_micro_milestones),
                         trailing = {
                             FilledTonalButton(
                                 onClick = { showAddGoalDialog = true },
@@ -430,8 +430,8 @@ fun GoalsDebtScreen(
                     item {
                         EmptyCalmCard(
                             icon = Icons.Rounded.Savings,
-                            title = "Plant Your First Savings Jar",
-                            message = "Start with an 'ADHD Tax Cushion', an emergency peace fund, or a guilt-free treat. Every jar unlocks 8 micro-milestones with gentle affirmations and bonus Spark Tokens!",
+                            title = stringResource(R.string.ui_plant_first_savings_jar),
+                            message = stringResource(R.string.ui_first_savings_jar_message),
                             action = {
                                 Button(
                                     onClick = { showAddGoalDialog = true },

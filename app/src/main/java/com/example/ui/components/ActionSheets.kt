@@ -341,7 +341,7 @@ fun QuickSpendLogSheet(
                         FilterChip(
                             selected = selectedMood == mood,
                             onClick = { selectedMood = mood },
-                            label = { Text(mood.label) }
+                            label = { Text(mood.localizedLabel()) }
                         )
                     }
                 }
