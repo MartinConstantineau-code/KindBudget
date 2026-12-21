@@ -115,6 +115,7 @@ fun GoalsDebtScreen(
     onAddDebt: (name: String, original: Double, current: Double, apr: Double, minPay: Double, dueDay: Long) -> Unit,
     onLogDebtPayment: (debt: DebtItem, amount: Double) -> Unit,
     onDeleteDebt: (debtId: String) -> Unit,
+    modifier: Modifier = Modifier,
     undoStack: List<UndoRecord> = emptyList(),
     redoStack: List<UndoRecord> = emptyList(),
     isApplyingUndoRedo: Boolean = false,
@@ -122,8 +123,7 @@ fun GoalsDebtScreen(
     onRedo: () -> Unit = {},
     onOpenActionHistory: () -> Unit = {},
     accountsSummary: AccountSummary? = null,
-    onOpenAccounts: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onOpenAccounts: () -> Unit = {}
 ) {
     var selectedSegment by rememberSaveable { mutableIntStateOf(0) } // 0 = Savings Jars, 1 = Debt Payoff
     var showAddGoalDialog by remember { mutableStateOf(false) }
@@ -420,7 +420,7 @@ fun GoalsDebtScreen(
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("New Jar", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_new_jar), maxLines = 1, softWrap = false)
                             }
                         }
                     )
@@ -439,7 +439,7 @@ fun GoalsDebtScreen(
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
-                                    Text("Create Savings Jar", maxLines = 1, softWrap = false)
+                                    Text(stringResource(R.string.ui_create_savings_jar), maxLines = 1, softWrap = false)
                                 }
                             }
                         )
@@ -543,7 +543,7 @@ fun GoalsDebtScreen(
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Add Debt")
+                                Text(stringResource(R.string.ui_add_debt))
                             }
                         }
                     )
@@ -561,7 +561,7 @@ fun GoalsDebtScreen(
                                     shape = RoundedCornerShape(18.dp),
                                     modifier = Modifier.height(48.dp)
                                 ) {
-                                    Text("Track a Debt")
+                                    Text(stringResource(R.string.ui_track_debt))
                                 }
                             }
                         )
@@ -771,7 +771,7 @@ private fun DebtCard(
                         ),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Text("Log Payment")
+                        Text(stringResource(R.string.ui_log_payment))
                     }
                 }
             }
@@ -850,7 +850,7 @@ private fun AddSavingsGoalDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Savings Jar") },
+        title = { Text(stringResource(R.string.ui_new_savings_jar)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -907,16 +907,16 @@ private fun AddSavingsGoalDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(60) },
-                    label = { Text("Goal name") },
-                    placeholder = { Text("e.g., Calm Emergency Cushion") },
+                    label = { Text(stringResource(R.string.ui_goal_name)) },
+                    placeholder = { Text(stringResource(R.string.ui_e_g_calm_emergency_cushion)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = targetText,
                     onValueChange = { targetText = it },
-                    label = { Text("Target amount ($)") },
-                    placeholder = { Text("500") },
+                    label = { Text(stringResource(R.string.ui_target_amount)) },
+                    placeholder = { Text(stringResource(R.string.ui_500)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -924,7 +924,7 @@ private fun AddSavingsGoalDialog(
                 OutlinedTextField(
                     value = initialText,
                     onValueChange = { initialText = it },
-                    label = { Text("Already saved ($)") },
+                    label = { Text(stringResource(R.string.ui_already_saved)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -1017,14 +1017,14 @@ private fun AddSavingsGoalDialog(
                 enabled = valid,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Plant Jar")
+                Text(stringResource(R.string.ui_plant_jar))
             }
         },
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text("Cancel") }
+            ) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }
@@ -1048,21 +1048,21 @@ private fun AddDebtDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Track a Debt") },
+        title = { Text(stringResource(R.string.ui_track_debt)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(60) },
-                    label = { Text("Debt name") },
-                    placeholder = { Text("e.g., Cozy Credit Card") },
+                    label = { Text(stringResource(R.string.ui_debt_name)) },
+                    placeholder = { Text(stringResource(R.string.ui_e_g_cozy_credit_card)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = balanceText,
                     onValueChange = { balanceText = it },
-                    label = { Text("Current balance ($)") },
+                    label = { Text(stringResource(R.string.ui_current_balance)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -1071,7 +1071,7 @@ private fun AddDebtDialog(
                     OutlinedTextField(
                         value = aprText,
                         onValueChange = { aprText = it },
-                        label = { Text("APR %") },
+                        label = { Text(stringResource(R.string.ui_apr)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1079,7 +1079,7 @@ private fun AddDebtDialog(
                     OutlinedTextField(
                         value = minPayText,
                         onValueChange = { minPayText = it },
-                        label = { Text("Min Pay ($)") },
+                        label = { Text(stringResource(R.string.ui_min_pay)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1088,7 +1088,7 @@ private fun AddDebtDialog(
                 OutlinedTextField(
                     value = dueDayText,
                     onValueChange = { dueDayText = it },
-                    label = { Text("Monthly due day (1–31)") },
+                    label = { Text(stringResource(R.string.ui_monthly_due_day_131)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
@@ -1104,11 +1104,11 @@ private fun AddDebtDialog(
                 },
                 enabled = valid
             ) {
-                Text("Add Debt")
+                Text(stringResource(R.string.ui_add_debt))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }
@@ -1138,7 +1138,7 @@ private fun AmountInputDialog(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("Amount ($)") },
+                    label = { Text(stringResource(R.string.ui_amount)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -1154,7 +1154,7 @@ private fun AmountInputDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) }
         }
     )
 }

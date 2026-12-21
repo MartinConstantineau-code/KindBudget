@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.core.content.edit
 import android.content.Context
 
 data class AppearancePreferences(
@@ -64,32 +65,32 @@ class AppearancePreferencesStore(context: Context) {
         hapticsEnabled: Boolean? = null
     ) {
         val prefix = keyPrefix(userId)
-        val editor = prefs.edit()
-        if (calmPalette != null) {
-            editor.putString("${prefix}palette", calmPalette.name)
-            editor.putString("last_palette", calmPalette.name)
+        prefs.edit {
+            if (calmPalette != null) {
+                putString("${prefix}palette", calmPalette.name)
+                putString("last_palette", calmPalette.name)
+            }
+            if (themeMode != null) {
+                putString("${prefix}theme_mode", themeMode.name)
+                putString("last_theme_mode", themeMode.name)
+            }
+            if (lowStimMode != null) {
+                putBoolean("${prefix}low_stim", lowStimMode)
+                putBoolean("last_low_stim", lowStimMode)
+            }
+            if (dyslexiaSpacing != null) {
+                putBoolean("${prefix}dyslexia", dyslexiaSpacing)
+                putBoolean("last_dyslexia", dyslexiaSpacing)
+            }
+            if (textScaleLevel != null) {
+                putLong("${prefix}text_scale", textScaleLevel)
+                putLong("last_text_scale", textScaleLevel)
+            }
+            if (hapticsEnabled != null) {
+                putBoolean("${prefix}haptics", hapticsEnabled)
+                putBoolean("last_haptics", hapticsEnabled)
+            }
         }
-        if (themeMode != null) {
-            editor.putString("${prefix}theme_mode", themeMode.name)
-            editor.putString("last_theme_mode", themeMode.name)
-        }
-        if (lowStimMode != null) {
-            editor.putBoolean("${prefix}low_stim", lowStimMode)
-            editor.putBoolean("last_low_stim", lowStimMode)
-        }
-        if (dyslexiaSpacing != null) {
-            editor.putBoolean("${prefix}dyslexia", dyslexiaSpacing)
-            editor.putBoolean("last_dyslexia", dyslexiaSpacing)
-        }
-        if (textScaleLevel != null) {
-            editor.putLong("${prefix}text_scale", textScaleLevel)
-            editor.putLong("last_text_scale", textScaleLevel)
-        }
-        if (hapticsEnabled != null) {
-            editor.putBoolean("${prefix}haptics", hapticsEnabled)
-            editor.putBoolean("last_haptics", hapticsEnabled)
-        }
-        editor.apply()
     }
 
     private fun keyPrefix(userId: String): String = "u_${userId.take(64)}_"

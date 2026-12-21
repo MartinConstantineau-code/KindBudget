@@ -41,7 +41,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ScreenShare
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.StopScreenShare
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
@@ -57,9 +59,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Savings
-import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.StopScreenShare
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -93,6 +93,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -103,6 +105,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.ai.AiInferenceSource
 import com.example.ai.LocalAiStatus
 import com.example.coach.ScreenGlanceService
@@ -116,12 +119,6 @@ import com.example.ui.components.formatCurrency
 import com.example.ui.theme.LocalKindBudgetColors
 import java.util.Locale
 
-private val STARTER_PROMPTS = listOf(
-    "Rebalance my budget buckets",
-    "Check my receipt for Canadian tax deductions",
-    "Can I afford $35 takeout today?",
-    "Give me a 2-min money win"
-)
 
 @Composable
 fun CalmCoachChatScreen(
@@ -142,10 +139,19 @@ fun CalmCoachChatScreen(
     onRetryMessage: (messageId: String, prompt: String) -> Unit,
     onStopResponse: () -> Unit,
     onClearChat: () -> Unit,
-    onClose: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClose: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val starterPrompts = listOf(
+        stringResource(R.string.coach_starter_budget),
+        stringResource(R.string.coach_starter_receipt),
+        stringResource(R.string.coach_starter_afford),
+        stringResource(R.string.coach_starter_win)
+    )
+    val defaultScreenPrompt = stringResource(R.string.coach_default_screen_prompt)
+    val defaultFilePrompt = stringResource(R.string.coach_default_file_prompt)
+    val taxReceiptPrompt = stringResource(R.string.coach_tax_prompt)
     val extended = LocalKindBudgetColors.current
     val listState = rememberLazyListState()
     var inputText by rememberSaveable { mutableStateOf("") }
@@ -205,12 +211,16 @@ fun CalmCoachChatScreen(
         }
     }
 
+    val screenUnsupportedText = stringResource(R.string.coach_screen_unsupported)
+    val dictatePromptText = stringResource(R.string.coach_dictate_prompt)
+    val dictateUnavailableText = stringResource(R.string.coach_dictate_unavailable)
+
     val launchScreenProjection: () -> Unit = {
         val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
         if (manager != null) {
             projectionLauncher.launch(manager.createScreenCaptureIntent())
         } else {
-            micNotice = "Live Screen Glance isn't supported on this device — you can still share screenshots directly!"
+            micNotice = screenUnsupportedText
         }
     }
 
@@ -279,8 +289,8 @@ fun CalmCoachChatScreen(
             val snap = screenGlanceSnapshot
             val prompt = when {
                 trimmed.isNotEmpty() -> trimmed
-                snap != null -> "Can you look at what's on my screen right now and give me calm, shame-free advice?"
-                else -> "Please gently review the attached screenshot or document and help me understand it."
+                snap != null -> defaultScreenPrompt
+                else -> defaultFilePrompt
             }
             onSendMessage(prompt, files, snap)
             inputText = ""
@@ -292,10 +302,10 @@ fun CalmCoachChatScreen(
     if (showResetConfirm) {
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
-            title = { Text("Start a fresh conversation?") },
+            title = { Text(stringResource(R.string.coach_reset_title)) },
             text = {
                 Text(
-                    "This clears your saved Calm Coach chat history ($rememberedTurnCount remembered messages). Your budgets, transactions, and goals stay untouched."
+                    pluralStringResource(R.plurals.coach_reset_explanation, rememberedTurnCount, rememberedTurnCount)
                 )
             },
             confirmButton = {
@@ -307,12 +317,12 @@ fun CalmCoachChatScreen(
                     },
                     modifier = Modifier.testTag("coach_confirm_clear_button")
                 ) {
-                    Text("Start Fresh")
+                    Text(stringResource(R.string.coach_reset_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showResetConfirm = false }) {
-                    Text("Keep Memory")
+                    Text(stringResource(R.string.coach_reset_cancel))
                 }
             }
         )
@@ -351,7 +361,7 @@ fun CalmCoachChatScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Close Calm Coach",
+                            contentDescription = stringResource(R.string.coach_close),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -373,22 +383,26 @@ fun CalmCoachChatScreen(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Calm Coach",
+                        text = stringResource(R.string.coach_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     val aiBadge = when {
-                        screenGlanceSnapshot != null -> "Cloud AI for screen context"
-                        lastInferenceSource == AiInferenceSource.ON_DEVICE -> "Last reply on-device"
-                        lastInferenceSource == AiInferenceSource.CLOUD -> "Last reply cloud"
-                        preferOnDeviceAi && localAiStatus is LocalAiStatus.Ready -> "On-device text AI"
-                        preferOnDeviceAi && localAiStatus is LocalAiStatus.Downloading -> "Downloading AI"
-                        else -> "Cloud AI"
+                        screenGlanceSnapshot != null -> stringResource(R.string.coach_ai_screen)
+                        lastInferenceSource == AiInferenceSource.ON_DEVICE -> stringResource(R.string.coach_ai_last_device)
+                        lastInferenceSource == AiInferenceSource.CLOUD -> stringResource(R.string.coach_ai_last_cloud)
+                        preferOnDeviceAi && localAiStatus is LocalAiStatus.Ready -> stringResource(R.string.coach_ai_device)
+                        preferOnDeviceAi && localAiStatus is LocalAiStatus.Downloading -> stringResource(R.string.coach_ai_downloading)
+                        else -> stringResource(R.string.coach_ai_cloud)
                     }
                     Text(
-                        text = if (state.confirmedEstimate) "${formatCurrency(state.safeToSpendToday)} estimated • $aiBadge" else aiBadge,
+                        text = if (state.confirmedEstimate) {
+                            stringResource(R.string.coach_estimate_today, formatCurrency(state.safeToSpendToday)) + " • " + aiBadge
+                        } else {
+                            aiBadge
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -407,11 +421,11 @@ fun CalmCoachChatScreen(
                 ) {
                     Icon(
                         imageVector = if (screenGlanceActive) {
-                            Icons.Rounded.StopScreenShare
+                            Icons.AutoMirrored.Rounded.StopScreenShare
                         } else {
-                            Icons.Rounded.ScreenShare
+                            Icons.AutoMirrored.Rounded.ScreenShare
                         },
-                        contentDescription = if (screenGlanceActive) "Stop Live Screen Glance" else "See my screen with Live Glance",
+                        contentDescription = stringResource(if (screenGlanceActive) R.string.coach_stop_sharing else R.string.coach_start_sharing),
                         tint = if (screenGlanceActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -428,7 +442,7 @@ fun CalmCoachChatScreen(
                         } else {
                             Icons.AutoMirrored.Rounded.VolumeOff
                         },
-                        contentDescription = if (autoReadAloud) "Voice read-aloud on" else "Voice read-aloud off",
+                        contentDescription = stringResource(if (autoReadAloud) R.string.coach_read_off else R.string.coach_read_on),
                         tint = if (autoReadAloud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -445,7 +459,7 @@ fun CalmCoachChatScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Start new conversation",
+                        contentDescription = stringResource(R.string.coach_new_chat),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -456,6 +470,7 @@ fun CalmCoachChatScreen(
                 state = state,
                 rememberedTurnCount = rememberedTurnCount,
                 screenGlanceActive = screenGlanceActive,
+                screenGlanceCapturing = screenGlanceCapturing,
                 expanded = showContextDrawer,
                 onToggleExpanded = { showContextDrawer = !showContextDrawer },
                 onStartScreenGlance = requestStartScreenGlance,
@@ -500,7 +515,7 @@ fun CalmCoachChatScreen(
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                             ) {
                                 Text(
-                                    text = "Continuing your conversation • $rememberedTurnCount remembered",
+                                    text = stringResource(R.string.coach_conversation_continuing) + " • " + pluralStringResource(R.plurals.coach_remembered_messages, rememberedTurnCount, rememberedTurnCount),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -517,7 +532,7 @@ fun CalmCoachChatScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(STARTER_PROMPTS) { prompt ->
+                    items(starterPrompts) { prompt ->
                         SuggestionChip(
                             onClick = { onSendMessage(prompt, emptyList(), null) },
                             label = {
@@ -583,7 +598,7 @@ fun CalmCoachChatScreen(
                                             ttsEngine?.stop()
                                             val files = pendingAttachments
                                             onSendMessage(
-                                                "Can you review this receipt or PDF and explain if any items might fall under common Canadian tax deduction categories (informational only) and what details I should keep?",
+                                                taxReceiptPrompt,
                                                 files,
                                                 screenGlanceSnapshot
                                             )
@@ -593,7 +608,7 @@ fun CalmCoachChatScreen(
                                     },
                                     label = {
                                         Text(
-                                            text = "Tax deduction Q&A",
+                                            text = stringResource(R.string.coach_tax_qa),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
@@ -624,13 +639,13 @@ fun CalmCoachChatScreen(
                                     trailingIcon = {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Remove attachment",
+                                            contentDescription = stringResource(R.string.coach_remove_attachment),
                                             modifier = Modifier.size(15.dp)
                                         )
                                     },
                                     label = {
                                         Text(
-                                            text = if (isImage) "Image ${idx + 1}" else "Doc ${idx + 1}",
+                                            text = stringResource(if (isImage) R.string.coach_image_num else R.string.coach_doc_num, idx + 1),
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -654,7 +669,7 @@ fun CalmCoachChatScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.AttachFile,
-                                    contentDescription = "Attach screenshot, PDF, or Live Screen Glance",
+                                    contentDescription = stringResource(R.string.coach_attach),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -664,9 +679,9 @@ fun CalmCoachChatScreen(
                             ) {
                                 DropdownMenuItem(
                                     text = {
-                                        Text(if (screenGlanceActive) "Snap Current Screen" else "Live Screen Glance")
+                                        Text(stringResource(if (screenGlanceActive) R.string.coach_capture_screen else R.string.coach_start_sharing))
                                     },
-                                    leadingIcon = { Icon(Icons.Rounded.ScreenShare, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ScreenShare, contentDescription = null) },
                                     onClick = {
                                         showAttachMenu = false
                                         if (screenGlanceActive) {
@@ -677,7 +692,7 @@ fun CalmCoachChatScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Screenshots & Photos") },
+                                    text = { Text(stringResource(R.string.coach_photos)) },
                                     leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
                                     onClick = {
                                         showAttachMenu = false
@@ -687,7 +702,7 @@ fun CalmCoachChatScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("PDFs & CSV Files") },
+                                    text = { Text(stringResource(R.string.coach_documents)) },
                                     leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
                                     onClick = {
                                         showAttachMenu = false
@@ -708,19 +723,19 @@ fun CalmCoachChatScreen(
                                         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                                     )
                                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask your Calm Coach...")
+                                    putExtra(RecognizerIntent.EXTRA_PROMPT, dictatePromptText)
                                 }
                                 try {
                                     voiceLauncher.launch(intent)
                                 } catch (_: Exception) {
-                                    micNotice = "Voice dictation isn't available on this device — typing works great!"
+                                    micNotice = dictateUnavailableText
                                 }
                             },
                             modifier = Modifier.testTag("coach_mic_input_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Mic,
-                                contentDescription = "Dictate message",
+                                contentDescription = stringResource(R.string.coach_dictate),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -731,9 +746,9 @@ fun CalmCoachChatScreen(
                             placeholder = {
                                 Text(
                                     text = when {
-                                        screenGlanceSnapshot != null -> "Ask about your screen (optional)"
-                                        pendingAttachments.isNotEmpty() -> "Add a question (optional)"
-                                        else -> "Ask, share screen, or log"
+                                        screenGlanceSnapshot != null -> stringResource(R.string.coach_input_screen_optional)
+                                        pendingAttachments.isNotEmpty() -> stringResource(R.string.coach_question_optional)
+                                        else -> stringResource(R.string.coach_input_default)
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
@@ -767,7 +782,7 @@ fun CalmCoachChatScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Stop,
-                                    contentDescription = "Stop response"
+                                    contentDescription = stringResource(R.string.coach_stop_reply)
                                 )
                             }
                         } else {
@@ -784,7 +799,7 @@ fun CalmCoachChatScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Send message"
+                                    contentDescription = stringResource(R.string.coach_send)
                                 )
                             }
                         }
@@ -884,7 +899,7 @@ private fun ChatBubbleRow(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Thinking gently...",
+                            text = stringResource(R.string.coach_thinking),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -910,7 +925,7 @@ private fun ChatBubbleRow(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "Writing...",
+                                text = stringResource(R.string.coach_writing),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -922,28 +937,28 @@ private fun ChatBubbleRow(
                     if (action != null && !message.isStreaming) {
                         val (actionLabel, buttonLabel, actionIcon) = when (action.type) {
                             CoachActionType.LOG_SPEND -> Triple(
-                                "Log Expense • ${action.categoryName}",
-                                "Log ${formatCurrency(action.amount)} (+15 Sparks)",
+                                stringResource(R.string.coach_log_expense) + " • " + action.categoryName,
+                                stringResource(R.string.coach_action_log_amount, formatCurrency(action.amount)),
                                 Icons.Rounded.Add
                             )
                             CoachActionType.IMPULSE_PAUSE -> Triple(
-                                "Impulse Shield • ${action.categoryName}",
-                                "Start Pause (+30 Sparks)",
+                                stringResource(R.string.coach_action_impulse_shield) + " • " + action.categoryName,
+                                stringResource(R.string.coach_action_pause_button),
                                 Icons.Rounded.PauseCircle
                             )
                             CoachActionType.SAVINGS_DEPOSIT -> Triple(
-                                "Savings Jar Deposit",
-                                "Add ${formatCurrency(action.amount)} (+20 Sparks)",
+                                stringResource(R.string.coach_action_savings_deposit),
+                                stringResource(R.string.coach_action_deposit_amount, formatCurrency(action.amount)),
                                 Icons.Rounded.Savings
                             )
                             CoachActionType.UPDATE_BUCKET_LIMIT -> Triple(
-                                "Adjust Bucket Limit",
-                                "Set to ${formatCurrency(action.amount, false)}/mo",
+                                stringResource(R.string.coach_action_adjust_limit),
+                                stringResource(R.string.coach_action_limit_amount, formatCurrency(action.amount, false)),
                                 Icons.Rounded.Tune
                             )
                             CoachActionType.UPDATE_MONTHLY_BUDGET -> Triple(
-                                "Update Monthly Plan",
-                                "Set Plan to ${formatCurrency(action.amount, false)}",
+                                stringResource(R.string.coach_action_monthly_plan),
+                                stringResource(R.string.coach_action_plan_amount, formatCurrency(action.amount, false)),
                                 Icons.Rounded.CalendarMonth
                             )
                         }
@@ -996,7 +1011,7 @@ private fun ChatBubbleRow(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = "Done & synced to KindBudget",
+                                            text = stringResource(R.string.coach_action_done_synced),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary,
                                             fontWeight = FontWeight.SemiBold
@@ -1020,7 +1035,7 @@ private fun ChatBubbleRow(
                                             )
                                             Spacer(Modifier.width(8.dp))
                                             Text(
-                                                text = "Saving…",
+                                                text = stringResource(R.string.coach_saving),
                                                 maxLines = 1,
                                                 softWrap = false,
                                                 overflow = TextOverflow.Ellipsis
@@ -1054,7 +1069,7 @@ private fun ChatBubbleRow(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                                    contentDescription = "Read reply aloud",
+                                    contentDescription = stringResource(R.string.coach_speak),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -1072,7 +1087,7 @@ private fun ChatBubbleRow(
                             .heightIn(min = 48.dp)
                             .testTag("coach_retry_button")
                     ) {
-                        Text("Try Again", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.coach_retry), maxLines = 1, softWrap = false)
                     }
                 }
             }

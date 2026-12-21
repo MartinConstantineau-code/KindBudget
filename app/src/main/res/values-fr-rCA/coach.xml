@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="coach_title">Coach calme</string>
-    <string name="coach_more">Options du coach</string>
-    <string name="coach_ai_attachment">Les pièces jointes peuvent être traitées par IA infonuagique à l’envoi</string>
     <string name="coach_ai_last_device">Dernière réponse : IA sur l’appareil</string>
     <string name="coach_ai_last_cloud">Dernière réponse : IA infonuagique</string>
     <string name="coach_ai_device">IA textuelle sur l’appareil privilégiée · repli infonuagique</string>
@@ -11,14 +9,8 @@
     <string name="coach_read_off">Désactiver la lecture à voix haute</string>
     <string name="coach_read_on">Activer la lecture à voix haute</string>
     <string name="coach_new_chat">Commencer une nouvelle conversation</string>
-    <string name="coach_latest">Aller au dernier message</string>
-    <string name="coach_dismiss_notice">Fermer l’avis</string>
     <string name="coach_question_optional">Ajouter une question (facultatif)</string>
-    <string name="coach_message_placeholder">Écrire au coach calme</string>
     <string name="coach_screen_start_failed">Impossible de partager l’écran. Réessayez ou joignez une capture.</string>
-    <string name="coach_screen_notification_required">Activez les notifications pour utiliser le partage d’écran en toute sécurité. Vous pouvez aussi joindre une capture.</string>
-    <string name="coach_action_done">Confirmé précédemment</string>
-    <string name="coach_action_unsaved">Cette réponse doit être enregistrée avant de confirmer l’action.</string>
     <string name="coach_context">Contexte du budget et de la conversation</string>
     <string name="coach_estimate_today">%1$s estimé pour aujourd’hui</string>
     <string name="coach_estimate_unconfirmed">Estimation quotidienne non confirmée</string>
@@ -36,42 +28,39 @@
     <plurals name="coach_remembered_messages">
         <item quantity="one">%d message chargé</item>
         <item quantity="other">%d messages chargés</item>
+        <item quantity="many">%d messages chargés</item>
     </plurals>
     <plurals name="coach_buckets">
         <item quantity="one">%d catégorie budgétaire</item>
         <item quantity="other">%d catégories budgétaires</item>
+        <item quantity="many">%d catégories budgétaires</item>
     </plurals>
     <plurals name="coach_entries">
         <item quantity="one">%d opération</item>
         <item quantity="other">%d opérations</item>
+        <item quantity="many">%d opérations</item>
     </plurals>
     <plurals name="coach_savings_jars">
         <item quantity="one">%d objectif d’épargne</item>
         <item quantity="other">%d objectifs d’épargne</item>
+        <item quantity="many">%d objectifs d’épargne</item>
     </plurals>
     <plurals name="coach_active_debts">
         <item quantity="one">%d dette active</item>
         <item quantity="other">%d dettes actives</item>
+        <item quantity="many">%d dettes actives</item>
     </plurals>
     <string name="coach_ai_screen">La capture est traitée par IA infonuagique</string>
     <string name="coach_reset_title">Commencer une nouvelle conversation?</string>
     <string name="coach_reset_confirm">Recommencer</string>
     <string name="coach_reset_cancel">Garder la conversation</string>
     <string name="coach_log_expense">Enregistrer la dépense</string>
-    <string name="coach_start_pause">Commencer la pause</string>
-    <string name="coach_add_deposit">Ajouter le dépôt</string>
-    <string name="coach_set_limit">Définir la limite mensuelle</string>
-    <string name="coach_update_plan">Mettre à jour le plan</string>
     <plurals name="coach_reset_explanation">
         <item quantity="one">Cette action efface %d message enregistré. Vos budgets, opérations et objectifs restent intacts.</item>
         <item quantity="other">Cette action efface %d messages enregistrés. Vos budgets, opérations et objectifs restent intacts.</item>
+        <item quantity="many">Cette action efface %d messages enregistrés. Vos budgets, opérations et objectifs restent intacts.</item>
     </plurals>
     <string name="coach_action_sync">Connectez-vous et attendez la synchronisation des données financières avant de confirmer.</string>
-    <string name="coach_action_custom_plan">Votre plan de dépenses repose sur les limites des catégories. Ajustez plutôt une catégorie existante.</string>
-    <string name="coach_action_unavailable">Le montant ou la destination est invalide ou ambigu. Demandez une précision au coach.</string>
-    <string name="coach_income_baseline">Modifier le revenu mensuel</string>
-    <string name="coach_destination_label">Destination : %1$s</string>
-    <string name="coach_amount_change">%1$s → %2$s</string>
     <string name="coach_saving">Enregistrement…</string>
     <string name="coach_screen_rotated">La configuration de l’écran a changé. Relancez le partage pour capturer la bonne vue.</string>
     <string name="coach_screen_unsupported">Le partage d’écran est indisponible. Vous pouvez joindre une capture d’écran.</string>
@@ -89,12 +78,7 @@
     <string name="coach_notification_stop">Arrêter</string>
     <string name="coach_screen_capture_failed">Impossible de capturer l’écran. Réessayez ou joignez une capture.</string>
     <string name="coach_share_multiple">Sélectionnez un seul élément pour la vérification ou joignez plusieurs fichiers dans Coach.</string>
-    <string name="coach_load_earlier">Charger les messages précédents</string>
-    <string name="coach_history_unavailable">L’historique est indisponible ou non confirmé. Affichage des messages disponibles.</string>
-    <string name="coach_clearing">Suppression de la conversation enregistrée…</string>
-    <string name="coach_reset_all">Tous les messages enregistrés du coach seront supprimés. Vos budgets, opérations et objectifs resteront intacts.</string>
     <string name="coach_retry">Réessayer</string>
-    <string name="coach_input_too_long">Le message est trop long. Réduisez-le à 3 800 caractères avant l’envoi.</string>
     <string name="coach_starter_budget">Rééquilibrer mes catégories budgétaires</string>
     <string name="coach_starter_receipt">Vérifier les déductions fiscales canadiennes sur mon reçu</string>
     <string name="coach_starter_afford">Puis-je me permettre un repas à emporter de 35 $ aujourd’hui?</string>
@@ -120,13 +104,11 @@
     <string name="coach_thinking">Préparation de la réponse…</string>
     <string name="coach_writing">Rédaction…</string>
     <string name="coach_speak">Lire la réponse à voix haute</string>
-    <string name="coach_cloud_disclosure">Les détails budgétaires pertinents et les messages récents peuvent être traités par l’IA infonuagique lors de l’envoi.</string>
     <string name="coach_greeting">Bonjour %1$s — posez une question sur votre budget, mettez un achat impulsif en pause ou demandez d’enregistrer une dépense.</string>
     <string name="coach_friend">à vous</string>
     <string name="coach_preparing_attachment">Préparation de la pièce jointe…</string>
     <string name="coach_preparing_screen">Préparation de la capture…</string>
     <string name="coach_user_save_failed">Impossible de confirmer l’enregistrement du message. Vérifiez votre connexion avant de le renvoyer.</string>
-    <string name="coach_reply_unsaved">Enregistrement de la réponse non confirmé.</string>
     <string name="coach_no_reply_media">Aucune réponse reçue. Joignez de nouveau l’élément.</string>
     <string name="coach_no_reply">Aucune réponse reçue. Réessayez quand vous serez prêt.</string>
     <string name="coach_timeout_media">La réponse a expiré. Reconnectez-vous et joignez de nouveau l’élément.</string>
@@ -143,10 +125,19 @@
     <string name="coach_share_unreadable">Impossible de lire l’élément partagé. Essayez de le joindre directement.</string>
     <string name="coach_retry_original_unavailable">La demande originale n’est plus le dernier message. Saisissez-la de nouveau pour réessayer.</string>
     <string name="coach_screen_resized">La taille de l’écran a changé. Capturez la nouvelle vue avant l’envoi.</string>
-    <string name="coach_save_unconfirmed">Enregistrement non confirmé.</string>
-    <string name="coach_attachment_limit">Choisissez au plus quatre fichiers à la fois. Votre sélection précédente est conservée.</string>
-    <string name="coach_attachment_separate">Envoyez la capture d’écran ou les fichiers séparément.</string>
     <string name="coach_attachment_incomplete">Coach n’a pas pu lire toute la sélection dans les limites prévues. Essayez moins de fichiers ou des fichiers plus petits. Les vidéos utilisent des images échantillonnées.</string>
-    <string name="coach_pause_duration">Durée de la pause : %1$d heures</string>
-    <string name="coach_local_voice_unavailable">Aucune voix hors ligne installée pour cette langue.</string>
+    <string name="coach_close">Fermer le coach calme</string>
+    <string name="coach_conversation_continuing">Reprise de votre conversation</string>
+    <string name="coach_input_screen_optional">Question sur l’écran (facultatif)</string>
+    <string name="coach_input_default">Posez une question, partagez l’écran ou enregistrez</string>
+    <string name="coach_action_impulse_shield">Bouclier anti-impulsion</string>
+    <string name="coach_action_savings_deposit">Dépôt dans une jarre d’épargne</string>
+    <string name="coach_action_adjust_limit">Ajuster la limite de catégorie</string>
+    <string name="coach_action_monthly_plan">Mettre à jour le plan mensuel</string>
+    <string name="coach_action_done_synced">Terminé et synchronisé avec KindBudget</string>
+    <string name="coach_action_log_amount">Enregistrer %1$s (+15 Sparks)</string>
+    <string name="coach_action_pause_button">Commencer la pause (+30 Sparks)</string>
+    <string name="coach_action_deposit_amount">Ajouter %1$s (+20 Sparks)</string>
+    <string name="coach_action_limit_amount">Définir à %1$s/mois</string>
+    <string name="coach_action_plan_amount">Définir le plan à %1$s</string>
 </resources>

@@ -13,11 +13,21 @@ def inventory(path):
 en, fr = map(inventory, paths)
 assert en.keys() == fr.keys()
 for name, node in en.items():
-    assert sorted(re.findall(r"%\d*\$?[ds]", ET.tostring(node, encoding="unicode"))) == sorted(
-        re.findall(r"%\d*\$?[ds]", ET.tostring(fr[name], encoding="unicode"))
-    ), name
     if name[0] == "plurals":
         assert {"one", "other"} == {item.attrib["quantity"] for item in node}
+        fr_items = {item.attrib["quantity"]: item for item in fr[name]}
+        assert "other" in fr_items, name
+        for item in node:
+            # Extra CLDR quantities (for example French "many") are valid translations;
+            # compare each English quantity with its counterpart, falling back to "other".
+            fr_item = fr_items.get(item.attrib["quantity"], fr_items["other"])
+            assert sorted(re.findall(r"%\d*\$?[ds]", ET.tostring(item, encoding="unicode"))) == sorted(
+                re.findall(r"%\d*\$?[ds]", ET.tostring(fr_item, encoding="unicode"))
+            ), name
+    else:
+        assert sorted(re.findall(r"%\d*\$?[ds]", ET.tostring(node, encoding="unicode"))) == sorted(
+            re.findall(r"%\d*\$?[ds]", ET.tostring(fr[name], encoding="unicode"))
+        ), name
 
 files = [MAIN / "java/com/example/ui/screens/CalmCoachChatScreen.kt",
          MAIN / "java/com/example/ui/components/CoachContextComponents.kt"]

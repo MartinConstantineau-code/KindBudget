@@ -31,8 +31,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -42,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.ui.UndoRecord
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -61,7 +64,10 @@ fun ActionHistorySheet(
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     val locale = LocalLocale.current.platformLocale
     val timeFormatter = remember(locale) { SimpleDateFormat("h:mm a", locale) }
 
@@ -125,7 +131,7 @@ fun ActionHistorySheet(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Clear", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_clear), maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -280,7 +286,7 @@ fun ActionHistorySheet(
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Text("Undo", maxLines = 1, softWrap = false)
+                                            Text(stringResource(R.string.ui_undo), maxLines = 1, softWrap = false)
                                         }
                                     }
                                 }
@@ -336,7 +342,7 @@ fun ActionHistorySheet(
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Text("Redo", maxLines = 1, softWrap = false)
+                                            Text(stringResource(R.string.ui_redo), maxLines = 1, softWrap = false)
                                         }
                                     }
                                 }

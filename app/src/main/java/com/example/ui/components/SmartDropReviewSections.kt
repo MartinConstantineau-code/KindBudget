@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -320,12 +322,13 @@ private fun ExpenseDraftRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
+            .toggleable(value = draft.selected, role = Role.Checkbox, onValueChange = onToggle)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Checkbox(
             checked = draft.selected,
-            onCheckedChange = onToggle
+            onCheckedChange = null
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -427,10 +430,11 @@ private fun BillDraftRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
+            .toggleable(value = draft.selected, role = Role.Checkbox, onValueChange = onToggle)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked = draft.selected, onCheckedChange = onToggle)
+        Checkbox(checked = draft.selected, onCheckedChange = null)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = draft.name,
@@ -475,10 +479,11 @@ private fun SavingsDraftRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
+            .toggleable(value = draft.selected, role = Role.Checkbox, onValueChange = onToggle)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked = draft.selected, onCheckedChange = onToggle)
+        Checkbox(checked = draft.selected, onCheckedChange = null)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = draft.jarName,
@@ -520,10 +525,11 @@ private fun DebtDraftRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
+            .toggleable(value = draft.selected, role = Role.Checkbox, onValueChange = onToggle)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked = draft.selected, onCheckedChange = onToggle)
+        Checkbox(checked = draft.selected, onCheckedChange = null)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = draft.name,
@@ -568,10 +574,11 @@ private fun SuggestedBucketRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .toggleable(value = draft.selected, role = Role.Checkbox, onValueChange = onToggle)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked = draft.selected, onCheckedChange = onToggle)
+        Checkbox(checked = draft.selected, onCheckedChange = null)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = draft.name,
@@ -606,10 +613,11 @@ private fun IncomeDraftRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .toggleable(value = draft.selected, role = Role.Checkbox, onValueChange = onToggle)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked = draft.selected, onCheckedChange = onToggle)
+        Checkbox(checked = draft.selected, onCheckedChange = null)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = draft.sourceLabel,

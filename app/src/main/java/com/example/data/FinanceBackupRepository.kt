@@ -17,7 +17,7 @@ internal fun backupRestorePayload(record: BackupRecord, uid: String): Map<String
     val decoded = record.fields.mapValues { (key, value) ->
         when (key) {
             "createdAt", "updatedAt" -> Timestamp(Date((value as Number).toLong()))
-            "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents", "dateDay", "revision" ->
+            "occurredAtMillis", "targetDateMillis", "dueDayOfMonth", "trialEndMillis", "highestMilestonePct", "amountCents", "dateDay", "revision", "lastReconciledAtMillis", "nextDueAtMillis", "accountBalanceDeltaCents" ->
                 (value as Number).toLong()
             else -> value
         }

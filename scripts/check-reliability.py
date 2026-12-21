@@ -12,20 +12,22 @@ def strings(folder):
     for xml in (res / folder).glob("*.xml"):
         if xml.name not in {"reliability.xml", "finance_backup.xml", "strings.xml"}:
             continue
-        for item in ET.parse(xml).getroot().findall("string"):
+        for item in ET.parse(xml).getroot():
+            if item.tag not in {"string", "plurals"}:
+                continue
             name = item.attrib["name"]
             assert name not in result, name
-            result[name] = item.text or ""
+            result[name] = "".join(item.itertext())
     return result
 
 en, fr = strings("values"), strings("values-fr-rCA")
 keys = {key for key in en if key.startswith(("reliability_", "backup_"))}
 assert keys == {key for key in fr if key.startswith(("reliability_", "backup_"))}
 for key in keys:
-    assert sorted(re.findall(r"%\d+\$[sd]", en[key])) == sorted(re.findall(r"%\d+\$[sd]", fr[key]))
+    assert sorted(set(re.findall(r"%\d+\$[sd]", en[key]))) == sorted(set(re.findall(r"%\d+\$[sd]", fr[key])))
 refs = set()
 for path in java.rglob("*.kt"):
-    refs.update(re.findall(r"R\.string\.((?:reliability|backup)_\w+)", path.read_text()))
+    refs.update(re.findall(r"R\.(?:string|plurals)\.((?:reliability|backup)_\w+)", path.read_text()))
 assert refs == keys, (refs - keys, keys - refs)
 
 repo = (java / "data/KindBudgetRepository.kt").read_text()
@@ -47,5 +49,5 @@ assert '"revision" to 1L' in backup
 assert "android:allowBackup=\"false\"" in (root / "app/src/main/AndroidManifest.xml").read_text()
 for path in ["backup_rules.xml", "data_extraction_rules.xml"]:
     ET.parse(res / "xml" / path)
-print(f"PASS: {len(keys)} bilingual reliability/backup strings, placeholders and reference parity")
+print(f"PASS: {len(keys)} bilingual reliability/backup resources, placeholders and reference parity")
 print("PASS: 7 metadata-aware streams, 5 transactional balance changes, scoped create-only backup and backup inclusion/exclusion structure")

@@ -72,6 +72,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -104,6 +105,7 @@ import com.example.ui.KindBudgetUiState
 import com.example.ui.components.CalmProgressBar
 import com.example.ui.components.CanadianFinanceSettings
 import com.example.finance.CanadianProvince
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.ui.theme.LocalKindBudgetColors
@@ -161,9 +163,12 @@ fun RewardsVaultScreen(
     var incomeInput by remember(profile.monthlyIncome) {
         mutableStateOf(if (profile.monthlyIncome > 0) java.math.BigDecimal.valueOf(profile.monthlyIncome).stripTrailingZeros().toPlainString().replace('.', java.text.DecimalFormatSymbols.getInstance().decimalSeparator) else "")
     }
-    var taxPercentSlider by remember(profile.taxSetAsidePercent) {
-        mutableFloatStateOf(profile.taxSetAsidePercent.toFloat().coerceIn(0f, 60f))
-    }
+    val taxPercentSliderState = rememberSliderState(
+        value = profile.taxSetAsidePercent.toFloat().coerceIn(0f, 60f),
+        steps = 11,
+        trackRange = 0f..60f
+    )
+    val taxPercentSlider = taxPercentSliderState.value
     var permissionDeniedNote by remember { mutableStateOf(false) }
 
     // Collapsible accordion state — keeps Settings calm & scannable for ADHD brains
@@ -446,7 +451,7 @@ fun RewardsVaultScreen(
                                         onClick = { onToggleLowStimMode(false) },
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Text("Show colours")
+                                        Text(stringResource(R.string.ui_show_colours))
                                     }
                                 }
                             }
@@ -624,7 +629,7 @@ fun RewardsVaultScreen(
                             ) {
                                 Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Add Widget")
+                                Text(stringResource(R.string.ui_add_widget))
                             }
                             OutlinedButton(
                                 onClick = onSendTestReminder,
@@ -638,7 +643,7 @@ fun RewardsVaultScreen(
                             ) {
                                 Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Test Nudge")
+                                Text(stringResource(R.string.ui_test_nudge))
                             }
                         }
 
@@ -715,7 +720,7 @@ fun RewardsVaultScreen(
                             ) {
                                 Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Setup Wizard")
+                                Text(stringResource(R.string.ui_setup_wizard))
                             }
                         }
                         TextButton(onClick = onResetMonthlyEstimate,
@@ -795,7 +800,7 @@ fun RewardsVaultScreen(
                                         FilterChip(
                                             selected = taxPercentSlider.roundToInt() == pct,
                                             onClick = {
-                                                taxPercentSlider = pct.toFloat()
+                                                taxPercentSliderState.value = pct.toFloat()
                                                 onUpdateTaxSettings(true, pct.toDouble())
                                             },
                                             label = { Text("$pct%") },
@@ -804,13 +809,11 @@ fun RewardsVaultScreen(
                                     }
                                 }
                                 Slider(
-                                    value = taxPercentSlider,
-                                    onValueChange = { taxPercentSlider = it },
+                                    state = taxPercentSliderState,
+                                    onValueChange = { taxPercentSliderState.value = it },
                                     onValueChangeFinished = {
-                                        onUpdateTaxSettings(true, taxPercentSlider.roundToInt().toDouble())
-                                    },
-                                    valueRange = 0f..60f,
-                                    steps = 11
+                                        onUpdateTaxSettings(true, taxPercentSliderState.value.roundToInt().toDouble())
+                                    }
                                 )
                                 Text(
                                     text = "When you log income marked as untaxed, ${taxPercentSlider.roundToInt()}% is held out of Safe-to-Spend as a planning reserve. It is not an estimate of actual tax owing.",
@@ -914,7 +917,7 @@ fun RewardsVaultScreen(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Get")
+                                        Text(stringResource(R.string.ui_get))
                                     }
                                 }
                             }
@@ -941,7 +944,7 @@ fun RewardsVaultScreen(
                             onCheckedChange = onToggleRewardFeedback
                         )
                         if (profile.showRewardFeedback && !profile.lowStimMode) {
-                        Text(stringResource(R.string.personal_token_balance, profile.sparkTokens), style = MaterialTheme.typography.bodyMedium)
+                        Text(pluralStringResource(R.plurals.personal_token_balance, profile.sparkTokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), profile.sparkTokens), style = MaterialTheme.typography.bodyMedium)
                         RewardAnimation.entries.forEach { anim ->
                             val unlocked = profile.unlockedAnimations.contains(anim.name)
                             val equipped = profile.currentAnimation() == anim
@@ -1003,7 +1006,7 @@ fun RewardsVaultScreen(
                                         ) {
                                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Preview")
+                                            Text(stringResource(R.string.ui_preview))
                                         }
                                         Button(
                                             onClick = { onUnlockOrEquipAnimation(anim) },
@@ -1019,9 +1022,9 @@ fun RewardsVaultScreen(
                                                 equipped -> {
                                                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("Equipped")
+                                                    Text(stringResource(R.string.ui_equipped))
                                                 }
-                                                unlocked -> Text("Equip")
+                                                unlocked -> Text(stringResource(R.string.ui_equip))
                                                 else -> {
                                                     Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(modifier = Modifier.width(4.dp))
@@ -1061,7 +1064,7 @@ fun RewardsVaultScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sign Out")
+                        Text(stringResource(R.string.ui_sign_out))
                     }
                 }
             }

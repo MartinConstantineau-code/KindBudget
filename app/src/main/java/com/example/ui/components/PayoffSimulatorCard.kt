@@ -27,8 +27,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -42,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.DebtItem
 import com.example.data.DebtStrategy
 import com.example.data.SavingsGoal
@@ -65,7 +68,8 @@ fun SavingsTimelineSimulatorCard(
     var selectedGoalId by remember(activeGoals) {
         mutableStateOf<String?>(activeGoals.firstOrNull()?.id)
     }
-    var monthlyContribution by remember { mutableFloatStateOf(75f) }
+    val monthlyContributionSliderState = rememberSliderState(value = 75f, trackRange = 10f..500f)
+    val monthlyContribution = monthlyContributionSliderState.value
 
     val selectedGoal = activeGoals.firstOrNull { it.id == selectedGoalId }
     val remaining = if (selectedGoal != null) {
@@ -166,7 +170,7 @@ fun SavingsTimelineSimulatorCard(
                                 FilterChip(
                                     selected = selectedGoalId == null,
                                     onClick = { selectedGoalId = null },
-                                    label = { Text("All Jars", maxLines = 1, softWrap = false) },
+                                    label = { Text(stringResource(R.string.ui_all_jars), maxLines = 1, softWrap = false) },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 )
                             }
@@ -192,9 +196,8 @@ fun SavingsTimelineSimulatorCard(
                     }
 
                     Slider(
-                        value = monthlyContribution,
-                        onValueChange = { monthlyContribution = it },
-                        valueRange = 10f..500f,
+                        state = monthlyContributionSliderState,
+                        onValueChange = { monthlyContributionSliderState.value = it },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("savings_simulator_slider")
@@ -314,7 +317,8 @@ fun DebtPayoffSimulatorCard(
     if (activeDebts.isEmpty()) return
 
     val extended = LocalKindBudgetColors.current
-    var extraSlider by remember { mutableFloatStateOf(50f) }
+    val extraPaymentSliderState = rememberSliderState(value = 50f, trackRange = 0f..500f)
+    val extraSlider = extraPaymentSliderState.value
     val extraMonthly = ((extraSlider / 10f).roundToInt() * 10).toDouble()
 
     val baseline = remember(activeDebts, strategy) {
@@ -414,9 +418,8 @@ fun DebtPayoffSimulatorCard(
                     }
 
                     Slider(
-                        value = extraSlider,
-                        onValueChange = { extraSlider = it },
-                        valueRange = 0f..500f,
+                        state = extraPaymentSliderState,
+                        onValueChange = { extraPaymentSliderState.value = it },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("debt_simulator_slider")

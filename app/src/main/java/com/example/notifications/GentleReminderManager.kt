@@ -1,5 +1,6 @@
 package com.example.notifications
 
+import androidx.core.content.edit
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -23,6 +24,8 @@ import com.example.ui.components.BudgetLimitCue
 import com.example.ui.components.BudgetLimitTier
 import com.example.ui.components.formatCurrency
 import java.util.Calendar
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -38,22 +41,23 @@ object GentleReminderManager {
     private const val TEST_NOTIFICATION_ID = 4999
     private const val PREFS_BUDGET_NUDGES = "kindbudget_budget_limit_nudges"
     private const val KEY_NOTIFIED_KEYS = "notified_bucket_tier_keys"
+    private const val PREFS_SCHEDULED = "kindbudget_scheduled_reminders"
+    private const val KEY_SCHEDULED = "scheduled_reminders"
+    private val REMINDER_REQUEST_CODES = IMPULSE_REQUEST_CODES + RADAR_REQUEST_CODES + SAVINGS_CHECKIN_REQUEST_CODE
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                ?: return
-            val existing = manager.getNotificationChannel(CHANNEL_ID)
-            if (existing == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    CHANNEL_NAME,
-                    NotificationManager.IMPORTANCE_DEFAULT
-                ).apply {
-                    description = CHANNEL_DESC
-                }
-                manager.createNotificationChannel(channel)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return
+        val existing = manager.getNotificationChannel(CHANNEL_ID)
+        if (existing == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = CHANNEL_DESC
             }
+            manager.createNotificationChannel(channel)
         }
     }
 
@@ -143,14 +147,14 @@ object GentleReminderManager {
                 requestCode = SAVINGS_CHECKIN_REQUEST_CODE,
                 triggerAtMillis = now + TimeUnit.DAYS.toMillis(3),
                 title = "Gentle wave from ${goal.name}",
-                body = "You're $pct% there — $${needed.toInt()} unlocks ${nextMilestone.title} (${nextMilestone.percent}%). No rush, even $5 keeps the spark glowing."
+                body = "You're $pct% there — ${formatCurrency(needed, false)} unlocks ${nextMilestone.title} (${nextMilestone.percent}%). No rush, even $5 keeps the spark glowing."
             )
         }
     }
 
     fun cancelAll(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        (IMPULSE_REQUEST_CODES + RADAR_REQUEST_CODES + SAVINGS_CHECKIN_REQUEST_CODE).forEach { reqCode ->
+        REMINDER_REQUEST_CODES.forEach { reqCode ->
             val intent = Intent(context, GentleReminderReceiver::class.java)
             val pending = PendingIntent.getBroadcast(
                 context,
@@ -163,6 +167,7 @@ object GentleReminderManager {
                 pending.cancel()
             }
         }
+        context.getSharedPreferences(PREFS_SCHEDULED, Context.MODE_PRIVATE).edit { remove(KEY_SCHEDULED) }
     }
 
     fun sendTestGentleNudge(context: Context): Boolean {
@@ -187,7 +192,7 @@ object GentleReminderManager {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentTitle("Gentle KindBudget Nudge")
             .setContentText("You're all set — quiet taps for budget cushions, timers, bills, and savings.")
@@ -275,7 +280,7 @@ object GentleReminderManager {
         newlyCrossed.forEach { cue ->
             existingSet.add("$monthPrefix|${cue.bucket.id}|${cue.tier.name}")
         }
-        prefs.edit().putStringSet(KEY_NOTIFIED_KEYS, existingSet).apply()
+        prefs.edit { putStringSet(KEY_NOTIFIED_KEYS, existingSet) }
     }
 
     private fun postGentleBudgetNotification(
@@ -295,7 +300,7 @@ object GentleReminderManager {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentTitle(title)
             .setContentText(body)
@@ -309,9 +314,9 @@ object GentleReminderManager {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (!permissionGranted || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
-        }
+        } catch (_: SecurityException) {}
     }
 
     private fun scheduleInexact(
@@ -323,19 +328,74 @@ object GentleReminderManager {
         body: String
     ) {
         val uid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull() ?: return
+        scheduleStoredReminder(context, alarmManager, StoredReminder(requestCode, triggerAtMillis, uid, title, body))
+        persistScheduledReminder(context, StoredReminder(requestCode, triggerAtMillis, uid, title, body))
+    }
+
+    internal data class StoredReminder(
+        val requestCode: Int,
+        val triggerAtMillis: Long,
+        val ownerUid: String,
+        val title: String,
+        val body: String
+    )
+
+    internal fun restoreScheduledReminders(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val prefs = context.getSharedPreferences(PREFS_SCHEDULED, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SCHEDULED, null) ?: return
+        val now = System.currentTimeMillis()
+        val reminders = runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val row = array.optJSONObject(index) ?: return@mapNotNull null
+                StoredReminder(
+                    requestCode = row.optInt("requestCode"),
+                    triggerAtMillis = row.optLong("triggerAtMillis"),
+                    ownerUid = row.optString("ownerUid"),
+                    title = row.optString("title"),
+                    body = row.optString("body")
+                ).takeIf {
+                    it.requestCode in REMINDER_REQUEST_CODES && it.triggerAtMillis > now &&
+                        it.ownerUid.isNotBlank() && it.title.isNotBlank() && it.body.isNotBlank()
+                }
+            }
+        }.getOrDefault(emptyList())
+        reminders.forEach { scheduleStoredReminder(context, alarmManager, it) }
+    }
+
+    private fun persistScheduledReminder(context: Context, reminder: StoredReminder) {
+        val prefs = context.getSharedPreferences(PREFS_SCHEDULED, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_SCHEDULED, null)
+            ?.let { raw -> runCatching { JSONArray(raw) }.getOrNull() } ?: JSONArray()
+        val next = JSONArray()
+        for (index in 0 until existing.length()) {
+            val row = existing.optJSONObject(index) ?: continue
+            if (row.optInt("requestCode") != reminder.requestCode) next.put(row)
+        }
+        next.put(JSONObject()
+            .put("requestCode", reminder.requestCode)
+            .put("triggerAtMillis", reminder.triggerAtMillis)
+            .put("ownerUid", reminder.ownerUid)
+            .put("title", reminder.title)
+            .put("body", reminder.body))
+        prefs.edit { putString(KEY_SCHEDULED, next.toString()) }
+    }
+
+    private fun scheduleStoredReminder(context: Context, alarmManager: AlarmManager, reminder: StoredReminder) {
         val intent = Intent(context, GentleReminderReceiver::class.java).apply {
-            putExtra(GentleReminderReceiver.EXTRA_OWNER, uid)
-            putExtra(GentleReminderReceiver.EXTRA_TITLE, title)
-            putExtra(GentleReminderReceiver.EXTRA_BODY, body)
-            putExtra(GentleReminderReceiver.EXTRA_NOTIFICATION_ID, requestCode)
+            putExtra(GentleReminderReceiver.EXTRA_OWNER, reminder.ownerUid)
+            putExtra(GentleReminderReceiver.EXTRA_TITLE, reminder.title)
+            putExtra(GentleReminderReceiver.EXTRA_BODY, reminder.body)
+            putExtra(GentleReminderReceiver.EXTRA_NOTIFICATION_ID, reminder.requestCode)
         }
         val pending = PendingIntent.getBroadcast(
             context,
-            requestCode,
+            reminder.requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         // Uses inexact AlarmManager.set (no SCHEDULE_EXACT_ALARM permission required)
-        alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+        alarmManager.set(AlarmManager.RTC_WAKEUP, reminder.triggerAtMillis, pending)
     }
 }

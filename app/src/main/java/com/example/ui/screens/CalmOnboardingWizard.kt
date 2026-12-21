@@ -150,7 +150,7 @@ fun CalmOnboardingWizard(
                             .heightIn(min = 48.dp)
                             .testTag("onboarding_skip_button")
                     ) {
-                        Text("Skip for now")
+                        Text(stringResource(R.string.ui_skip_for_now))
                     }
                 }
 
@@ -457,7 +457,7 @@ fun CalmOnboardingWizard(
                                 .weight(1f)
                                 .heightIn(min = 52.dp)
                         ) {
-                            Text("Back")
+                            Text(stringResource(R.string.ui_back))
                         }
                     }
 
@@ -490,7 +490,7 @@ fun CalmOnboardingWizard(
                         if (step == 2) {
                             Text(stringResource(R.string.personal_finish_setup))
                         } else {
-                            Text("Continue")
+                            Text(stringResource(R.string.ui_continue))
                         }
                     }
                 }

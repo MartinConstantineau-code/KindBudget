@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -137,6 +138,7 @@ fun TodayHomeScreen(
     onNavigateToSpend: () -> Unit,
     onNavigateToGoals: () -> Unit,
     onNavigateToShield: () -> Unit,
+    modifier: Modifier = Modifier,
     undoStack: List<UndoRecord> = emptyList(),
     redoStack: List<UndoRecord> = emptyList(),
     isApplyingUndoRedo: Boolean = false,
@@ -145,7 +147,6 @@ fun TodayHomeScreen(
     onOpenActionHistory: () -> Unit = {},
     onOpenBudgetSetup: () -> Unit = onOpenRewardsVault,
     onNavigateToTransactions: () -> Unit = onNavigateToSpend,
-    modifier: Modifier = Modifier,
     paydayReviewDue: Boolean = false,
     forecastReviewDue: Boolean = false,
     onRetrySync: () -> Unit = {},
@@ -185,7 +186,7 @@ fun TodayHomeScreen(
         HomeNextAction.LOG_ACTIVITY -> R.string.personal_log_activity
     }
     val primaryActionDetail = when (next) {
-        HomeNextAction.REVIEW_BILLS -> stringResource(R.string.personal_bills_due, urgentCount)
+        HomeNextAction.REVIEW_BILLS -> pluralStringResource(R.plurals.personal_bills_due, urgentCount, urgentCount)
         HomeNextAction.SET_PLAN -> stringResource(R.string.personal_set_plan_hint)
         HomeNextAction.REVIEW_SPENDING -> stringResource(R.string.personal_review_spending_hint)
         HomeNextAction.REVIEW_PAYDAY_PLAN -> stringResource(R.string.payday_review_due_hint)
@@ -285,8 +286,9 @@ fun TodayHomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = stringResource(
-                                        R.string.personal_token_balance,
+                                    contentDescription = pluralStringResource(
+                                        R.plurals.personal_token_balance,
+                                        state.profile.sparkTokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                                         state.profile.sparkTokens
                                     ),
                                     tint = extended.onSparkGoldContainer,
@@ -434,16 +436,19 @@ fun TodayHomeScreen(
                             }
                         }
 
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = stringResource(R.string.personal_daily_budget),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = extended.onHero.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.semantics { heading() }
                             )
                             Surface(
@@ -456,13 +461,15 @@ fun TodayHomeScreen(
                             ) {
                                 Text(
                                     text = when {
-                                        nextPayday != null && nextPayday.daysUntil == 0 -> "Payday today"
-                                        nextPayday != null -> "${nextPayday.daysUntil}d to payday"
-                                        else -> "${state.daysLeftInMonth}d left"
+                                        nextPayday != null && nextPayday.daysUntil == 0 -> stringResource(R.string.home_payday_today)
+                                        nextPayday != null -> stringResource(R.string.home_days_to_payday, nextPayday.daysUntil)
+                                        else -> stringResource(R.string.home_days_left_short, state.daysLeftInMonth)
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = extended.onHero,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
@@ -478,7 +485,12 @@ fun TodayHomeScreen(
                             )
                             Text(
                                 text = if (nextPayday != null && nextPayday.daysUntil in 1 until state.daysLeftInMonth) {
-                                    "${formatCurrency(paydayDailyPace)}/day pace to ${nextPayday.title} · ${stringResource(R.string.personal_budget_estimate)}"
+                                    stringResource(
+                                        R.string.home_payday_pace_estimate,
+                                        formatCurrency(paydayDailyPace),
+                                        nextPayday.title,
+                                        stringResource(R.string.personal_budget_estimate)
+                                    )
                                 } else {
                                     stringResource(R.string.personal_budget_estimate)
                                 },
@@ -674,7 +686,7 @@ fun TodayHomeScreen(
                                         bold = true
                                     )
                                     Text(
-                                        text = stringResource(R.string.personal_days_inclusive, state.daysLeftInMonth),
+                                        text = pluralStringResource(R.plurals.personal_days_inclusive, state.daysLeftInMonth, state.daysLeftInMonth),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = extended.onHero.copy(alpha = 0.85f)
                                     )
@@ -744,14 +756,14 @@ fun TodayHomeScreen(
                                     text = "Track Real Balances & Payoff Reserve",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "Chequing, credit cards, cash & auto-logged bills",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -791,7 +803,7 @@ fun TodayHomeScreen(
                                     text = "Net Spendable · ${formatCurrency(accountSummary.netSpendableCash)}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
@@ -810,7 +822,7 @@ fun TodayHomeScreen(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -879,7 +891,7 @@ fun TodayHomeScreen(
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Customize", maxLines = 1, softWrap = false)
+                            Text(stringResource(R.string.ui_customize), maxLines = 1, softWrap = false)
                         }
                     }
 
@@ -1254,8 +1266,9 @@ fun TodayHomeScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = stringResource(
-                                            R.string.personal_paused_count,
+                                        text = pluralStringResource(
+                                            R.plurals.personal_paused_count,
+                                            state.activeCoolingItems.size,
                                             state.activeCoolingItems.size
                                         ),
                                         style = MaterialTheme.typography.titleSmall,

@@ -96,6 +96,8 @@ import com.example.data.CsvExportUtils
 import com.example.data.MoodTag
 import com.example.data.SpendTransaction
 import com.example.data.TransactionEntryType
+import com.example.data.localDayDifference
+import com.example.data.startOfLocalDayMillis
 import com.example.ui.AiTextState
 import com.example.ui.KindBudgetUiState
 import com.example.ui.components.EmptyCalmCard
@@ -140,12 +142,12 @@ fun InsightsSectionColumn(
     weeklyStoryState: AiTextState,
     onGenerateWeeklyStory: () -> Unit,
     onOpenQuickLog: () -> Unit,
+    modifier: Modifier = Modifier,
     onShowMessage: (String) -> Unit = {},
     onOpenForecast: (() -> Unit)? = null,
     onFilterCategoryInLog: ((String) -> Unit)? = null,
     selectedMonthShortLabel: String? = null,
-    selectedMonthTransactions: List<SpendTransaction>? = null,
-    modifier: Modifier = Modifier
+    selectedMonthTransactions: List<SpendTransaction>? = null
 ) {
     val context = LocalContext.current
     val extended = LocalKindBudgetColors.current
@@ -209,7 +211,7 @@ fun InsightsSectionColumn(
             SummaryWindow.MONTH -> Calendar.getInstance().get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
             SummaryWindow.ALL -> {
                 val oldest = windowTransactions.minOfOrNull { it.occurredAtMillis } ?: System.currentTimeMillis()
-                val diffDays = ((System.currentTimeMillis() - oldest) / 86_400_000L).toInt() + 1
+                val diffDays = localDayDifference(startOfLocalDayMillis(oldest), startOfLocalDayMillis(System.currentTimeMillis())) + 1
                 diffDays.coerceAtLeast(1)
             }
         }
@@ -256,7 +258,7 @@ fun InsightsSectionColumn(
                 set(Calendar.MILLISECOND, 0)
             }
             val startMs = dayStart.timeInMillis
-            val endMs = startMs + 86_400_000L
+            val endMs = (dayStart.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
             val dayList = state.transactions.filter { it.occurredAtMillis in startMs until endMs }
             val exp = dayList.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
             val ref = dayList.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
@@ -374,7 +376,7 @@ fun InsightsSectionColumn(
                             .heightIn(min = 48.dp)
                             .testTag("summary_empty_log_button")
                     ) {
-                        Text("Log a transaction")
+                        Text(stringResource(R.string.ui_log_transaction))
                     }
                 }
             )
@@ -589,8 +591,8 @@ fun SpendingSummaryScreen(
     onGenerateWeeklyStory: () -> Unit,
     onBack: () -> Unit,
     onOpenQuickLog: () -> Unit,
-    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    onShowMessage: (String) -> Unit = {},
     showBackButton: Boolean = true,
     onOpenForecast: (() -> Unit)? = null
 ) {
@@ -660,7 +662,7 @@ fun SpendingSummaryScreen(
             SummaryWindow.MONTH -> Calendar.getInstance().get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
             SummaryWindow.ALL -> {
                 val oldest = windowTransactions.minOfOrNull { it.occurredAtMillis } ?: System.currentTimeMillis()
-                val diffDays = ((System.currentTimeMillis() - oldest) / 86_400_000L).toInt() + 1
+                val diffDays = localDayDifference(startOfLocalDayMillis(oldest), startOfLocalDayMillis(System.currentTimeMillis())) + 1
                 diffDays.coerceAtLeast(1)
             }
         }
@@ -709,7 +711,7 @@ fun SpendingSummaryScreen(
                 set(Calendar.MILLISECOND, 0)
             }
             val startMs = dayStart.timeInMillis
-            val endMs = startMs + 86_400_000L
+            val endMs = (dayStart.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
             val dayList = state.transactions.filter { it.occurredAtMillis in startMs until endMs }
             val exp = dayList.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
             val ref = dayList.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
@@ -782,7 +784,7 @@ fun SpendingSummaryScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("CSV", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_csv), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -853,7 +855,7 @@ fun SpendingSummaryScreen(
                                         .height(48.dp)
                                         .testTag("summary_empty_log_button")
                                 ) {
-                                    Text("Log a Moment (+15 Sparks)")
+                                    Text(stringResource(R.string.ui_log_moment_15_sparks))
                                 }
                             }
                         )
@@ -1014,7 +1016,7 @@ fun SpendingSummaryScreen(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 TopAppBar(
-                    title = { Text("Gentle Insights") },
+                    title = { Text(stringResource(R.string.ui_gentle_insights)) },
                     navigationIcon = {
                         IconButton(
                             onClick = onBack,
@@ -1081,7 +1083,7 @@ fun SpendingSummaryScreen(
                     ) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Save .csv File", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_save_csv_file), maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = {
@@ -1099,12 +1101,12 @@ fun SpendingSummaryScreen(
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Share CSV", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_share_csv), maxLines = 1, softWrap = false)
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showExportDialog = false }) { Text("Close") }
+                TextButton(onClick = { showExportDialog = false }) { Text(stringResource(R.string.ui_close)) }
             }
         )
     }
@@ -1811,7 +1813,7 @@ private fun WeeklyGentleStoryCard(
                         onClick = onGenerateStory,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Refresh", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_refresh), maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -1903,7 +1905,7 @@ private fun WeeklyGentleStoryCard(
                                 onClick = onGenerateStory,
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("Try Again", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_try_again), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -2123,7 +2125,7 @@ private fun TaxAwareSummaryCard(
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Export Tax-Ready CSV", maxLines = 1, softWrap = false)
+                Text(stringResource(R.string.ui_export_tax_ready_csv), maxLines = 1, softWrap = false)
             }
         }
     }

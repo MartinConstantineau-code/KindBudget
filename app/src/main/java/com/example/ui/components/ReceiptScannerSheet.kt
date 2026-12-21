@@ -43,7 +43,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.BudgetCategory
 import com.example.data.MoodTag
 import com.example.ui.ReceiptScanUiState
@@ -96,7 +99,10 @@ fun ReceiptScannerSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     val extended = LocalKindBudgetColors.current
 
     var merchant by remember { mutableStateOf("") }
@@ -215,7 +221,7 @@ fun ReceiptScannerSheet(
                 ) {
                     Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Photo Library", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.ui_photo_library), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
 
                 Button(
@@ -229,7 +235,7 @@ fun ReceiptScannerSheet(
                 ) {
                     Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Take Photo", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.ui_take_photo), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -296,7 +302,7 @@ fun ReceiptScannerSheet(
                                 onClick = onReset,
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("Scan Another", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_scan_another), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -333,7 +339,7 @@ fun ReceiptScannerSheet(
                     OutlinedTextField(
                         value = merchant,
                         onValueChange = { merchant = it },
-                        label = { Text("Store or merchant") },
+                        label = { Text(stringResource(R.string.ui_store_merchant)) },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -342,7 +348,7 @@ fun ReceiptScannerSheet(
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = { amountText = it },
-                        label = { Text("Total amount ($)") },
+                        label = { Text(stringResource(R.string.ui_total_amount)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(16.dp),
@@ -521,7 +527,7 @@ fun ReceiptScannerSheet(
                                     ) {
                                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Add Another Bucket Split", maxLines = 1, softWrap = false)
+                                        Text(stringResource(R.string.ui_add_another_bucket_split), maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -564,7 +570,7 @@ fun ReceiptScannerSheet(
                     OutlinedTextField(
                         value = summaryNote,
                         onValueChange = { summaryNote = it },
-                        label = { Text("Quick item summary (optional)") },
+                        label = { Text(stringResource(R.string.ui_quick_item_summary_optional)) },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()

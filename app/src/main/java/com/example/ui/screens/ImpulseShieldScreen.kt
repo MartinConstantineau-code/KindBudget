@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -380,11 +381,11 @@ fun ImpulseShieldScreen(
                         resistingTarget = null
                     }
                 ) {
-                    Text("Celebrate & Save!")
+                    Text(stringResource(R.string.ui_celebrate_save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { resistingTarget = null }) { Text("Keep Cooling") }
+                TextButton(onClick = { resistingTarget = null }) { Text(stringResource(R.string.ui_keep_cooling)) }
             }
         )
     }
@@ -394,7 +395,7 @@ fun ImpulseShieldScreen(
         val left = formatCountdown(item.unlockAtMillis - nowMillis)
         AlertDialog(
             onDismissRequest = { earlyBuyTarget = null },
-            title = { Text("Timer Still Cooling") },
+            title = { Text(stringResource(R.string.ui_timer_still_cooling)) },
             text = {
                 Text(
                     text = "${item.itemName} still has $left left on your Impulse Shield. Waiting a bit longer often lets the urge pass — or you can proceed mindfully if you genuinely need it right now.",
@@ -403,7 +404,7 @@ fun ImpulseShieldScreen(
             },
             confirmButton = {
                 Button(onClick = { earlyBuyTarget = null }) {
-                    Text("Keep Waiting")
+                    Text(stringResource(R.string.ui_keep_waiting))
                 }
             },
             dismissButton = {
@@ -413,7 +414,7 @@ fun ImpulseShieldScreen(
                         earlyBuyTarget = null
                     }
                 ) {
-                    Text("Log Purchase Anyway")
+                    Text(stringResource(R.string.ui_log_purchase_anyway))
                 }
             }
         )
@@ -572,7 +573,7 @@ private fun CoolingImpulseCard(
                 ) {
                     Icon(Icons.Rounded.MoreTime, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("+24h", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_24h), maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = onBuy,
@@ -752,7 +753,7 @@ private fun KindMirrorReflectionBlock(
                             onClick = onRequestKindMirror,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Refresh", maxLines = 1, softWrap = false)
+                            Text(stringResource(R.string.ui_refresh), maxLines = 1, softWrap = false)
                         }
                     }
                     Text(
@@ -782,7 +783,7 @@ private fun KindMirrorReflectionBlock(
                         onClick = onRequestKindMirror,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Try Kind Mirror Again", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_try_kind_mirror_again), maxLines = 1, softWrap = false)
                     }
                 }
             }

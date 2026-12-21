@@ -410,7 +410,7 @@ private fun RadarAlertCard(
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                         ) {
-                            Text("Go to Debt Plan", maxLines = 1, softWrap = false)
+                            Text(stringResource(R.string.ui_go_to_debt_plan), maxLines = 1, softWrap = false)
                         }
                     }
                     RadarKind.DETECTED_RECURRING -> {
@@ -423,7 +423,7 @@ private fun RadarAlertCard(
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Track on Radar", maxLines = 1, softWrap = false)
+                            Text(stringResource(R.string.ui_track_on_radar), maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -464,20 +464,20 @@ private fun AddRadarReminderDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Watch a Trial or Bill") },
+        title = { Text(stringResource(R.string.ui_watch_trial_bill)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = isFreeTrial,
                         onClick = { isFreeTrial = true },
-                        label = { Text("Free Trial", maxLines = 1, softWrap = false) },
+                        label = { Text(stringResource(R.string.ui_free_trial), maxLines = 1, softWrap = false) },
                         modifier = Modifier.heightIn(min = 48.dp)
                     )
                     FilterChip(
                         selected = !isFreeTrial,
                         onClick = { isFreeTrial = false },
-                        label = { Text("Monthly Bill", maxLines = 1, softWrap = false) },
+                        label = { Text(stringResource(R.string.ui_monthly_bill), maxLines = 1, softWrap = false) },
                         modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
@@ -485,8 +485,8 @@ private fun AddRadarReminderDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Service or bill name") },
-                    placeholder = { Text("e.g. Streaming trial, Gym") },
+                    label = { Text(stringResource(R.string.ui_service_bill_name)) },
+                    placeholder = { Text(stringResource(R.string.ui_e_g_streaming_trial_gym)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -495,7 +495,7 @@ private fun AddRadarReminderDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("Renewal price ($)") },
+                    label = { Text(stringResource(R.string.ui_renewal_price)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(14.dp),
@@ -521,7 +521,7 @@ private fun AddRadarReminderDialog(
                     OutlinedTextField(
                         value = dueDayText,
                         onValueChange = { dueDayText = it.filter(Char::isDigit).take(2) },
-                        label = { Text("Due day of month (1-31)") },
+                        label = { Text(stringResource(R.string.ui_due_day_month_1_31)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(14.dp),
@@ -548,7 +548,7 @@ private fun AddRadarReminderDialog(
                 enabled = name.isNotBlank() && parsedAmount > 0.0,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Add to Radar", maxLines = 1, softWrap = false)
+                Text(stringResource(R.string.ui_add_to_radar), maxLines = 1, softWrap = false)
             }
         },
         dismissButton = {
@@ -556,7 +556,7 @@ private fun AddRadarReminderDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.ui_cancel))
             }
         }
     )

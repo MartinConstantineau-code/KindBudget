@@ -1,5 +1,6 @@
 package com.example.ai
 
+import androidx.core.graphics.get
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -75,6 +76,7 @@ data class UniversalDropPayload(
  */
 object UniversalMediaExtractor {
     private const val TAG = "UniversalMediaExtractor"
+    const val MAX_SHARED_URIS = 8
     private const val MAX_TOTAL_BITMAPS = 6
     private const val MAX_VIDEO_KEYFRAMES = 6
     private const val MAX_PDF_PAGES = 5
@@ -104,7 +106,8 @@ object UniversalMediaExtractor {
             textSections.add("[Source: Shared Text]\n${cleanSharedText.take(MAX_TEXT_CHARS_PER_FILE)}")
         }
 
-        val limitedUris = uris.take(8)
+        require(uris.size <= MAX_SHARED_URIS) { "Smart Drop supports at most $MAX_SHARED_URIS files at once." }
+        val limitedUris = uris
         limitedUris.forEachIndexed { index, uri ->
             coroutineContext.ensureActive()
             val name = queryDisplayName(context, uri) ?: "Item ${index + 1}"
@@ -369,7 +372,7 @@ object UniversalMediaExtractor {
         } catch (e: Exception) {
             Log.w(TAG, "Video keyframe extraction failed for $displayName", e)
         } finally {
-            runCatching { retriever.release() }
+            try { retriever.release() } catch (_: Exception) {}
         }
 
         val combinedOcr = frameOcrTexts.joinToString("\n\n").take(MAX_TEXT_CHARS_PER_FILE)
@@ -517,8 +520,8 @@ object UniversalMediaExtractor {
         while (y < h) {
             var x = 0
             while (x < w) {
-                val p1 = a.getPixel(x, y)
-                val p2 = b.getPixel(x, y)
+                val p1 = a[x, y]
+                val p2 = b[x, y]
                 val dr = abs(Color.red(p1) - Color.red(p2))
                 val dg = abs(Color.green(p1) - Color.green(p2))
                 val db = abs(Color.blue(p1) - Color.blue(p2))
@@ -537,7 +540,14 @@ object UniversalMediaExtractor {
         val w = bitmap.width
         val h = bitmap.height
         val longest = max(w, h)
-        if (longest <= maxDim) return bitmap
+        if (longest <= maxDim) {
+            // Always return an independently owned copy. Video/PDF pipelines recycle their
+            // source frames immediately after scaling, so reusing the source object here can
+            // leave retained visual frames pointing at recycled bitmaps.
+            return createBitmap(w, h, Bitmap.Config.ARGB_8888).also { copy ->
+                Canvas(copy).drawBitmap(bitmap, 0f, 0f, null)
+            }
+        }
         val ratio = maxDim.toFloat() / longest.toFloat()
         val newW = (w * ratio).toInt().coerceAtLeast(1)
         val newH = (h * ratio).toInt().coerceAtLeast(1)

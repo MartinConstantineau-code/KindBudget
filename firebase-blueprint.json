@@ -306,6 +306,12 @@
         "categoryName": { "type": "string" },
         "moodTag": { "type": "string", "enum": ["PLANNED", "ESSENTIAL", "TREAT", "IMPULSE"] },
         "note": { "type": "string" },
+        "entryType": { "type": "string", "enum": ["EXPENSE", "REFUND", "INCOME"] },
+        "isPreTaxIncome": { "type": "boolean" },
+        "isTaxDeductible": { "type": "boolean" },
+        "taxCategory": { "type": "string" },
+        "accountId": { "type": "string", "description": "Optional linked manually tracked cash account" },
+        "accountBalanceDeltaCents": { "type": "integer", "description": "Exact account-balance effect used for atomic reversal" },
         "occurredAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }

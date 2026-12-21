@@ -72,7 +72,7 @@ fun PaydayPlanScreen(state: KindBudgetUiState.Ready, onBack: () -> Unit, modifie
     var throughText by rememberSaveable(userId) { mutableStateOf("") }
     var cashText by rememberSaveable(userId) { mutableStateOf("") }
     var amounts by rememberSaveable(userId) {
-        mutableStateOf(ArrayList(PaydayAllocation.entries.map { "" }))
+        mutableStateOf(PaydayAllocation.entries.map { "" })
     }
     var baseEditToken by rememberSaveable(userId) { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -107,7 +107,7 @@ fun PaydayPlanScreen(state: KindBudgetUiState.Ready, onBack: () -> Unit, modifie
         startText = (existing?.start ?: today).toString()
         throughText = existing?.through?.toString().orEmpty()
         cashText = existing?.cashCents?.let(::paydayAmountInput).orEmpty()
-        amounts = ArrayList(PaydayAllocation.entries.map { existing?.amount(it)?.takeIf { cents -> cents != 0L }?.let(::paydayAmountInput).orEmpty() })
+        amounts = PaydayAllocation.entries.map { existing?.amount(it)?.takeIf { cents -> cents != 0L }?.let(::paydayAmountInput).orEmpty() }
         investmentsOpen = existing?.let { plan -> investments.any { plan.amount(it) > 0L } } ?: false
         referencesOpen = false
         goalsOpen = false
@@ -117,7 +117,7 @@ fun PaydayPlanScreen(state: KindBudgetUiState.Ready, onBack: () -> Unit, modifie
         editing = true
     }
     fun setAmount(type: PaydayAllocation, value: String) {
-        amounts = ArrayList(amounts).apply { set(type.ordinal, value) }
+        amounts = amounts.mapIndexed { index, current -> if (index == type.ordinal) value else current }
     }
     fun requestBack() {
         if (busy) return
@@ -605,7 +605,7 @@ private fun RoomReview(type: PaydayAllocation, amount: Long, through: LocalDate,
             PlannedRoomStatus.VERIFY_ROOM -> R.string.payday_room_unknown
             PlannedRoomStatus.EXCEEDS_RECORDED_ROOM -> R.string.payday_room_exceeds
             PlannedRoomStatus.WITHIN_RECORDED_ESTIMATE -> R.string.payday_room_estimated
-            else -> R.string.payday_verify_investments
+            PlannedRoomStatus.NOT_ALLOCATED -> R.string.payday_verify_investments
         }, label), color = if (result == PlannedRoomStatus.EXCEEDS_RECORDED_ROOM) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }

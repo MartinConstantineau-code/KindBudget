@@ -49,7 +49,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,7 +89,10 @@ fun DailyCheckInRitualSheet(
     onBoostSavings: (SavingsGoal, Double) -> Unit,
     onCompleteCheckIn: (noSpendDay: Boolean) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     val extended = LocalKindBudgetColors.current
 
     var step by remember { mutableIntStateOf(0) } // 0..3
@@ -322,7 +326,7 @@ fun DailyCheckInRitualSheet(
                             ) {
                                 Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Speak a Quick VoiceDump", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_speak_quick_voicedump), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -444,7 +448,7 @@ fun DailyCheckInRitualSheet(
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier.heightIn(min = 48.dp)
                                             ) {
-                                                Text("Move", maxLines = 1, softWrap = false)
+                                                Text(stringResource(R.string.ui_move), maxLines = 1, softWrap = false)
                                             }
                                         }
                                     }
@@ -504,7 +508,7 @@ fun DailyCheckInRitualSheet(
                                                     .weight(1f)
                                                     .heightIn(min = 48.dp)
                                             ) {
-                                                Text("+$5 Boost", maxLines = 1, softWrap = false)
+                                                Text(stringResource(R.string.ui_5_boost), maxLines = 1, softWrap = false)
                                             }
                                             if (needed in 1.0..25.0) {
                                                 Button(
@@ -554,7 +558,7 @@ fun DailyCheckInRitualSheet(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Back", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_back), maxLines = 1, softWrap = false)
                     }
                 } else {
                     OutlinedButton(
@@ -564,7 +568,7 @@ fun DailyCheckInRitualSheet(
                             .weight(1f)
                             .heightIn(min = 50.dp)
                     ) {
-                        Text("Later", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_later), maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -577,7 +581,7 @@ fun DailyCheckInRitualSheet(
                             .heightIn(min = 50.dp)
                             .testTag("checkin_next_step_button")
                     ) {
-                        Text("Next", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_next), maxLines = 1, softWrap = false)
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
@@ -595,7 +599,7 @@ fun DailyCheckInRitualSheet(
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Complete (+25 Sparks)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.ui_complete_25_sparks), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

@@ -42,24 +42,36 @@ monthly budget. The preview is only as complete as the entered assumptions.
 - `app/src/test/` / `firestore.test.js`: Kotlin and Firestore rules regression coverage.
 - `scripts/`: static consistency checks.
 
+## Firebase setup
+
+`app/google-services.json` is intentionally not committed. Copy `app/google-services.json.example`
+to `app/google-services.json` and fill in the values from a dedicated Firebase **test** project,
+or download the generated file from Firebase Console → Project settings → Your Android app.
+Use the same test project for Authentication, Firestore, App Check and Firebase AI. Never commit
+the filled file, production credentials, debug keystores or real financial records. The app compiles
+without the file so unit tests and static validation can run, but sign-in and live sync require it.
+
 ## Local validation
 
-Use the repository's configured JDK, Android SDK and Firebase test project. Do not put real
-financial records or secrets in fixtures.
+Use JDK 21 for Android/Robolectric validation, Android SDK platform 37.2, Node for the rules
+harness, and JDK 25 or newer for the current Firebase emulator runtime. On a fresh Linux machine,
+`./scripts/setup-devin-env.sh` installs those toolchains and the Android SDK packages locally.
+Do not put real financial records or secrets in fixtures.
 
 ```sh
 python scripts/check-personal-ui.py
+python scripts/check-coach.py
 python scripts/check-payday-plan.py
 python scripts/check-reliability.py
 python scripts/check-forecast.py
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest assembleDebug lintDebug
 node --check firestore.test.js
+npm install
+npm run test:firestore
 ```
 
-Install the Firebase rules test dependencies and run `node --test firestore.test.js` against a
-local Firestore emulator (see the test file for its environment variables). Validate with a
-synthetic account, then test on an Android device; do not publish Phase 7 to a production
-backend before the new rules and tests have been verified.
+Validate with a synthetic account, then test on an Android device; do not publish Phase 7 to a
+production backend before the new rules and tests have been verified.
 
 In Android Studio, open `TodayPreview.kt` or the previews in `PersonalForecastScreen.kt` to
 inspect light, dark and large-text samples without authentication or actual financial data.

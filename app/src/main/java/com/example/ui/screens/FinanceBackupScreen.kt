@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION") // Material secure text-field migration is tracked separately.
+
 package com.example.ui.screens
 
 import android.net.Uri
@@ -20,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -224,7 +227,10 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
             if (current != null) {
                 Text(stringResource(R.string.backup_review), style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading() })
-                Text(stringResource(R.string.backup_counts, current.missing, current.existing))
+                Text(
+                    pluralStringResource(R.plurals.backup_missing_count, current.missing, current.missing) +
+                        " · " + pluralStringResource(R.plurals.backup_existing_count, current.existing, current.existing)
+                )
                 Text(stringResource(R.string.backup_restore_note))
                 Button(onClick = { confirm = true }, enabled = current.missing > 0,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
@@ -293,7 +299,7 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
                         try {
                             val count = repository.restore(backup)
                             reset()
-                            message = resources.getString(R.string.backup_restored, count)
+                            message = resources.getQuantityString(R.plurals.backup_restored, count, count)
                         } catch (e: TimeoutCancellationException) {
                             message = resources.getString(R.string.backup_partial)
                         } catch (e: CancellationException) {

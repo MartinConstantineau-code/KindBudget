@@ -12,11 +12,15 @@ import com.example.data.RecurringRule
 import com.example.data.TransactionEntryType
 import com.example.data.advanceNextDueMillis
 import com.example.data.applyTransactionToAccountBalance
+import com.example.data.reverseTransactionAccountDelta
+import com.example.data.transactionAccountBalanceDeltaCents
 import com.example.data.computeAccountSummary
 import com.example.data.computePaydayAwareDailyPace
 import com.example.data.findDueAutoLogRules
 import com.example.data.findNextPayday
+import com.example.data.localDayDifference
 import com.example.data.recurringPeriodKey
+import com.example.data.startOfLocalDayMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -28,6 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.Calendar
+import java.util.TimeZone
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -78,6 +83,25 @@ class PersonalMoneyFeaturesTest {
         assertEquals(0.0, applyTransactionToAccountBalance(smallVisa, 50.0, TransactionEntryType.REFUND), 0.01)
     }
 
+
+    @Test
+    fun transactionAccountDeltas_supportExactAtomicReversalIncludingCreditCardClipping() {
+        val chequing = CashAccount(id = "c1", accountType = CashAccountType.CHEQUING.name, balance = 100.0)
+        val expenseDelta = transactionAccountBalanceDeltaCents(chequing, 15.25, TransactionEntryType.EXPENSE)
+        assertEquals(-1525L, expenseDelta)
+        val afterExpense = chequing.copy(balance = 84.75)
+        assertEquals(100.0, reverseTransactionAccountDelta(afterExpense, expenseDelta), 0.0001)
+
+        val visa = CashAccount(id = "v1", accountType = CashAccountType.CREDIT_CARD.name, balance = 20.0)
+        val clippedRefundDelta = transactionAccountBalanceDeltaCents(visa, 50.0, TransactionEntryType.REFUND)
+        assertEquals(-2000L, clippedRefundDelta)
+        val afterRefund = visa.copy(balance = 0.0)
+        assertEquals(20.0, reverseTransactionAccountDelta(afterRefund, clippedRefundDelta), 0.0001)
+
+        val legacy = CashAccount(id = "legacy", accountType = CashAccountType.CHEQUING.name, balance = 10.005)
+        assertEquals(-99L, transactionAccountBalanceDeltaCents(legacy, 0.99, TransactionEntryType.EXPENSE))
+    }
+
     @Test
     fun advanceNextDueMillis_supportsWeeklyBiweeklySemiMonthlyAndMonthlyEdgeDates() {
         val jan1 = Calendar.getInstance().apply {
@@ -101,14 +125,39 @@ class PersonalMoneyFeaturesTest {
         assertEquals(Calendar.FEBRUARY, afterSemiSecond.get(Calendar.MONTH))
         assertEquals(1, afterSemiSecond.get(Calendar.DAY_OF_MONTH))
 
-        // Jan 31 -> Feb 28 (non-leap year 2026)
+        // Jan 31 -> Feb 28 -> Mar 31 when the original monthly anchor is retained.
         val jan31 = Calendar.getInstance().apply {
             set(2026, Calendar.JANUARY, 31, 12, 0, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
-        val afterMonthly = Calendar.getInstance().apply { timeInMillis = advanceNextDueMillis(jan31, RecurringCadence.MONTHLY) }
+        val febDue = advanceNextDueMillis(jan31, RecurringCadence.MONTHLY, anchorDayOfMonth = 31)
+        val afterMonthly = Calendar.getInstance().apply { timeInMillis = febDue }
         assertEquals(Calendar.FEBRUARY, afterMonthly.get(Calendar.MONTH))
         assertEquals(28, afterMonthly.get(Calendar.DAY_OF_MONTH))
+        val marchDue = Calendar.getInstance().apply {
+            timeInMillis = advanceNextDueMillis(febDue, RecurringCadence.MONTHLY, anchorDayOfMonth = 31)
+        }
+        assertEquals(Calendar.MARCH, marchDue.get(Calendar.MONTH))
+        assertEquals(31, marchDue.get(Calendar.DAY_OF_MONTH))
+    }
+
+    @Test
+    fun localDayDifference_countsCalendarDaysAcrossDst() {
+        val original = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Toronto"))
+            val march7 = Calendar.getInstance().apply {
+                set(2026, Calendar.MARCH, 7, 0, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val march9 = Calendar.getInstance().apply {
+                set(2026, Calendar.MARCH, 9, 0, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            assertEquals(2, localDayDifference(march7, march9))
+        } finally {
+            TimeZone.setDefault(original)
+        }
     }
 
     @Test
@@ -149,6 +198,11 @@ class PersonalMoneyFeaturesTest {
         assertNotNull(nextPayday)
         assertEquals("Paycheck", nextPayday!!.title)
         assertEquals(5, nextPayday.daysUntil)
+
+        val overduePaycheck = paycheck.copy(nextDueAtMillis = now - 20L * 86_400_000L)
+        val advancedPayday = findNextPayday(listOf(overduePaycheck), nowMillis = now)
+        assertNotNull(advancedPayday)
+        assertTrue(advancedPayday!!.dueAtMillis >= startOfLocalDayMillis(now))
 
         // Inclusive of today: 5 days until payday -> 6 days window -> 300 / 6 = 50.00
         val pace = computePaydayAwareDailyPace(

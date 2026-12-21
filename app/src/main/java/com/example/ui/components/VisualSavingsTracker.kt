@@ -53,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,6 +78,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.PaydayCadence
 import com.example.data.SavingsGoal
 import com.example.data.SavingsMicroMilestone
@@ -378,12 +380,12 @@ fun SavingsGardenHeroCard(
 fun VisualSavingsJarCard(
     goal: SavingsGoal,
     lowStimMode: Boolean,
-    paydayCadence: PaydayCadence = PaydayCadence.MONTHLY,
     onQuickDeposit: (Double) -> Unit,
     onCustomDeposit: () -> Unit,
     onDelete: () -> Unit,
-    onCelebrateMilestone: (SavingsMicroMilestone) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    paydayCadence: PaydayCadence = PaydayCadence.MONTHLY,
+    onCelebrateMilestone: (SavingsMicroMilestone) -> Unit = {}
 ) {
     val extended = LocalKindBudgetColors.current
     val fraction = goal.progressFraction()
@@ -867,7 +869,7 @@ fun VisualSavingsJarCard(
                         .weight(1f)
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("+$5", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_5), maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = { onQuickDeposit(20.0) },
@@ -877,7 +879,7 @@ fun VisualSavingsJarCard(
                         .weight(1f)
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("+$20", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_20), maxLines = 1, softWrap = false)
                 }
                 Button(
                     onClick = onCustomDeposit,
@@ -887,7 +889,7 @@ fun VisualSavingsJarCard(
                         .weight(1.25f)
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Add...", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_add_2), maxLines = 1, softWrap = false)
                 }
             }
         }

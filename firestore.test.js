@@ -886,3 +886,87 @@ test("Coach reviewed impulse pause: one card and one valid cooling record", asyn
   await assertSucceeds(ref.delete());
   assert.equal((await card.get()).data().actionExecuted, true);
 });
+
+test("Linked account transactions: schema accepts atomic balance linkage and keeps account identity immutable", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = pastTimestamp(5000);
+  const user = aliceDb.collection("users").doc(ALICE_UID);
+  const account = user.collection("cashAccounts").doc("acct_chequing");
+  const txDoc = user.collection("transactions").doc("tx_linked");
+
+  await assertSucceeds(account.set({
+    userId: ALICE_UID,
+    name: "Main Chequing",
+    accountType: "CHEQUING",
+    balance: 100.0,
+    creditLimit: 0.0,
+    defaultAccount: true,
+    lastReconciledAtMillis: 0,
+    createdAt: created,
+    updatedAt: created,
+  }));
+
+  await assertSucceeds(aliceDb.runTransaction(async (tx) => {
+    tx.set(txDoc, {
+      userId: ALICE_UID,
+      title: "Groceries",
+      amount: 12.5,
+      categoryId: "b_food",
+      categoryName: "Groceries & Food",
+      moodTag: "ESSENTIAL",
+      entryType: "EXPENSE",
+      occurredAtMillis: Date.now() - 1000,
+      accountId: "acct_chequing",
+      accountBalanceDeltaCents: -1250,
+      createdAt: created,
+      updatedAt: created,
+    });
+    tx.update(account, { balance: 87.5, updatedAt: pastTimestamp(900) });
+  }));
+
+  await assertSucceeds(txDoc.update({
+    amount: 15.0,
+    accountBalanceDeltaCents: -1500,
+    updatedAt: pastTimestamp(800),
+  }));
+  await assertFails(txDoc.update({
+    accountId: "acct_other",
+    updatedAt: pastTimestamp(700),
+  }));
+
+  await assertSucceeds(user.collection("recurringRules").doc("rule_rent").set({
+    userId: ALICE_UID,
+    title: "Rent",
+    amount: 1200.0,
+    entryType: "EXPENSE",
+    categoryId: "b_home",
+    categoryName: "Home",
+    accountId: "acct_chequing",
+    cadence: "MONTHLY",
+    nextDueAtMillis: Date.now() + 86400000,
+    anchorDayOfMonth: 31,
+    autoLogEnabled: true,
+    active: true,
+    lastLoggedPeriodKey: "",
+    createdAt: created,
+    updatedAt: created,
+  }));
+
+  await assertFails(user.collection("recurringRules").doc("rule_bad_anchor").set({
+    userId: ALICE_UID,
+    title: "Bad anchor",
+    amount: 20.0,
+    entryType: "EXPENSE",
+    categoryId: "b_home",
+    categoryName: "Home",
+    accountId: "acct_chequing",
+    cadence: "MONTHLY",
+    nextDueAtMillis: Date.now() + 86400000,
+    anchorDayOfMonth: 32,
+    autoLogEnabled: true,
+    active: true,
+    lastLoggedPeriodKey: "",
+    createdAt: created,
+    updatedAt: created,
+  }));
+});

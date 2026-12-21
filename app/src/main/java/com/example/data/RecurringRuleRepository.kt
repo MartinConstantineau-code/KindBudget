@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.util.Log
+import com.example.finance.BudgetMoney
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -42,6 +43,15 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
                 emit(emptyList())
             }
 
+
+    /** One-shot rules read for background auto-log workers; unlike the UI stream, errors are not hidden. */
+    suspend fun getRulesOnce(userId: String): List<RecurringRule> {
+        requireUserId()
+        return rulesCollection(userId).get().await().documents.mapNotNull { doc ->
+            doc.toObject(RecurringRule::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }
+    }
+
     suspend fun addRule(
         title: String,
         amount: Double,
@@ -56,20 +66,23 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
         val uid = requireUserId()
         val cleanTitle = title.trim().take(80)
         require(cleanTitle.isNotEmpty()) { "Schedule title cannot be empty." }
-        require(amount > 0.0 && amount <= 1_000_000.0) { "Amount must be greater than zero." }
+        val amountCents = BudgetMoney.positiveCents(amount)
+        require(amountCents <= 100_000_000L) { "Amount must be $1,000,000 or less." }
+        val exactAmount = BudgetMoney.dollars(amountCents)
         val docRef = rulesCollection(uid).document()
         try {
             docRef.set(
                 hashMapOf(
                     "userId" to uid,
                     "title" to cleanTitle,
-                    "amount" to amount,
+                    "amount" to exactAmount,
                     "entryType" to entryType.name,
                     "categoryId" to categoryId.ifBlank { "general" }.take(128),
                     "categoryName" to categoryName.ifBlank { "General" }.take(40),
                     "accountId" to accountId.take(128),
                     "cadence" to cadence.name,
                     "nextDueAtMillis" to nextDueAtMillis.coerceAtLeast(1L),
+                    "anchorDayOfMonth" to localDayOfMonth(nextDueAtMillis),
                     "autoLogEnabled" to autoLogEnabled,
                     "active" to true,
                     "lastLoggedPeriodKey" to "",
@@ -80,40 +93,6 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
             return docRef.id
         } catch (e: Exception) {
             throw handleFirestoreError(e, "addRule")
-        }
-    }
-
-    /**
-     * Atomically marks [ruleId] as logged for [periodKey] and advances `nextDueAtMillis`.
-     * Returns true ONLY if this call claimed the period (prevents double-logging across devices/restarts).
-     */
-    suspend fun claimAndAdvanceOccurrence(
-        ruleId: String,
-        expectedPeriodKey: String,
-        nextDueAtMillis: Long
-    ): Boolean {
-        val uid = requireUserId()
-        val ref = rulesCollection(uid).document(ruleId)
-        try {
-            return db.runTransaction { tx ->
-                val snap = tx.get(ref)
-                if (!snap.exists()) return@runTransaction false
-                val active = snap.getBoolean("active") ?: true
-                if (!active) return@runTransaction false
-                val lastKey = snap.getString("lastLoggedPeriodKey").orEmpty()
-                if (lastKey == expectedPeriodKey) return@runTransaction false
-                tx.update(
-                    ref,
-                    mapOf(
-                        "lastLoggedPeriodKey" to expectedPeriodKey,
-                        "nextDueAtMillis" to nextDueAtMillis.coerceAtLeast(1L),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                true
-            }.await()
-        } catch (e: Exception) {
-            throw handleFirestoreError(e, "claimAndAdvanceOccurrence")
         }
     }
 

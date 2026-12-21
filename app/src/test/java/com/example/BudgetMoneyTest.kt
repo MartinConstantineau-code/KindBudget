@@ -22,6 +22,11 @@ class BudgetMoneyTest {
         }
         assertTrue(runCatching { BudgetMoney.positiveCents(1.001) }.isFailure)
         assertEquals(1L, BudgetMoney.positiveCents(0.01))
+        assertEquals(0L, BudgetMoney.nonNegativeCents(0.0))
+        assertEquals(-125L, BudgetMoney.exactSignedCents(-1.25))
+        assertEquals(-101L, BudgetMoney.signedCents(-1.005))
+        assertTrue(runCatching { BudgetMoney.exactSignedCents(-1.251) }.isFailure)
+        assertTrue(runCatching { BudgetMoney.nonNegativeCents(-0.01) }.isFailure)
     }
 
     @Test fun pendingAndCachedDataAreNeverConfirmed() {

@@ -23,7 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.HourglassTop
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,7 +39,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +90,10 @@ fun AffordabilityPreviewSheet(
     ) -> Unit,
     onSkipAndSave: (goal: SavingsGoal, amount: Double) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     val extended = LocalKindBudgetColors.current
 
     var itemName by remember { mutableStateOf("") }
@@ -197,8 +201,8 @@ fun AffordabilityPreviewSheet(
                     value = priceText,
                     onValueChange = { priceText = it },
                     label = { Text(stringResource(R.string.ca_price_cad)) },
-                    placeholder = { Text("49.00 or 90/2") },
-                    supportingText = if (showMathPreview && parsedPrice != null) {
+                    placeholder = { Text(stringResource(R.string.ui_49_00_90_2)) },
+                    supportingText = if (showMathPreview) {
                         {
                             Text(
                                 text = formatExpressionPreview(parsedPrice),
@@ -216,8 +220,8 @@ fun AffordabilityPreviewSheet(
                 OutlinedTextField(
                     value = itemName,
                     onValueChange = { itemName = it.take(80) },
-                    label = { Text("Item (optional)") },
-                    placeholder = { Text("Headphones") },
+                    label = { Text(stringResource(R.string.ui_item_optional)) },
+                    placeholder = { Text(stringResource(R.string.ui_headphones)) },
                     singleLine = true,
                     modifier = Modifier
                         .weight(1.3f)
@@ -462,7 +466,7 @@ fun AffordabilityPreviewSheet(
                     .heightIn(min = 52.dp)
                     .testTag("affordability_log_button")
             ) {
-                Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.ca_log_actual_purchase))
             }
@@ -489,7 +493,7 @@ fun AffordabilityPreviewSheet(
                 ) {
                     Icon(Icons.Rounded.HourglassTop, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Pause 24h", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_pause_24h), maxLines = 1, softWrap = false)
                 }
 
                 if (topGoal != null) {
@@ -507,7 +511,7 @@ fun AffordabilityPreviewSheet(
                     ) {
                         Icon(Icons.Rounded.Savings, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Skip & Save", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_skip_save), maxLines = 1, softWrap = false)
                     }
                 }
             }

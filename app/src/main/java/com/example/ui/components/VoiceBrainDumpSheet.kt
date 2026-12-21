@@ -43,8 +43,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.ai.KindBudgetAiService
 import com.example.ai.ParsedSpendDraft
 import com.example.data.BudgetCategory
@@ -79,7 +82,10 @@ fun VoiceBrainDumpSheet(
     onDismiss: () -> Unit,
     autoLaunchVoice: Boolean = false
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     val scrollState = rememberScrollState()
     val extended = LocalKindBudgetColors.current
 
@@ -205,8 +211,8 @@ fun VoiceBrainDumpSheet(
             OutlinedTextField(
                 value = transcript,
                 onValueChange = { transcript = it },
-                label = { Text("What did you spend on?") },
-                placeholder = { Text("e.g. 6 50 ice matcha, 44 Loblaws, 18 gas") },
+                label = { Text(stringResource(R.string.ui_what_did_you_spend_on)) },
+                placeholder = { Text(stringResource(R.string.ui_e_g_6_50_ice_matcha_44)) },
                 minLines = 3,
                 maxLines = 5,
                 shape = RoundedCornerShape(18.dp),
@@ -261,7 +267,7 @@ fun VoiceBrainDumpSheet(
                 ) {
                     Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Speak", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.ui_speak), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
 
                 Button(
@@ -281,7 +287,7 @@ fun VoiceBrainDumpSheet(
                 ) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Clean & Sort", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.ui_clean_sort), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -325,7 +331,7 @@ fun VoiceBrainDumpSheet(
                                 onClick = onCancelParse,
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("Cancel", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_cancel), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -349,7 +355,7 @@ fun VoiceBrainDumpSheet(
                                 onClick = { onParse(transcript, voiceAlternatives) },
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("Try Again", maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_try_again), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -427,7 +433,7 @@ fun VoiceBrainDumpSheet(
                                         OutlinedTextField(
                                             value = editTitle,
                                             onValueChange = { editTitle = it },
-                                            label = { Text("Item") },
+                                            label = { Text(stringResource(R.string.ui_item)) },
                                             singleLine = true,
                                             shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier.weight(1.4f)
@@ -439,7 +445,7 @@ fun VoiceBrainDumpSheet(
                                                     editAmount = raw
                                                 }
                                             },
-                                            label = { Text("Price") },
+                                            label = { Text(stringResource(R.string.ui_price)) },
                                             prefix = { Text("$") },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -492,7 +498,7 @@ fun VoiceBrainDumpSheet(
                                             onClick = { editingIndex = null },
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Text("Cancel", maxLines = 1, softWrap = false)
+                                            Text(stringResource(R.string.ui_cancel), maxLines = 1, softWrap = false)
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Button(
@@ -512,7 +518,7 @@ fun VoiceBrainDumpSheet(
                                             enabled = editTitle.isNotBlank() && (parseCanadianAmount(editAmount) ?: 0.0) > 0.0,
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Text("Save", maxLines = 1, softWrap = false)
+                                            Text(stringResource(R.string.ui_save), maxLines = 1, softWrap = false)
                                         }
                                     }
                                 }

@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -61,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.SavingsGoal
 import com.example.data.SavingsMicroMilestone
 import com.example.data.SavingsMilestones
@@ -188,7 +190,7 @@ fun OverviewSavingsVisualReminderCard(
                         .heightIn(min = 48.dp)
                         .testTag("overview_savings_all_jars_button")
                 ) {
-                    Text("Plant", maxLines = 1, softWrap = false)
+                    Text(stringResource(R.string.ui_plant), maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -214,7 +216,7 @@ fun OverviewSavingsVisualReminderCard(
     val quickBoostLabel = remember(nextMilestone, amountToNext, isAllComplete) {
         when {
             isAllComplete -> "All Complete"
-            nextMilestone != null && amountToNext in 1.0..25.0 ->
+            amountToNext in 1.0..25.0 ->
                 "Hit ${nextMilestone.percent}% (+${formatCurrency(amountToNext, false)})"
             else -> "+$5 Spark Boost"
         }
@@ -581,7 +583,7 @@ fun SavingsGentleReminderBanner(
                             .heightIn(min = 48.dp)
                             .testTag("savings_banner_quiet_boost_button")
                     ) {
-                        Text("+$5", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_5), maxLines = 1, softWrap = false)
                     }
                 }
             }

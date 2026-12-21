@@ -44,13 +44,13 @@ for name, content in re.findall(r"private val (\w+ColorScheme) = (?:dark|light)C
 assert len(checks) == 14 * len(pairs)
 print(f"PASS: {len(checks)} text-role contrasts, minimum {min(checks):.2f}:1; 14 outline contrasts >=3:1")
 res = ROOT / "app/src/main/res"
-en = dict((el.attrib["name"], el.text) for el in ET.parse(res / "values/personal_ui.xml").getroot())
-fr = dict((el.attrib["name"], el.text) for el in ET.parse(res / "values-fr-rCA/personal_ui.xml").getroot())
+en = dict((el.attrib["name"], "".join(el.itertext())) for el in ET.parse(res / "values/personal_ui.xml").getroot())
+fr = dict((el.attrib["name"], "".join(el.itertext())) for el in ET.parse(res / "values-fr-rCA/personal_ui.xml").getroot())
 assert set(en) == set(fr)
 for key in en:
-    assert sorted(re.findall(r"%\d+\$[sd]", en[key])) == sorted(re.findall(r"%\d+\$[sd]", fr[key])), key
+    assert sorted(set(re.findall(r"%\d+\$[sd]", en[key]))) == sorted(set(re.findall(r"%\d+\$[sd]", fr[key]))), key
 referenced = set()
 for path in JAVA.rglob("*.kt"):
-    referenced.update(re.findall(r"R.string.(personal_\w+)", path.read_text()))
+    referenced.update(re.findall(r"R\.(?:string|plurals)\.(personal_\w+)", path.read_text()))
 assert referenced <= set(en), referenced - set(en)
-print(f"PASS: {len(en)} English/French Canadian strings; {len(referenced)} unique referenced keys and matching format placeholders")
+print(f"PASS: {len(en)} English/French Canadian resources; {len(referenced)} unique referenced keys and matching format placeholders")

@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.util.Log
+import com.example.finance.BudgetMoney
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -14,7 +15,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
-import kotlin.math.abs
 
 /**
  * Standalone Firestore repository for real user accounts (Chequing, Credit Card, Savings, Cash)
@@ -53,9 +53,13 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
         val uid = requireUserId()
         val cleanName = name.trim().take(60)
         require(cleanName.isNotEmpty()) { "Account name cannot be empty." }
-        val safeBalance = if (type.isLiability) balance.coerceIn(0.0, 10_000_000.0)
-        else balance.coerceIn(-10_000_000.0, 10_000_000.0)
-        val safeLimit = creditLimit.coerceIn(0.0, 10_000_000.0)
+        val balanceCents = BudgetMoney.exactSignedCents(balance)
+        require(kotlin.math.abs(balanceCents) <= 1_000_000_000L) { "Account balance is too large." }
+        if (type.isLiability) require(balanceCents >= 0L) { "Credit card balance cannot be negative." }
+        val limitCents = BudgetMoney.nonNegativeCents(creditLimit)
+        require(limitCents <= 1_000_000_000L) { "Credit limit is too large." }
+        val safeBalance = BudgetMoney.dollars(balanceCents)
+        val safeLimit = BudgetMoney.dollars(limitCents)
         val docRef = accountsCollection(uid).document()
         val nowMillis = System.currentTimeMillis()
         try {
@@ -91,9 +95,11 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
                 val snap = tx.get(ref)
                 if (!snap.exists()) throw IllegalStateException("Account no longer exists.")
                 val type = CashAccountType.fromRaw(snap.getString("accountType"))
-                val previous = snap.getDouble("balance") ?: 0.0
-                val clamped = if (type.isLiability) actualBalance.coerceIn(0.0, 10_000_000.0)
-                else actualBalance.coerceIn(-10_000_000.0, 10_000_000.0)
+                val previousCents = BudgetMoney.signedCents(snap.getDouble("balance") ?: 0.0)
+                val actualCents = BudgetMoney.exactSignedCents(actualBalance)
+                require(kotlin.math.abs(actualCents) <= 1_000_000_000L) { "Account balance is too large." }
+                if (type.isLiability) require(actualCents >= 0L) { "Credit card balance cannot be negative." }
+                val clamped = BudgetMoney.dollars(actualCents)
                 tx.update(
                     ref,
                     mapOf(
@@ -102,37 +108,10 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-                clamped - previous
+                BudgetMoney.dollars(actualCents - previousCents)
             }.await()
         } catch (e: Exception) {
             throw handleFirestoreError(e, "reconcileBalance")
-        }
-    }
-
-    suspend fun adjustBalanceForTransaction(
-        accountId: String,
-        amount: Double,
-        entryType: TransactionEntryType
-    ) {
-        if (accountId.isBlank() || amount <= 0.0) return
-        val uid = requireUserId()
-        val ref = accountsCollection(uid).document(accountId)
-        try {
-            db.runTransaction { tx ->
-                val snap = tx.get(ref)
-                val acct = snap.toObject(CashAccount::class.java) ?: return@runTransaction null
-                val nextBalance = applyTransactionToAccountBalance(acct, amount, entryType)
-                tx.update(
-                    ref,
-                    mapOf(
-                        "balance" to nextBalance,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                null
-            }.await()
-        } catch (e: Exception) {
-            throw handleFirestoreError(e, "adjustBalanceForTransaction")
         }
     }
 
@@ -146,7 +125,8 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
         amount: Double
     ) {
         val uid = requireUserId()
-        val safeAmount = amount.coerceIn(0.01, 10_000_000.0)
+        val paymentCents = BudgetMoney.positiveCents(amount)
+        require(paymentCents <= 1_000_000_000L) { "Payment is too large." }
         val fromRef = accountsCollection(uid).document(fromLiquidAccountId)
         val toRef = accountsCollection(uid).document(toCreditCardId)
         try {
@@ -156,22 +136,32 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
                 if (!fromSnap.exists() || !toSnap.exists()) {
                     throw IllegalStateException("Select both a chequing account and a credit card.")
                 }
-                val fromBal = fromSnap.getDouble("balance") ?: 0.0
-                val cardBal = (toSnap.getDouble("balance") ?: 0.0).coerceAtLeast(0.0)
-                val actualPay = safeAmount.coerceAtMost(cardBal.coerceAtLeast(safeAmount))
-                val nextFrom = fromBal - actualPay
-                val nextCard = (cardBal - actualPay).coerceAtLeast(0.0)
+                val fromType = CashAccountType.fromRaw(fromSnap.getString("accountType"))
+                val toType = CashAccountType.fromRaw(toSnap.getString("accountType"))
+                if (!fromType.isLiquidSpendingCash || toType != CashAccountType.CREDIT_CARD) {
+                    throw IllegalStateException("Choose a chequing or cash account and a credit card.")
+                }
+                val fromCents = BudgetMoney.signedCents(fromSnap.getDouble("balance") ?: 0.0)
+                val cardCents = BudgetMoney.signedCents((toSnap.getDouble("balance") ?: 0.0).coerceAtLeast(0.0))
+                if (cardCents <= 0L) {
+                    throw IllegalStateException("This credit card has no balance to pay.")
+                }
+                if (paymentCents > cardCents) {
+                    throw IllegalStateException("Payment cannot be more than the credit card balance.")
+                }
+                val nextFromCents = fromCents - paymentCents
+                val nextCardCents = cardCents - paymentCents
                 tx.update(
                     fromRef,
                     mapOf(
-                        "balance" to (if (abs(nextFrom) < 0.005) 0.0 else nextFrom),
+                        "balance" to BudgetMoney.dollars(nextFromCents),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
                 tx.update(
                     toRef,
                     mapOf(
-                        "balance" to (if (abs(nextCard) < 0.005) 0.0 else nextCard),
+                        "balance" to BudgetMoney.dollars(nextCardCents),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -182,10 +172,20 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun deleteAccount(accountId: String) {
+    /**
+     * Deletes an account and its recurring schedules in one batch. Historical transactions are kept:
+     * once the account document is gone they remain activity records rather than balance mutations.
+     */
+    suspend fun deleteAccount(accountId: String, linkedRecurringRuleIds: List<String> = emptyList()) {
         val uid = requireUserId()
+        require(linkedRecurringRuleIds.size <= 450) { "Too many schedules are linked to this account." }
         try {
-            accountsCollection(uid).document(accountId).delete().await()
+            val batch = db.batch()
+            batch.delete(accountsCollection(uid).document(accountId))
+            linkedRecurringRuleIds.distinct().forEach { ruleId ->
+                batch.delete(db.collection("users").document(uid).collection("recurringRules").document(ruleId))
+            }
+            batch.commit().await()
         } catch (e: Exception) {
             throw handleFirestoreError(e, "deleteAccount")
         }

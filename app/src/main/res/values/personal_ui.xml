@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="personal_action_history">Action history</string>
-    <string name="personal_bills_due">%1$d items need your attention.</string>
+    <plurals name="personal_bills_due">
+        <item quantity="one">%1$d item needs your attention.</item>
+        <item quantity="other">%1$d items need your attention.</item>
+    </plurals>
     <string name="personal_buckets">Budget categories</string>
     <string name="personal_budget_estimate">Estimated from your recorded plan, not your bank balance.</string>
     <string name="personal_check_in">Check in</string>
@@ -11,10 +14,12 @@
     <string name="personal_current_month">This month</string>
     <string name="personal_current_section">Sections: %1$s</string>
     <string name="personal_daily_budget">Daily budget estimate</string>
-    <string name="personal_days_inclusive">%1$d days remaining, including today.</string>
+    <plurals name="personal_days_inclusive">
+        <item quantity="one">%1$d day remaining, including today.</item>
+        <item quantity="other">%1$d days remaining, including today.</item>
+    </plurals>
     <string name="personal_debt">Debt</string>
     <string name="personal_detail_on">Full overview active</string>
-    <string name="personal_edit_entry">Select an entry to edit it.</string>
     <string name="personal_expanded">Expanded</string>
     <string name="personal_export_csv">Export CSV</string>
     <string name="personal_extra_income">Recorded income</string>
@@ -23,7 +28,6 @@
     <string name="personal_focus_description">Show one budget status and one next action by default. Your full overview is still available.</string>
     <string name="personal_focus_on">Minimal focus view</string>
     <string name="personal_frequent">Frequent entries</string>
-    <string name="personal_fresh_start">Payday and planning</string>
     <string name="personal_full_overview">Show full overview</string>
     <string name="personal_hide_plan">Hide calculation</string>
     <string name="personal_hide_tools">Hide other tools</string>
@@ -45,13 +49,15 @@
     <string name="personal_other_tools">Other tools</string>
     <string name="personal_overview">Monthly overview</string>
     <string name="personal_pause_purchase">Pause a purchase</string>
-    <string name="personal_paused_count">%1$d paused purchases</string>
+    <plurals name="personal_paused_count">
+        <item quantity="one">%1$d paused purchase</item>
+        <item quantity="other">%1$d paused purchases</item>
+    </plurals>
     <string name="personal_paused_purchases">Review paused purchases</string>
     <string name="personal_plan_scope">Uses your recorded monthly budget, activity and selected reserves. Mark recorded bills handled without logging again to avoid retaining a duplicate reserve. It does not verify actual cash, investment contribution room or tax owed.</string>
     <string name="personal_prefill">Enter %1$s</string>
     <string name="personal_purchase_preview">Preview a purchase</string>
     <string name="personal_recent">Recent activity</string>
-    <string name="personal_redo">Redo</string>
     <string name="personal_refunds">Recorded refunds</string>
     <string name="personal_remaining_plan">Remaining monthly plan</string>
     <string name="personal_repeat_message">Log %1$s for %2$s again?</string>
@@ -77,9 +83,10 @@
     <string name="personal_spent_recorded">Recorded spending after refunds</string>
     <string name="personal_tax_reserve">Planning reserve for tax</string>
     <string name="personal_today">Today</string>
-    <string name="personal_token_balance">%1$d reward tokens</string>
-    <string name="personal_transactions">Transaction log</string>
-    <string name="personal_undo">Undo</string>
+    <plurals name="personal_token_balance">
+        <item quantity="one">%1$d reward token</item>
+        <item quantity="other">%1$d reward tokens</item>
+    </plurals>
     <string name="personal_view_activity">View all activity</string>
     <string name="personal_voice">Voice entry</string>
     <string name="personal_purchase_no_plan">Set a monthly plan before relying on a budget estimate.</string>
@@ -90,4 +97,10 @@
     <string name="personal_tab_log">Log</string>
     <string name="personal_tab_budgets">Budgets</string>
     <string name="personal_tab_insights">Insights</string>
+  <string name="firebase_setup_missing_title">Firebase setup needed</string>
+  <string name="firebase_setup_missing_body">KindBudget needs a Firebase test configuration before sign-in. Copy app/google-services.json.example, fill it from your test project, and rebuild.</string>
+  <string name="home_payday_today">Payday today</string>
+  <string name="home_days_to_payday">%1$d d to payday</string>
+  <string name="home_days_left_short">%1$d d left</string>
+  <string name="home_payday_pace_estimate">%1$s/day pace to %2$s · %3$s</string>
 </resources>
