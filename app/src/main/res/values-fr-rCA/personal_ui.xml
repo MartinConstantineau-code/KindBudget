@@ -75,7 +75,7 @@
     <string name="personal_rewards_off">Désactivé</string>
     <string name="personal_rewards_on">Activé</string>
     <string name="personal_rewards_setting">Célébrations visuelles</string>
-    <string name="personal_saved">Épargne connue</string>
+    <string name="personal_saved">Épargne</string>
     <string name="personal_savings">Épargne</string>
     <string name="personal_section_name">%1$s</string>
     <string name="personal_selected_section">%1$s (sélectionné)</string>
@@ -84,7 +84,7 @@
     <string name="personal_settings">Paramètres</string>
     <string name="personal_show_plan">Comment est-ce calculé?</string>
     <string name="personal_smart_drop">Importer un reçu ou un fichier</string>
-    <string name="personal_spent_recorded">Dépenses inscrites</string>
+    <string name="personal_spent_recorded">Dépenses enregistrées après remboursements</string>
     <string name="personal_tax_reserve">Réserve estimative pour impôt</string>
     <string name="personal_today">Aujourd’hui</string>
     <plurals name="personal_token_balance">
@@ -98,10 +98,10 @@
     <string name="personal_purchase_within_plan">Dans les limites de votre budget mensuel enregistré. Montant quotidien estimé après l’achat : %1$s. Vérifiez vos fonds disponibles.</string>
     <string name="personal_purchase_budget_only">Simulation d’achat</string>
     <string name="personal_budget_precedence">Les limites des catégories ont priorité si elles sont définies. Laissez vide pour effacer le budget de rechange.</string>
-    <string name="personal_income_baseline_title">Revenu net mensuel (CAD, facultatif)</string>
-    <string name="personal_income_baseline_hint">Sert seulement à personnaliser les conseils. Ne modifie pas votre budget et ne prouve pas que des liquidités sont disponibles.</string>
-    <string name="personal_income_baseline_field">Revenu de référence</string>
-    <string name="personal_save_income_baseline">Enregistrer le revenu</string>
+    <string name="personal_income_baseline_title">Revenu mensuel net (facultatif)</string>
+    <string name="personal_income_baseline_hint">Repère facultatif pour votre rythme de revenus. Distinct de votre budget mensuel et jamais considéré comme un solde bancaire vérifié.</string>
+    <string name="personal_income_baseline_field">Revenu mensuel net (CAD)</string>
+    <string name="personal_save_income_baseline">Enregistrer le revenu de référence</string>
     <string name="personal_save_plan">Enregistrer le budget</string>
     <string name="personal_tab_log">Journal</string>
     <string name="personal_tab_budgets">Budgets</string>
@@ -112,7 +112,7 @@
   <string name="home_days_to_payday">Paie dans %1$d j</string>
   <string name="home_days_left_short">Reste %1$d j</string>
     <string name="personal_purchase_cash_shortfall">Cet achat dépasse les liquidités estimées après les engagements protégés. Vérifiez les soldes avant de dépenser.</string>
-    <string name="personal_budget_cash_capped">Estimation budgétaire limitée par les liquidités récemment rapprochées et les engagements connus.</string>
+    <string name="personal_budget_cash_capped">Estimation selon votre budget enregistré, plafonnée par vos liquidités récemment rapprochées après engagements.</string>
     <string name="personal_purchase_enter_price">Entrez un prix pour visualiser calmement son effet sur le coussin du jour.</string>
     <string name="personal_purchase_exact_cents">Entrez un prix avec au plus deux décimales.</string>
     <string name="personal_purchase_zero_shame">Simulation sans jugement avant d’acheter.</string>
@@ -206,4 +206,7 @@
     <string name="savings_icon_treat">Plaisir</string>
     <string name="savings_icon_home">Maison</string>
     <string name="savings_visual_of_target">sur %1$s</string>
+    <string name="personal_purchase_cash_heads_up_shortfall">Vérification des liquidités : votre solde de carte de crédit dépasse déjà vos liquidités de %1$s. Une pause protège votre trésorerie.</string>
+    <string name="personal_purchase_cash_heads_up_exceeds">Vérification des liquidités : cet achat dépasse vos liquidités disponibles après paiement de carte (%1$s) de %2$s.</string>
+    <string name="personal_purchase_cash_available">Liquidités disponibles après carte : %1$s → %2$s</string>
 </resources>

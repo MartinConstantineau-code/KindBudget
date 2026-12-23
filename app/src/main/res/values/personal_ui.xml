@@ -72,7 +72,7 @@
     <string name="personal_rewards_off">Off</string>
     <string name="personal_rewards_on">On</string>
     <string name="personal_rewards_setting">Celebration feedback</string>
-    <string name="personal_saved">Known savings</string>
+    <string name="personal_saved">Saved</string>
     <string name="personal_savings">Savings</string>
     <string name="personal_section_name">%1$s</string>
     <string name="personal_selected_section">%1$s (selected)</string>
@@ -81,7 +81,7 @@
     <string name="personal_settings">Settings</string>
     <string name="personal_show_plan">How is this calculated?</string>
     <string name="personal_smart_drop">Import a receipt or file</string>
-    <string name="personal_spent_recorded">Recorded spending</string>
+    <string name="personal_spent_recorded">Recorded spending after refunds</string>
     <string name="personal_tax_reserve">Planning reserve for tax</string>
     <string name="personal_today">Today</string>
     <plurals name="personal_token_balance">
@@ -94,9 +94,9 @@
     <string name="personal_purchase_within_plan">Within your recorded monthly plan. Estimated amount per day afterward: %1$s. Check your actual available funds.</string>
     <string name="personal_purchase_budget_only">Purchase preview</string>
     <string name="personal_budget_precedence">Category limits take priority when you have set them. Leave this blank to clear the fallback budget.</string>
-    <string name="personal_income_baseline_title">Monthly take-home income (CAD, optional)</string>
-    <string name="personal_income_baseline_hint">Used only to personalize guidance. It does not change your budget or prove cash is available.</string>
-    <string name="personal_income_baseline_field">Income baseline</string>
+    <string name="personal_income_baseline_title">Monthly take-home income (optional)</string>
+    <string name="personal_income_baseline_hint">Optional reference for your income rhythm. Separate from your monthly spending plan and never treated as verified live cash.</string>
+    <string name="personal_income_baseline_field">Monthly take-home income (CAD)</string>
     <string name="personal_save_income_baseline">Save income baseline</string>
     <string name="personal_save_plan">Save budget</string>
     <string name="personal_tab_log">Log</string>
@@ -108,7 +108,7 @@
   <string name="home_days_to_payday">%1$d d to payday</string>
   <string name="home_days_left_short">%1$d d left</string>
     <string name="personal_purchase_cash_shortfall">This purchase exceeds your estimated observed cash after protected commitments. Review the balances before spending.</string>
-    <string name="personal_budget_cash_capped">Budget estimate, capped by recently reconciled cash and known commitments.</string>
+    <string name="personal_budget_cash_capped">Estimated from your recorded plan and capped by your recently reconciled liquid cash after commitments.</string>
     <string name="personal_purchase_enter_price">Type any price to preview its calm impact on today’s cushion.</string>
     <string name="personal_purchase_exact_cents">Enter a price with at most two decimal places.</string>
     <string name="personal_purchase_zero_shame">Zero-shame impact preview before you tap buy.</string>
@@ -202,4 +202,7 @@
     <string name="savings_icon_treat">Treat</string>
     <string name="savings_icon_home">Home</string>
     <string name="savings_visual_of_target">of %1$s</string>
+    <string name="personal_purchase_cash_heads_up_shortfall">Real cash check: your tracked credit card payoff already exceeds liquid cash by %1$s. A pause keeps your cash safe.</string>
+    <string name="personal_purchase_cash_heads_up_exceeds">Real cash check: this exceeds your tracked spendable cash after card payoff (%1$s) by %2$s.</string>
+    <string name="personal_purchase_cash_available">Tracked spendable cash after card payoff: %1$s → %2$s</string>
 </resources>

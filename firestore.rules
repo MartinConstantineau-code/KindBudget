@@ -75,7 +75,7 @@ service cloud.firestore {
                'unlockedAnimations', 'lowStimMode', 'focusMode',
                'defaultCoolingHours', 'calmPalette', 'themeMode',
                'dyslexiaSpacing', 'textScaleLevel', 'hapticsEnabled',
-               'onboardingCompleted', 'freshStartMillis', 'paydayCadence',
+               'onboardingCompleted', 'freshStartMillis', 'freshStartResetsNumbers', 'paydayCadence',
                'showLoggingStrip', 'showImpulseCard', 'showSnapshotTrio',
                'showRecentMoments', 'showSavingsReminderCard', 'showStreakCalendar',
                'reserveBillsInSafeToSpend', 'recentCheckInDays',
@@ -85,8 +85,7 @@ service cloud.firestore {
              data.userId is string && data.userId == userId &&
              data.displayName is string && data.displayName.size() <= 60 &&
              data.monthlyIncome is number && data.monthlyIncome >= 0 && data.monthlyIncome <= 10000000 &&
-             (!('incomeBaselineMonthly' in data) || (data.incomeBaselineMonthly is number &&
-               data.incomeBaselineMonthly >= 0 && data.incomeBaselineMonthly <= 10000000)) &&
+             (!('incomeBaselineMonthly' in data) || (data.incomeBaselineMonthly is number && data.incomeBaselineMonthly >= 0 && data.incomeBaselineMonthly <= 10000000)) &&
              data.sparkTokens is int && data.sparkTokens >= 0 && data.sparkTokens <= 10000000 &&
              data.totalTokensEarned is int && data.totalTokensEarned >= 0 && data.totalTokensEarned <= 10000000 &&
              data.totalImpulseSaved is number && data.totalImpulseSaved >= 0 && data.totalImpulseSaved <= 10000000 &&
@@ -104,6 +103,7 @@ service cloud.firestore {
              (!('hapticsEnabled' in data) || data.hapticsEnabled is bool) &&
              (!('onboardingCompleted' in data) || data.onboardingCompleted is bool) &&
              (!('freshStartMillis' in data) || (data.freshStartMillis is int && data.freshStartMillis >= 0)) &&
+             (!('freshStartResetsNumbers' in data) || data.freshStartResetsNumbers is bool) &&
              (!('paydayCadence' in data) || (data.paydayCadence is string && isValidPaydayCadence(data.paydayCadence))) &&
              (!('showLoggingStrip' in data) || data.showLoggingStrip is bool) &&
              (!('showImpulseCard' in data) || data.showImpulseCard is bool) &&
@@ -149,7 +149,8 @@ service cloud.firestore {
                'userId', 'title', 'amount', 'categoryId', 'categoryName',
                'moodTag', 'note', 'occurredAtMillis', 'entryType',
                'isPreTaxIncome', 'isTaxDeductible', 'taxCategory',
-               'accountId', 'accountBalanceDeltaCents', 'linkedDebtId', 'transferToAccountId', 'debtBalanceReductionCents', 'createdAt', 'updatedAt'
+               'accountId', 'accountBalanceDeltaCents', 'linkedDebtId',
+               'debtBalanceReductionCents', 'transferToAccountId', 'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && data.userId == userId &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
@@ -164,12 +165,13 @@ service cloud.firestore {
              (!('taxCategory' in data) || data.taxCategory == null || (data.taxCategory is string && data.taxCategory.size() <= 40)) &&
              (!('accountId' in data) || data.accountId == null || (data.accountId is string && data.accountId.size() <= 128)) &&
              (!('accountBalanceDeltaCents' in data) || data.accountBalanceDeltaCents == null || data.accountBalanceDeltaCents is int) &&
-             (!('linkedDebtId' in data) || (data.linkedDebtId is string && isValidId(data.linkedDebtId))) &&
-             (!('transferToAccountId' in data) || (data.transferToAccountId is string && isValidId(data.transferToAccountId) &&
-                data.entryType == 'TRANSFER' && 'accountId' in data && data.accountId != data.transferToAccountId)) &&
-             !('linkedDebtId' in data && 'transferToAccountId' in data) &&
-             (!('debtBalanceReductionCents' in data) || ('linkedDebtId' in data && data.debtBalanceReductionCents is int &&
-                 data.debtBalanceReductionCents >= 0 && data.debtBalanceReductionCents <= data.amount * 100 + 0.000001)) &&
+             (!('linkedDebtId' in data) || data.linkedDebtId == null || (data.linkedDebtId is string && isValidId(data.linkedDebtId))) &&
+             (!('transferToAccountId' in data) || data.transferToAccountId == null || (data.transferToAccountId is string && isValidId(data.transferToAccountId))) &&
+             (!('debtBalanceReductionCents' in data) || (
+               'linkedDebtId' in data && data.linkedDebtId is string && isValidId(data.linkedDebtId) &&
+               data.debtBalanceReductionCents is int && data.debtBalanceReductionCents >= 0 &&
+               data.debtBalanceReductionCents <= data.amount * 100 + 0.001
+             )) &&
              data.occurredAtMillis is int && data.occurredAtMillis > 0 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -204,7 +206,8 @@ service cloud.firestore {
              data.keys().hasOnly([
                'userId', 'name', 'originalBalance', 'currentBalance',
                'aprPercent', 'minimumPayment', 'dueDayOfMonth', 'paidOff',
-               'statementClosedEpochDay', 'statementDueEpochDay', 'createdAt', 'updatedAt'
+               'lastPaidMonthKey', 'statementClosedEpochDay', 'statementDueEpochDay',
+               'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && data.userId == userId &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
@@ -214,11 +217,13 @@ service cloud.firestore {
              data.minimumPayment is number && data.minimumPayment >= 0 && data.minimumPayment <= 1000000 &&
              data.dueDayOfMonth is int && data.dueDayOfMonth >= 1 && data.dueDayOfMonth <= 31 &&
              data.paidOff is bool &&
+             (!('lastPaidMonthKey' in data) || (data.lastPaidMonthKey is string && data.lastPaidMonthKey.size() <= 10)) &&
              (('statementClosedEpochDay' in data) == ('statementDueEpochDay' in data)) &&
-             (!('statementClosedEpochDay' in data) ||
-               (data.statementClosedEpochDay is int && data.statementDueEpochDay is int &&
-                data.statementClosedEpochDay >= 10957 && data.statementDueEpochDay > data.statementClosedEpochDay &&
-                data.statementDueEpochDay <= data.statementClosedEpochDay + 90)) &&
+             (!('statementClosedEpochDay' in data) || (
+               data.statementClosedEpochDay is int && data.statementClosedEpochDay >= 10957 && data.statementClosedEpochDay <= 47846 &&
+               data.statementDueEpochDay is int && data.statementDueEpochDay > data.statementClosedEpochDay &&
+               data.statementDueEpochDay <= data.statementClosedEpochDay + 90
+             )) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -427,6 +432,37 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt) && isValidTimestamp(data.updatedAt);
     }
 
+    function isValidSmartDropReceipt(data) {
+      return data.keys().hasAll([
+               'fingerprint', 'createdAt', 'undone', 'changes',
+               'expenses', 'bills', 'savings', 'debts', 'buckets', 'income'
+             ]) &&
+             data.keys().hasOnly([
+               'fingerprint', 'createdAt', 'undone', 'changes',
+               'expenses', 'bills', 'savings', 'debts', 'buckets', 'income'
+             ]) &&
+             data.fingerprint is string && data.fingerprint.matches('^[a-f0-9]{64}$') &&
+             isValidTimestamp(data.createdAt) &&
+             data.undone == false &&
+             data.changes is list && data.changes.size() >= 1 && data.changes.size() <= 200 &&
+             data.expenses is int && data.expenses >= 0 && data.expenses <= 100 &&
+             data.bills is int && data.bills >= 0 && data.bills <= 100 &&
+             data.savings is int && data.savings >= 0 && data.savings <= 100 &&
+             data.debts is int && data.debts >= 0 && data.debts <= 100 &&
+             data.buckets is int && data.buckets >= 0 && data.buckets <= 100 &&
+             data.income is bool;
+    }
+
+    function isValidOperationJournal(data, userId) {
+      return data.keys().hasAll(['userId', 'kind', 'itemCount', 'payloadHash', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'kind', 'itemCount', 'payloadHash', 'createdAt']) &&
+             data.userId is string && data.userId == userId &&
+             data.kind is string && data.kind in ['transaction_batch', 'receipt_split'] &&
+             data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 100 &&
+             data.payloadHash is string && data.payloadHash.matches('^[a-f0-9]{64}$') &&
+             isValidTimestamp(data.createdAt);
+    }
+
     // --- USER ROOT & SUBCOLLECTIONS ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -447,7 +483,7 @@ service cloud.firestore {
                            'displayName', 'monthlyIncome', 'incomeBaselineMonthly', 'lowStimMode', 'focusMode',
                            'defaultCoolingHours', 'calmPalette', 'themeMode',
                            'dyslexiaSpacing', 'textScaleLevel', 'hapticsEnabled',
-                           'onboardingCompleted', 'freshStartMillis', 'paydayCadence',
+                           'onboardingCompleted', 'freshStartMillis', 'freshStartResetsNumbers', 'paydayCadence',
                            'showLoggingStrip', 'showImpulseCard', 'showSnapshotTrio',
                            'showRecentMoments', 'showSavingsReminderCard', 'showStreakCalendar',
                            'reserveBillsInSafeToSpend', 'recentCheckInDays',
@@ -522,44 +558,6 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(budgetId);
       }
 
-      // Per-review, owner-private import receipt, written atomically with the financial rows.
-      // Receipt fields are immutable except transition to undone. No source/OCR data permitted.
-      match /smartDropReceipts/{receiptId} {
-        allow get, list: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidId(receiptId) &&
-          incoming().keys().hasOnly(['fingerprint','createdAt','undone','changes','expenses','bills','savings','debts','buckets','income']) &&
-          incoming().keys().hasAll(['fingerprint','createdAt','undone','changes','expenses','bills','savings','debts','buckets','income']) &&
-          incoming().fingerprint is string && incoming().fingerprint.matches('^[a-f0-9]{64}$') &&
-          incoming().createdAt == request.time && incoming().undone == false &&
-          incoming().changes is list && incoming().changes.size() >= 1 && incoming().changes.size() <= 200 &&
-          incoming().expenses is int && incoming().expenses >= 0 && incoming().expenses <= 100 &&
-          incoming().bills is int && incoming().bills >= 0 && incoming().bills <= 100 &&
-          incoming().savings is int && incoming().savings >= 0 && incoming().savings <= 100 &&
-          incoming().debts is int && incoming().debts >= 0 && incoming().debts <= 100 &&
-          incoming().buckets is int && incoming().buckets >= 0 && incoming().buckets <= 100 &&
-          incoming().income is bool;
-        allow update: if isOwner(userId) && isValidId(receiptId) &&
-          existing().undone == false && incoming().undone == true && incoming().undoneAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['undone','undoneAt']);
-        // Do not allow individual receipt deletes: the receipt is the replay guard.
-        allow delete: if false;
-      }
-
-      // Immutable client operation journals for atomic batch retries. They contain no financial amounts,
-      // only a payload hash and count, and cannot be rewritten or deleted by a client.
-      match /operationJournals/{operationId} {
-        allow get, list: if isOwner(userId) && isValidId(operationId);
-        allow create: if isOwner(userId) && isValidId(operationId) &&
-          incoming().keys().hasOnly(['userId', 'kind', 'itemCount', 'payloadHash', 'createdAt']) &&
-          incoming().keys().hasAll(['userId', 'kind', 'itemCount', 'payloadHash', 'createdAt']) &&
-          incoming().userId == userId &&
-          incoming().kind == 'transaction_batch' &&
-          incoming().itemCount is int && incoming().itemCount >= 1 && incoming().itemCount <= 100 &&
-          incoming().payloadHash is string && incoming().payloadHash.matches('^[a-f0-9]{64}$') &&
-          incoming().createdAt == request.time;
-        allow update, delete: if false;
-      }
-
       // Spending Transactions
       match /transactions/{transactionId} {
         allow get: if isOwner(userId) && isValidId(transactionId);
@@ -574,7 +572,6 @@ service cloud.firestore {
                          isValidSpendTransaction(incoming(), userId) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
-                         (!('linkedDebtId' in existing()) && !('transferToAccountId' in existing())) &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'title', 'amount', 'categoryId', 'categoryName',
                            'moodTag', 'note', 'occurredAtMillis', 'entryType',
@@ -631,12 +628,17 @@ service cloud.firestore {
                          (
                            // Action: Log debt payment
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'currentBalance', 'paidOff', 'updatedAt'
+                             'currentBalance', 'paidOff', 'lastPaidMonthKey', 'updatedAt'
+                           ]) ||
+                           // Action: Record statement dates & minimum payment
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'statementClosedEpochDay', 'statementDueEpochDay', 'minimumPayment', 'updatedAt'
                            ]) ||
                            // Action: Edit debt terms
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'name', 'originalBalance', 'currentBalance', 'aprPercent',
-                             'minimumPayment', 'dueDayOfMonth', 'paidOff', 'statementClosedEpochDay', 'statementDueEpochDay', 'updatedAt'
+                             'minimumPayment', 'dueDayOfMonth', 'statementClosedEpochDay',
+                             'statementDueEpochDay', 'paidOff', 'lastPaidMonthKey', 'updatedAt'
                            ])
                          );
 
@@ -774,6 +776,27 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(ruleId);
+      }
+
+      // Atomic Smart Drop receipts: owner-scoped, immutable except single undo transition
+      match /smartDropReceipts/{receiptId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(receiptId) &&
+                         isValidSmartDropReceipt(incoming());
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(receiptId) &&
+                         existing().undone == false &&
+                         incoming().undone == true &&
+                         isValidTimestamp(incoming().undoneAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['undone', 'undoneAt']);
+        allow delete: if false;
+      }
+
+      // Immutable owner-scoped operation journals for atomic batch writes
+      match /operationJournals/{journalId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(journalId) &&
+                         isValidOperationJournal(incoming(), userId);
+        allow update, delete: if false;
       }
     }
   }
