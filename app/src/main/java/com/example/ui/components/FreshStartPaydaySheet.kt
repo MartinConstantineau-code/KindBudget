@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -35,7 +36,10 @@ fun FreshStartPaydaySheet(
     val parsed = if (baselineText.isBlank() || hasCategoryBudget) null else parsePaydayCents(baselineText)?.div(100.0)
     val valid = baselineText.isBlank() || hasCategoryBudget || parsed != null
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surface) {
+    ModalBottomSheet(
+        modifier = Modifier.widthIn(max = 560.dp),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

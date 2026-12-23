@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -43,6 +46,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,26 +104,27 @@ fun QuickSpendLogSheet(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
-    var entryType by remember(initialEntryType) { mutableStateOf(initialEntryType) }
-    var amountText by remember(prefillAmount) {
+    var entryType by rememberSaveable(initialEntryType) { mutableStateOf(initialEntryType) }
+    var amountText by rememberSaveable(prefillAmount) {
         mutableStateOf(prefillAmount?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "")
     }
-    var titleText by remember { mutableStateOf("") }
-    var selectedBudget by remember(budgets) { mutableStateOf(budgets.firstOrNull()) }
-    var selectedAccountId by remember(accounts, defaultAccountId) {
+    var titleText by rememberSaveable { mutableStateOf("") }
+    var selectedBudgetId by rememberSaveable(budgets) { mutableStateOf(budgets.firstOrNull()?.id) }
+    val selectedBudget = budgets.firstOrNull { it.id == selectedBudgetId } ?: budgets.firstOrNull()
+    var selectedAccountId by rememberSaveable(accounts, defaultAccountId) {
         mutableStateOf(
             defaultAccountId?.takeIf { id -> accounts.any { it.id == id } }
                 ?: accounts.firstOrNull()?.id
         )
     }
-    var selectedMood by remember { mutableStateOf(MoodTag.PLANNED) }
-    var noteText by remember { mutableStateOf("") }
-    var isPreTaxIncome by remember { mutableStateOf(false) }
-    var isTaxDeductible by remember { mutableStateOf(false) }
-    var selectedTaxCategory by remember { mutableStateOf(TaxCategoryOptions.presets.first()) }
-    var selectedDateOption by remember { mutableIntStateOf(0) } // 0 = Today, 1 = Yesterday, 2 = Custom
-    var customDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    var selectedMood by rememberSaveable { mutableStateOf(MoodTag.PLANNED) }
+    var noteText by rememberSaveable { mutableStateOf("") }
+    var isPreTaxIncome by rememberSaveable { mutableStateOf(false) }
+    var isTaxDeductible by rememberSaveable { mutableStateOf(false) }
+    var selectedTaxCategory by rememberSaveable { mutableStateOf(TaxCategoryOptions.presets.first()) }
+    var selectedDateOption by rememberSaveable { mutableIntStateOf(0) } // 0 = Today, 1 = Yesterday, 2 = Custom
+    var customDateMillis by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
 
     val resolvedDateMillis = remember(selectedDateOption, customDateMillis) {
         when (selectedDateOption) {
@@ -134,6 +139,8 @@ fun QuickSpendLogSheet(
     val valid = parsedAmount != null && parsedAmount > 0.0 && titleText.trim().isNotEmpty()
 
     ModalBottomSheet(
+        modifier = Modifier.widthIn(max = 560.dp).imePadding(),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
@@ -143,7 +150,7 @@ fun QuickSpendLogSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 8.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
@@ -158,26 +165,26 @@ fun QuickSpendLogSheet(
             )
 
             // 3-Way Cashflow Selector (Expense | Refund | Income)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(
-                    TransactionEntryType.EXPENSE,
-                    TransactionEntryType.REFUND,
-                    TransactionEntryType.INCOME
-                ).forEach { mode ->
-                    FilterChip(
-                        selected = entryType == mode,
-                        onClick = { entryType = mode },
-                        label = { Text(mode.label, maxLines = 1, softWrap = false) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("quick_log_type_${mode.name.lowercase()}")
-                    )
+            PersonalSectionTabs(
+                labels = listOf(
+                    TransactionEntryType.EXPENSE.label,
+                    TransactionEntryType.REFUND.label,
+                    TransactionEntryType.INCOME.label
+                ),
+                tags = listOf("quick_log_type_expense", "quick_log_type_refund", "quick_log_type_income"),
+                selectedIndex = when (entryType) {
+                    TransactionEntryType.EXPENSE -> 0
+                    TransactionEntryType.REFUND -> 1
+                    else -> 2
+                },
+                onSelect = { index ->
+                    entryType = when (index) {
+                        0 -> TransactionEntryType.EXPENSE
+                        1 -> TransactionEntryType.REFUND
+                        else -> TransactionEntryType.INCOME
+                    }
                 }
-            }
+            )
 
             // Quick amount chips
             FlowRow(
@@ -199,6 +206,7 @@ fun QuickSpendLogSheet(
             }
 
             OutlinedTextField(
+                shape = RoundedCornerShape(12.dp),
                 value = amountText,
                 onValueChange = { amountText = it },
                 label = { Text(stringResource(R.string.ui_amount)) },
@@ -213,9 +221,11 @@ fun QuickSpendLogSheet(
                     }
                 } else null,
                 singleLine = true,
+                textStyle = MaterialTheme.typography.headlineSmall,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 58.dp)
                     .testTag("spend_amount_input")
             )
 
@@ -244,6 +254,7 @@ fun QuickSpendLogSheet(
             }
 
             OutlinedTextField(
+                shape = RoundedCornerShape(12.dp),
                 value = titleText,
                 onValueChange = { titleText = it.take(80) },
                 label = {
@@ -285,7 +296,7 @@ fun QuickSpendLogSheet(
                     budgets.forEach { bucket ->
                         FilterChip(
                             selected = selectedBudget?.id == bucket.id,
-                            onClick = { selectedBudget = bucket },
+                            onClick = { selectedBudgetId = bucket.id },
                             label = { Text(bucket.name) }
                         )
                     }
@@ -505,6 +516,7 @@ fun QuickSpendLogSheet(
             }
 
             OutlinedTextField(
+                shape = RoundedCornerShape(12.dp),
                 value = noteText,
                 onValueChange = { noteText = it.take(200) },
                 label = { Text(stringResource(R.string.ui_optional_gentle_note)) },
@@ -543,7 +555,11 @@ fun QuickSpendLogSheet(
                     )
                 },
                 enabled = valid,
-                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LocalKindBudgetColors.current.heroStart,
+                    contentColor = LocalKindBudgetColors.current.onHero
+                ),
+                shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -638,6 +654,8 @@ fun ImpulsePauseSheet(
     val valid = itemName.trim().isNotEmpty() && parsedPrice != null && parsedPrice > 0.0 && reasonsFilled == 3
 
     ModalBottomSheet(
+        modifier = Modifier.widthIn(max = 560.dp).imePadding(),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
@@ -673,6 +691,7 @@ fun ImpulsePauseSheet(
             )
 
             OutlinedTextField(
+                shape = RoundedCornerShape(12.dp),
                 value = itemName,
                 onValueChange = { itemName = it.take(80) },
                 label = { Text(stringResource(R.string.ui_what_are_you_tempted_to_buy)) },
@@ -684,6 +703,7 @@ fun ImpulsePauseSheet(
             )
 
             OutlinedTextField(
+                shape = RoundedCornerShape(12.dp),
                 value = priceText,
                 onValueChange = { priceText = it },
                 label = { Text(stringResource(R.string.ui_estimated_price)) },
@@ -832,6 +852,7 @@ fun ImpulsePauseSheet(
             }
 
             OutlinedTextField(
+                shape = RoundedCornerShape(12.dp),
                 value = reasonOne,
                 onValueChange = { reasonOne = it.take(160) },
                 label = { Text(stringResource(R.string.ui_reason_1)) },
@@ -842,6 +863,7 @@ fun ImpulsePauseSheet(
                     .testTag("impulse_reason_1_input")
             )
             OutlinedTextField(
+                shape = RoundedCornerShape(12.dp),
                 value = reasonTwo,
                 onValueChange = { reasonTwo = it.take(160) },
                 label = { Text(stringResource(R.string.ui_reason_2)) },
@@ -852,6 +874,7 @@ fun ImpulsePauseSheet(
                     .testTag("impulse_reason_2_input")
             )
             OutlinedTextField(
+                shape = RoundedCornerShape(12.dp),
                 value = reasonThree,
                 onValueChange = { reasonThree = it.take(160) },
                 label = { Text(stringResource(R.string.ui_reason_3)) },
@@ -891,7 +914,11 @@ fun ImpulsePauseSheet(
                     )
                 },
                 enabled = valid,
-                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LocalKindBudgetColors.current.heroStart,
+                    contentColor = LocalKindBudgetColors.current.onHero
+                ),
+                shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()

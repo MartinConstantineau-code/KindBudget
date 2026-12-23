@@ -41,8 +41,8 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallet
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -94,6 +94,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.ui.components.PersonalSectionTabs
+import com.example.ui.components.WorkflowSheetDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -108,6 +109,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -142,6 +144,7 @@ import com.example.ui.components.shameFreeBudgetStatus
 import com.example.ui.components.utcPickerMillisToLocalNoon
 import com.example.ui.components.localizedLabel
 import com.example.ui.theme.LocalKindBudgetColors
+import com.example.ui.theme.LocalKindBudgetTextScale
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -415,7 +418,7 @@ fun SpendBudgetScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 640.dp)
+                .widthIn(max = 780.dp)
                 .align(Alignment.TopCenter),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -578,9 +581,10 @@ fun SpendBudgetScreen(
                                     }
                                 },
                                 singleLine = true,
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .testTag("spend_search_input")
                             )
 
@@ -967,7 +971,7 @@ fun SpendBudgetScreen(
                                     }
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(22.dp),
+                                    shape = RoundedCornerShape(20.dp),
                                     color = MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier.fillMaxWidth()
@@ -1235,14 +1239,11 @@ fun SpendBudgetScreen(
     }
 
     if (showBulkMoveDialog && state.budgets.isNotEmpty() && selectedTransactions.isNotEmpty()) {
-        AlertDialog(
+        WorkflowSheetDialog(
             onDismissRequest = { showBulkMoveDialog = false },
             title = { Text("Move ${selectedTransactions.size} Entries to Bucket") },
             text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.budgets.forEach { bucket ->
                         FilledTonalButton(
                             onClick = {
@@ -1322,7 +1323,7 @@ fun SpendBudgetScreen(
                 taxSetAsidePercent = state.profile.taxSetAsidePercent
             )
         }
-        AlertDialog(
+        WorkflowSheetDialog(
             onDismissRequest = { showExportDialog = false },
             title = { Text(stringResource(R.string.ui_export_expenses_savings_csv)) },
             text = {
@@ -1456,8 +1457,8 @@ private fun ActivityMonthlyPulseCard(
     val remaining = (monthlyBudget - monthSpent).coerceAtLeast(0.0)
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = Color.Transparent,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -1466,15 +1467,7 @@ private fun ActivityMonthlyPulseCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
-                            MaterialTheme.colorScheme.surface
-                        )
-                    )
-                )
-                .padding(18.dp)
+.padding(18.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -1491,7 +1484,7 @@ private fun ActivityMonthlyPulseCard(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = formatCurrency(monthSpent),
-                            style = MaterialTheme.typography.displaySmall,
+                            style = MaterialTheme.typography.displayMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1540,7 +1533,7 @@ private fun ActivityMonthlyPulseCard(
                     CalmBudgetCushionBar(
                         progress = progress,
                         fillColor = if (monthSpent <= monthlyBudget) {
-                            MaterialTheme.colorScheme.primary
+                            LocalKindBudgetColors.current.ring
                         } else {
                             LocalKindBudgetColors.current.gentleAlert
                         },
@@ -1553,7 +1546,11 @@ private fun ActivityMonthlyPulseCard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = onOpenLogSpend,
-                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LocalKindBudgetColors.current.heroStart,
+                            contentColor = LocalKindBudgetColors.current.onHero
+                        ),
+                        shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1689,12 +1686,12 @@ private fun BudgetBucketCard(
         ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         border = cardBorder,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onViewTransactions)
             .testTag("budget_bucket_card_${bucket.id}")
     ) {
@@ -1881,6 +1878,13 @@ private fun SpendTransactionCard(
         TransactionEntryType.TRANSFER -> stringResource(R.string.ui_transfer_badge)
         TransactionEntryType.EXPENSE -> mood.localizedLabel()
     }
+    val metaText = listOfNotNull(
+        tx.categoryName.takeIf { it.isNotBlank() },
+        badgeText,
+        if (inGroupedSurface) null else formatShortDate(tx.occurredAtMillis)
+    ).distinct().joinToString(" · ")
+    val largeTextMode = LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f
+
     val leadingIcon = when (entryType) {
         TransactionEntryType.REFUND -> Icons.Rounded.Replay
         TransactionEntryType.INCOME -> Icons.Rounded.Savings
@@ -1914,16 +1918,19 @@ private fun SpendTransactionCard(
             } else {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(if (extended.lowStimEnabled) 30.dp else 34.dp)
                         .clip(CircleShape)
-                        .background(pillBg.copy(alpha = 0.85f)),
+                        .background(
+                            if (extended.lowStimEnabled) Color.Transparent
+                            else MaterialTheme.colorScheme.primaryContainer
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = leadingIcon,
                         contentDescription = null,
-                        tint = pillFg,
-                        modifier = Modifier.size(19.dp)
+                        tint = if (extended.lowStimEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(if (extended.lowStimEnabled) 18.dp else 19.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -1944,40 +1951,26 @@ private fun SpendTransactionCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (inGroupedSurface) {
-                            tx.categoryName
-                        } else {
-                            "${tx.categoryName} · ${formatShortDate(tx.occurredAtMillis)}"
-                        },
+                        text = metaText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = if (largeTextMode) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    Surface(shape = RoundedCornerShape(8.dp), color = pillBg) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = pillFg,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
                     if (tx.isTaxDeductible) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = extended.sparkGoldContainer
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Text(
                                 text = stringResource(R.string.ui_tax_badge),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = extended.onSparkGoldContainer,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -2104,7 +2097,7 @@ private fun AddBudgetBucketDialog(
     val parsedLimit = parseCanadianAmount(limitText)
     val valid = name.trim().isNotEmpty() && parsedLimit != null && parsedLimit > 0.0
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_new_flexible_bucket)) },
         text = {
@@ -2178,7 +2171,7 @@ private fun EditBucketLimitDialog(
     var limitText by remember(bucket.id) { mutableStateOf(bucket.monthlyLimit.toInt().toString()) }
     val parsed = parseCanadianAmount(limitText)
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text("Adjust ${bucket.name}") },
         text = {
@@ -2244,14 +2237,11 @@ private fun EditTransactionDialog(
     val showMathPreview = isMathExpression(amountText) && parsedAmount != null && parsedAmount > 0.0
     val valid = title.trim().isNotEmpty() && parsedAmount != null && parsedAmount > 0.0
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_edit_entry_2)) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Practical 1-tap shortcuts: Duplicate Today & Log Refund
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2563,7 +2553,7 @@ private fun EndOfMonthRolloverCard(
 ) {
     val extended = LocalKindBudgetColors.current
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = extended.sparkGoldContainer.copy(alpha = 0.72f),
         border = BorderStroke(1.dp, extended.sparkGold.copy(alpha = 0.30f)),
         modifier = Modifier
@@ -2652,7 +2642,7 @@ private fun SweepUnspentToSavingsDialog(
     val amount = parseCanadianAmount(amountText)
     val selectedGoal = savingsGoals.firstOrNull { it.id == selectedGoalId } ?: savingsGoals.first()
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_1_tap_savings_sweep)) },
         text = {
@@ -2713,7 +2703,7 @@ private fun RolloverSurplusToBucketDialog(
     val amount = parseCanadianAmount(amountText)
     val selectedBucket = budgets.firstOrNull { it.id == selectedBucketId } ?: budgets.first()
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_roll_over_bucket_cushion)) },
         text = {

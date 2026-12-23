@@ -507,7 +507,7 @@ fun CalmCoachChatScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp)
+                .widthIn(max = 780.dp)
                 .align(Alignment.TopCenter)
         ) {
             // Calm Header

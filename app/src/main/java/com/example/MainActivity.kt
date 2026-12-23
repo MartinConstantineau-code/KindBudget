@@ -8,7 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -41,9 +40,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.outlined.Wallet
@@ -53,9 +52,7 @@ import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Wallet
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +72,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.TransformOrigin
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -175,7 +171,8 @@ private enum class MainTab(
 ) {
     OVERVIEW(R.string.personal_today, Icons.Rounded.Home, Icons.Outlined.Home),
     EXPENSES(R.string.personal_nav_activity, Icons.Rounded.Wallet, Icons.Outlined.Wallet),
-    SAVINGS(R.string.personal_savings, Icons.Rounded.Savings, Icons.Outlined.Savings)
+    SAVINGS(R.string.personal_nav_goals, Icons.Rounded.Savings, Icons.Outlined.Savings),
+    COACH(R.string.personal_nav_coach, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome)
 }
 
 private data class PendingSharedDrop(
@@ -548,7 +545,6 @@ private fun KindBudgetAuthenticatedShell(
     var spendLogRequest by rememberSaveable { mutableIntStateOf(0) }
     var spendBucketRequest by rememberSaveable { mutableIntStateOf(0) }
     var spendInsightsRequest by rememberSaveable { mutableIntStateOf(0) }
-    var showCoach by rememberSaveable { mutableStateOf(false) }
     var settingsInitialSection by remember { mutableStateOf("appearance") }
     var showRewardsVault by remember { mutableStateOf(false) }
     fun openSettings(section: String = "appearance") {
@@ -557,12 +553,12 @@ private fun KindBudgetAuthenticatedShell(
     }
     var showImpulseShield by remember { mutableStateOf(false) }
     var showTaxRadar by remember { mutableStateOf(false) }
-    var showSpendLogSheet by remember { mutableStateOf(false) }
+    var showSpendLogSheet by rememberSaveable { mutableStateOf(false) }
     var showVoiceDumpSheet by remember { mutableStateOf(false) }
     var autoLaunchVoiceDump by remember { mutableStateOf(false) }
     var showSmartDropSheet by remember { mutableStateOf(false) }
     var showAffordabilitySheet by remember { mutableStateOf(false) }
-    var prefillSpendAmount by remember { mutableStateOf<Double?>(null) }
+    var prefillSpendAmount by rememberSaveable { mutableStateOf<Double?>(null) }
     var showImpulsePauseSheet by remember { mutableStateOf(false) }
     var showFreshStartSheet by remember { mutableStateOf(false) }
     var showPaydayPlan by rememberSaveable { mutableStateOf(false) }
@@ -645,7 +641,7 @@ private fun KindBudgetAuthenticatedShell(
             showSmartDropSheet = false
             showPaydayPlan = false
             showForecast = false
-            showCoach = true
+            activeTab = MainTab.COACH
         }
     }
 
@@ -660,7 +656,7 @@ private fun KindBudgetAuthenticatedShell(
             showSmartDropSheet = false
             showPaydayPlan = false
             showForecast = false
-            showCoach = true
+            activeTab = MainTab.COACH
             viewModel.loadSharedScreenForCoach(context, drop.uris, drop.sharedText)
         } else if (
             drop.uris.isEmpty() &&
@@ -1047,79 +1043,17 @@ private fun KindBudgetAuthenticatedShell(
                     } else {
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val effectiveScale = LocalDensity.current.fontScale * textScale
-                            val useRail = maxWidth >= 760.dp && effectiveScale <= 1.25f
+                            val useRail = maxWidth >= 1000.dp && effectiveScale <= 1.25f
                             val compactNavigation = maxWidth < 330.dp || effectiveScale > 1.45f
                             val screenGlanceActive by ScreenGlanceStateHolder.isSessionActive.collectAsStateWithLifecycle()
                             val screenGlanceCapturing by ScreenGlanceStateHolder.isCapturing.collectAsStateWithLifecycle()
                             val screenGlanceSnapshot by ScreenGlanceStateHolder.latestSnapshot.collectAsStateWithLifecycle()
                             val screenGlanceNotice by ScreenGlanceStateHolder.statusNotice.collectAsStateWithLifecycle()
-                            BackHandler(enabled = !showCoach && activeTab != MainTab.OVERVIEW) { activeTab = MainTab.OVERVIEW }
-                            BackHandler(enabled = showCoach) { showCoach = false }
+                            BackHandler(enabled = activeTab != MainTab.OVERVIEW) { activeTab = MainTab.OVERVIEW }
 
                             Scaffold(
                                 containerColor = MaterialTheme.colorScheme.background,
                                 contentWindowInsets = WindowInsets.safeDrawing,
-                                floatingActionButton = {
-                                    AnimatedVisibility(
-                                        visible = !showCoach,
-                                        enter = if (lowStimMode) {
-                                            fadeIn(tween(120))
-                                        } else {
-                                            fadeIn(tween(180)) + scaleIn(
-                                                initialScale = 0.85f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
-                                            )
-                                        },
-                                        exit = if (lowStimMode) {
-                                            fadeOut(tween(80))
-                                        } else {
-                                            fadeOut(tween(120)) + scaleOut(targetScale = 0.85f, animationSpec = tween(120))
-                                        }
-                                    ) {
-                                        ExtendedFloatingActionButton(
-                                            onClick = { showCoach = true },
-                                            shape = RoundedCornerShape(20.dp),
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            elevation = FloatingActionButtonDefaults.elevation(
-                                                defaultElevation = 3.dp,
-                                                pressedElevation = 6.dp
-                                            ),
-                                            icon = {
-                                                Box(contentAlignment = Alignment.TopEnd) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.AutoAwesome,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                    if (isCoachResponding || screenGlanceActive) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(8.dp)
-                                                                .clip(CircleShape)
-                                                                .background(MaterialTheme.colorScheme.primary)
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            text = {
-                                                Text(
-                                                    text = stringResource(R.string.personal_nav_coach),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            },
-                                            modifier = Modifier
-                                                .heightIn(min = 52.dp)
-                                                .testTag("nav_tab_coach")
-                                        )
-                                    }
-                                },
                                 bottomBar = {
                                     if (!useRail) {
                                         Column {
@@ -1157,7 +1091,7 @@ private fun KindBudgetAuthenticatedShell(
                                                         },
                                                         colors = NavigationBarItemDefaults.colors(
                                                             selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
                                                             indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                                             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1203,7 +1137,7 @@ private fun KindBudgetAuthenticatedShell(
                                                     },
                                                     colors = NavigationRailItemDefaults.colors(
                                                         selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
                                                         indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1397,121 +1331,61 @@ private fun KindBudgetAuthenticatedShell(
                                                     )
                                                 }
 
+                                                MainTab.COACH -> CalmCoachChatScreen(
+                                                    state = current,
+                                                    messages = coachMessages,
+                                                    isResponding = isCoachResponding,
+                                                    isClearingChat = isClearingCoachChat,
+                                                    historyUnavailable = coachHistoryUnavailable,
+                                                    hasEarlierMessages = coachHasEarlier,
+                                                    localAiStatus = localAiStatus,
+                                                    preferOnDeviceAi = preferOnDeviceAi,
+                                                    lastInferenceSource = lastCoachInferenceSource,
+                                                    screenGlanceActive = screenGlanceActive,
+                                                    screenGlanceCapturing = screenGlanceCapturing,
+                                                    screenGlanceSnapshot = screenGlanceSnapshot,
+                                                    screenGlanceNotice = screenGlanceNotice,
+                                                    onSendMessage = { text, uris, snap ->
+                                                        val accepted = viewModel.sendCoachMessage(
+                                                            rawMessage = text,
+                                                            attachmentUris = uris,
+                                                            context = context,
+                                                            screenSnapshot = snap
+                                                        )
+                                                        if (accepted && snap != null) {
+                                                            ScreenGlanceStateHolder.clearSnapshotIfMatches(snap.id)
+                                                        }
+                                                        accepted
+                                                    },
+                                                    onClearScreenSnapshot = { ScreenGlanceStateHolder.clearSnapshot() },
+                                                    onDismissScreenNotice = { ScreenGlanceStateHolder.setStatusNotice(null) },
+                                                    onExecuteAction = { message, confirmation ->
+                                                        viewModel.executeCoachAction(message, confirmation)
+                                                    },
+                                                    onRetryMessage = { id, prompt ->
+                                                        viewModel.retryCoachMessage(id, prompt)
+                                                    },
+                                                    onRetrySaveReply = { id ->
+                                                        viewModel.retrySaveCoachReply(id)
+                                                    },
+                                                    draftToRestore = coachDraftToRestore,
+                                                    onConsumeDraftToRestore = { viewModel.consumeCoachDraftToRestore() },
+                                                    onRetryHistory = { viewModel.retryCoachHistory() },
+                                                    onLoadEarlierMessages = { viewModel.loadEarlierCoachMessages() },
+                                                    onStopResponse = { viewModel.stopCoachResponse() },
+                                                    onClearChat = { viewModel.clearCoachChat() },
+                                                    cashAccounts = cashAccounts,
+                                                    defaultAccountId = defaultAccountId,
+                                                    onClose = null,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+
                                             }
                                         }
                                     }
                                 }
                             }
 
-                            // Smooth Animated Companion Overlay for Calm Coach
-                            AnimatedVisibility(
-                                visible = showCoach,
-                                enter = fadeIn(tween(if (lowStimMode) 90 else 220)),
-                                exit = fadeOut(tween(if (lowStimMode) 80 else 180))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.34f))
-                                        .clickable { showCoach = false }
-                                )
-                            }
-
-                            AnimatedVisibility(
-                                visible = showCoach,
-                                enter = if (lowStimMode) {
-                                    fadeIn(tween(100))
-                                } else {
-                                    fadeIn(tween(220)) +
-                                        slideInVertically(
-                                            initialOffsetY = { fullHeight -> fullHeight / 5 },
-                                            animationSpec = spring(
-                                                dampingRatio = 0.88f,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            )
-                                        ) +
-                                        scaleIn(
-                                            initialScale = 0.94f,
-                                            transformOrigin = TransformOrigin(0.86f, 0.94f),
-                                            animationSpec = spring(
-                                                dampingRatio = 0.88f,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            )
-                                        )
-                                },
-                                exit = if (lowStimMode) {
-                                    fadeOut(tween(90))
-                                } else {
-                                    fadeOut(tween(180)) +
-                                        slideOutVertically(
-                                            targetOffsetY = { fullHeight -> fullHeight / 6 },
-                                            animationSpec = tween(200)
-                                        ) +
-                                        scaleOut(
-                                            targetScale = 0.94f,
-                                            transformOrigin = TransformOrigin(0.86f, 0.94f),
-                                            animationSpec = tween(180)
-                                        )
-                                }
-                            ) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.background,
-                                    tonalElevation = 2.dp,
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    CalmCoachChatScreen(
-                                        state = current,
-                                        messages = coachMessages,
-                                        isResponding = isCoachResponding,
-                                        isClearingChat = isClearingCoachChat,
-                                        historyUnavailable = coachHistoryUnavailable,
-                                        hasEarlierMessages = coachHasEarlier,
-                                        localAiStatus = localAiStatus,
-                                        preferOnDeviceAi = preferOnDeviceAi,
-                                        lastInferenceSource = lastCoachInferenceSource,
-                                        screenGlanceActive = screenGlanceActive,
-                                        screenGlanceCapturing = screenGlanceCapturing,
-                                        screenGlanceSnapshot = screenGlanceSnapshot,
-                                        screenGlanceNotice = screenGlanceNotice,
-                                        onSendMessage = { text, uris, snap ->
-                                            val accepted = viewModel.sendCoachMessage(
-                                                rawMessage = text,
-                                                attachmentUris = uris,
-                                                context = context,
-                                                screenSnapshot = snap
-                                            )
-                                            if (accepted && snap != null) {
-                                                ScreenGlanceStateHolder.clearSnapshotIfMatches(snap.id)
-                                            }
-                                            accepted
-                                        },
-                                        onClearScreenSnapshot = { ScreenGlanceStateHolder.clearSnapshot() },
-                                        onDismissScreenNotice = { ScreenGlanceStateHolder.setStatusNotice(null) },
-                                        onExecuteAction = { message, confirmation ->
-                                            viewModel.executeCoachAction(message, confirmation)
-                                        },
-                                        onRetryMessage = { id, prompt ->
-                                            viewModel.retryCoachMessage(id, prompt)
-                                        },
-                                        onRetrySaveReply = { id ->
-                                            viewModel.retrySaveCoachReply(id)
-                                        },
-                                        draftToRestore = coachDraftToRestore,
-                                        onConsumeDraftToRestore = { viewModel.consumeCoachDraftToRestore() },
-                                        onRetryHistory = { viewModel.retryCoachHistory() },
-                                        onLoadEarlierMessages = { viewModel.loadEarlierCoachMessages() },
-                                         onStopResponse = { viewModel.stopCoachResponse() },
-                                         onClearChat = { viewModel.clearCoachChat() },
-                                         cashAccounts = cashAccounts,
-                                         defaultAccountId = defaultAccountId,
-                                         onClose = { showCoach = false },
-                                         modifier = Modifier
-                                             .fillMaxSize()
-                                             .statusBarsPadding()
-                                             .navigationBarsPadding()
-                                     )
-                                }
-                            }
                         }
                     }
 

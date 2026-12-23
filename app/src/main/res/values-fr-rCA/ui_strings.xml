@@ -253,9 +253,12 @@
     <string name="ui_instant_interac_bank_text_log" formatted="false">Journal instantané Interac / texto bancaire</string>
     <string name="ui_real_balances_auto_log_schedule" formatted="false">Soldes réels et horaire automatique</string>
     <string name="ui_grown" formatted="false">cumulé</string>
-    <string name="ui_savings_garden" formatted="false">JARDIN D’ÉPARGNE</string>
+    <string name="ui_savings_garden" formatted="false">Jardin d’épargne</string>
     <string name="ui_plant_first_jar" formatted="false">Créez votre première jarre pour la voir grandir</string>
     <string name="ui_micro_wins_format" formatted="false">%1$d / %2$d micro-victoires</string>
+    <string name="ui_savings_target_known_format" formatted="false">sur %1$s · %2$d %% · %3$d tirelires</string>
+    <string name="ui_savings_milestones_reached_format" formatted="false">%1$d / %2$d étapes franchies</string>
+    <string name="ui_savings_gentle_quote" formatted="false">Chaque petit pas compte, même les jours où vous ne pouvez rien ajouter.</string>
     <string name="ui_show_another_affirmation" formatted="false">Afficher une autre affirmation douce</string>
     <string name="ui_registered_account_types" formatted="false">CELI · CELIAPP · REER</string>
     <string name="ui_planning_shortcuts" formatted="false">Docs · Maison · Retraite</string>
@@ -268,7 +271,7 @@
     <string name="ui_eight_micro_milestones" formatted="false">8 micro-étapes douces par jarre</string>
     <string name="ui_plant_first_savings_jar" formatted="false">Créez votre première jarre d’épargne</string>
     <string name="ui_first_savings_jar_message" formatted="false">Commencez avec un coussin pour imprévus, un fonds de paix ou un plaisir sans culpabilité. Chaque jarre débloque 8 micro-étapes avec des affirmations douces et des jetons bonus!</string>
-    <string name="ui_next_win_spotlight" formatted="false">PROCHAINE VICTOIRE</string>
+    <string name="ui_next_win_spotlight" formatted="false">Prochaine victoire</string>
     <string name="ui_reminders_active_manage" formatted="false">Rappels doux actifs — toucher pour gérer</string>
     <string name="ui_enable_gentle_nudges" formatted="false">Activer les rappels doux</string>
     <string name="ui_unlocks_milestone_format" formatted="false">%1$s débloque %2$s (%3$d %%)</string>

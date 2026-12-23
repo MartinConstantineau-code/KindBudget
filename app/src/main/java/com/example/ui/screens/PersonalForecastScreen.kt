@@ -199,7 +199,7 @@ fun PersonalForecastScreen(
     val cents = parsePaydayCents(amount)?.takeIf { it > 0L }
 
     Box(modifier.fillMaxSize().imePadding().testTag("personal_forecast_screen"), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(horizontal = 20.dp),
+        Column(Modifier.widthIn(max = 780.dp).fillMaxSize().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = ::back, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.reg_back))

@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.SyncAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -88,6 +87,7 @@ import com.example.data.findExactBillReminderMatch
 import com.example.data.findNextPayday
 import com.example.data.noonOfLocalDayMillis
 import com.example.ui.components.CalmProgressBar
+import com.example.ui.components.WorkflowSheetDialog
 import com.example.ui.components.EmptyCalmCard
 import com.example.ui.components.PersonalSectionTabs
 import com.example.ui.components.SectionHeader
@@ -147,7 +147,7 @@ fun AccountsAndRecurringScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 640.dp)
+                    .widthIn(max = 780.dp)
                     .testTag("accounts_recurring_list"),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -521,7 +521,7 @@ fun AccountsAndRecurringScreen(
     }
 
     accountPendingDelete?.let { account ->
-        AlertDialog(
+        WorkflowSheetDialog(
             onDismissRequest = { accountPendingDelete = null },
             title = { Text(stringResource(R.string.ui_delete_account_title, account.name)) },
             text = { Text(stringResource(R.string.ui_delete_account_body)) },
@@ -548,7 +548,7 @@ fun AccountsAndRecurringScreen(
     }
 
     recurringPendingDelete?.let { rule ->
-        AlertDialog(
+        WorkflowSheetDialog(
             onDismissRequest = { recurringPendingDelete = null },
             title = { Text(stringResource(R.string.ui_delete_schedule_title, rule.title)) },
             text = { Text(stringResource(R.string.ui_delete_schedule_body)) },
@@ -852,14 +852,11 @@ private fun AddCashAccountDialog(
     val limit = parseCanadianAmount(limitText) ?: 0.0
     val valid = name.trim().isNotEmpty() && balanceText.isNotBlank() && parseCanadianAmount(balanceText) != null
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_add_real_account)) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -941,7 +938,7 @@ private fun ReconcileAccountDialog(
     val parsed = parseCanadianAmount(actualText)
     val diff = if (parsed != null) parsed - account.balance else 0.0
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_acct_match_title, account.name)) },
         text = {
@@ -1018,7 +1015,7 @@ private fun PayCreditCardDialog(
     var amountText by remember(card.id) { mutableStateOf("%.2f".format(card.balance)) }
     val amount = parseCanadianAmount(amountText)
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_acct_pay_card_title, card.name)) },
         text = {
@@ -1124,14 +1121,11 @@ private fun AddRecurringRuleDialog(
         } else null
     }
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_schedule_paycheck_bill)) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val defaultPaycheckTitle = stringResource(R.string.ui_paycheck)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(

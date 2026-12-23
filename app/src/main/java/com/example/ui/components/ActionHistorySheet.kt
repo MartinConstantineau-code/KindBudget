@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,10 +73,13 @@ fun ActionHistorySheet(
     val timeFormatter = remember(locale) { SimpleDateFormat("h:mm a", locale) }
 
     ModalBottomSheet(
+        modifier = Modifier
+            .widthIn(max = 560.dp)
+            .testTag("action_history_sheet"),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.testTag("action_history_sheet")
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier

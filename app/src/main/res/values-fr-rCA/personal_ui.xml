@@ -39,6 +39,7 @@
     <string name="personal_log_hint">Tenez votre budget à jour en enregistrant vos dépenses, revenus ou remboursements.</string>
     <string name="personal_month_plan">Budget mensuel</string>
     <string name="personal_nav_activity">Activité</string>
+    <string name="personal_nav_goals">Objectifs</string>
     <string name="personal_nav_coach">Guide</string>
     <string name="personal_nav_insights">Analyses</string>
     <string name="personal_next_action">Prochaine action</string>

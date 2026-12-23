@@ -37,6 +37,7 @@
     <string name="personal_log_hint">Keep your plan up to date by recording an expense, income or refund when you have one.</string>
     <string name="personal_month_plan">Monthly plan</string>
     <string name="personal_nav_activity">Activity</string>
+    <string name="personal_nav_goals">Goals</string>
     <string name="personal_nav_coach">Coach</string>
     <string name="personal_nav_insights">Insights</string>
     <string name="personal_next_action">Next action</string>

@@ -153,7 +153,7 @@ internal fun FinanceBackupScreen(userId: String, onBack: () -> Unit, modifier: M
     ) {
         Column(
             Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = 780.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 14.dp),

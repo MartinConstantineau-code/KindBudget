@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.LocalKindBudgetColors
 
 /**
  * Sleek capsule segmented tab switcher matching KindBudget's calm rounded aesthetic,
@@ -50,9 +51,9 @@ fun PersonalSectionTabs(
         val stacked = maxWidth < 300.dp || effectiveScale > 1.35f
 
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+            shape = RoundedCornerShape(18.dp),
+            color = if (LocalKindBudgetColors.current.lowStimEnabled) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.primaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (stacked) {
@@ -101,29 +102,39 @@ private fun SectionPillTab(
     onClick: () -> Unit,
     modifier: Modifier
 ) {
+    val extended = LocalKindBudgetColors.current
     val containerColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        targetValue = if (!isSelected) {
+            Color.Transparent
+        } else if (extended.lowStimEnabled) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            extended.heroStart
+        },
         animationSpec = tween(durationMillis = 180),
         label = "tabContainer"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.onPrimary
+        targetValue = if (!isSelected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else if (extended.lowStimEnabled) {
+            MaterialTheme.colorScheme.onSurface
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+            extended.onHero
         },
         animationSpec = tween(durationMillis = 180),
         label = "tabContent"
     )
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(12.dp),
         color = containerColor,
-        tonalElevation = if (isSelected) 1.dp else 0.dp,
+        tonalElevation = 0.dp,
+        border = if (isSelected && extended.lowStimEnabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Tab, onClick = onClick)
-            .heightIn(min = 48.dp)
+            .heightIn(min = 44.dp)
             .testTag(tag)
             .semantics { selected = isSelected }
     ) {

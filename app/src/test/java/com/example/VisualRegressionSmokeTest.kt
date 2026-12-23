@@ -63,6 +63,12 @@ class VisualRegressionSmokeTest {
 
     @Test
     @Config(qualifiers = "w390dp-h844dp")
+    fun todayHome_rendersAndCapturesLowStimulation() {
+        captureToday(name = "today-low-stim", dark = false, fontScale = 1f, lowStim = true)
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp")
     fun todayHome_rendersAndCapturesDarkLargeText() {
         captureToday(name = "today-dark-large-text", dark = true, fontScale = 1.3f)
     }
@@ -79,10 +85,16 @@ class VisualRegressionSmokeTest {
         captureSpendBudget(name = "spend-fr-ca")
     }
 
-    private fun captureSpendBudget(name: String) {
-        captureScreen(name = name, dark = false, fontScale = 1f) {
+    @Test
+    @Config(qualifiers = "w390dp-h844dp")
+    fun spendBudget_rendersAndCapturesLowStimulation() {
+        captureSpendBudget(name = "spend-low-stim", lowStim = true)
+    }
+
+    private fun captureSpendBudget(name: String, lowStim: Boolean = false) {
+        captureScreen(name = name, dark = false, fontScale = 1f, lowStim = lowStim) {
             SpendBudgetScreen(
-                state = sampleState(),
+                state = sampleState(lowStim = lowStim),
                 onLoadStarterBuckets = {},
                 onAddBucket = { _, _, _, _ -> },
                 onUpdateBucketLimit = { _, _ -> },
@@ -164,10 +176,16 @@ class VisualRegressionSmokeTest {
         captureGoalsDebt(name = "goals-fr-ca")
     }
 
-    private fun captureGoalsDebt(name: String) {
-        captureScreen(name = name, dark = false, fontScale = 1f) {
+    @Test
+    @Config(qualifiers = "w390dp-h844dp")
+    fun goalsDebt_rendersAndCapturesLowStimulation() {
+        captureGoalsDebt(name = "goals-low-stim", lowStim = true)
+    }
+
+    private fun captureGoalsDebt(name: String, lowStim: Boolean = false) {
+        captureScreen(name = name, dark = false, fontScale = 1f, lowStim = lowStim) {
             GoalsDebtScreen(
-                state = sampleState(),
+                state = sampleState(lowStim = lowStim),
                 onAddSavingsGoal = { _, _, _, _, _ -> },
                 onContributeToSavings = { _, _ -> },
                 onCelebrateMilestone = { _, _ -> },
@@ -181,10 +199,10 @@ class VisualRegressionSmokeTest {
         }
     }
 
-    private fun captureToday(name: String, dark: Boolean, fontScale: Float) {
-        captureScreen(name = name, dark = dark, fontScale = fontScale) {
+    private fun captureToday(name: String, dark: Boolean, fontScale: Float, lowStim: Boolean = false) {
+        captureScreen(name = name, dark = dark, fontScale = fontScale, lowStim = lowStim) {
             TodayHomeScreen(
-                state = sampleState(),
+                state = sampleState(lowStim = lowStim),
                 onToggleFocusMode = {},
                 onOpenDailyCheckIn = {},
                 onLogNoSpendWin = {},
@@ -209,11 +227,12 @@ class VisualRegressionSmokeTest {
         name: String,
         dark: Boolean,
         fontScale: Float,
+        lowStim: Boolean = false,
         beforeCapture: () -> Unit = {},
         content: @Composable () -> Unit
     ) {
         composeRule.setContent {
-            KindBudgetTheme(darkTheme = dark, textScale = fontScale) {
+            KindBudgetTheme(darkTheme = dark, textScale = fontScale, lowStimMode = lowStim) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     content()
                 }
@@ -231,14 +250,15 @@ class VisualRegressionSmokeTest {
         assertTrue(out.length() > 10_000L)
     }
 
-    private fun sampleState(): KindBudgetUiState.Ready {
+    private fun sampleState(lowStim: Boolean = false): KindBudgetUiState.Ready {
         val now = System.currentTimeMillis()
         return KindBudgetUiState.Ready(
             profile = UserProfile(
                 userId = "preview",
                 displayName = "Preview",
                 monthlyIncome = 2400.0,
-                onboardingCompleted = true
+                onboardingCompleted = true,
+                lowStimMode = lowStim
             ),
             budgets = listOf(
                 BudgetCategory(id = "essentials", userId = "preview", name = "Essentials", monthlyLimit = 600.0),

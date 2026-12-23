@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.WorkflowSheetDialog
 import com.example.R
 import com.example.data.RegisteredFinanceRepository
 import com.example.data.RegisteredFinanceState
@@ -105,7 +106,7 @@ fun RegisteredAccountsScreen(userId: String, onBack: () -> Unit, modifier: Modif
     ) {
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = 780.dp)
                 .fillMaxSize()
                 .statusBarsPadding()
                 .testTag("registered_accounts_screen"),
@@ -277,7 +278,7 @@ fun RegisteredAccountsScreen(userId: String, onBack: () -> Unit, modifier: Modif
         }
         "clear_room", "delete_entry", "delete_account" -> {
             val operation = editor
-            AlertDialog(
+            WorkflowSheetDialog(
                 onDismissRequest = { if (!busy) editor = "" },
                 title = { Text(stringResource(R.string.reg_confirm_remove)) },
                 text = {
@@ -343,7 +344,7 @@ private fun RegisteredDialogFeedback(busy: Boolean, editable: Boolean, notice: I
 @Composable
 private fun RegisteredAccountDialog(busy: Boolean, editable: Boolean, notice: Int, dismiss: () -> Unit, save: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(stringResource(R.string.reg_add_account)) },
+    WorkflowSheetDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(stringResource(R.string.reg_add_account)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 RegisteredDialogFeedback(busy, editable, notice)
@@ -364,9 +365,9 @@ private fun RegisteredRoomDialog(type: CanadianAccountType, busy: Boolean, edita
     var confirmed by rememberSaveable { mutableStateOf(false) }
     val cents = parseRegisteredCents(amount)
     val asOf = runCatching { LocalDate.parse(date) }.getOrNull()?.takeIf { it.year == today.year && it <= today }
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(stringResource(R.string.reg_set_room)) },
+    WorkflowSheetDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(stringResource(R.string.reg_set_room)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 RegisteredDialogFeedback(busy, editable, notice)
                 Text(stringResource(R.string.reg_snapshot_instruction, type.abbreviation()))
                 if (type == CanadianAccountType.RRSP) Text(stringResource(R.string.reg_rrsp_snapshot))
@@ -395,9 +396,9 @@ private fun RegisteredEntryDialog(account: RegisteredAccount, snapshot: RoomSnap
     var date by rememberSaveable { mutableStateOf(today.toString()) }
     val cents = parseRegisteredCents(amount)?.takeIf { it > 0 }
     val occurred = runCatching { LocalDate.parse(date) }.getOrNull()?.takeIf { it <= today && it.year >= 1957 }
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(stringResource(R.string.reg_add_entry)) },
+    WorkflowSheetDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(stringResource(R.string.reg_add_entry)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 RegisteredDialogFeedback(busy, editable, notice)
                 Text(account.name)
                 RegisteredChoice(stringResource(R.string.reg_kind), kind, RegisteredEntryKind.entries.filter { it.validFor(account.type) },

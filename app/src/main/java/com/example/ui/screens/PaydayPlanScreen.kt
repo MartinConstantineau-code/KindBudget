@@ -198,7 +198,7 @@ fun PaydayPlanScreen(state: KindBudgetUiState.Ready, onBack: () -> Unit, modifie
         Column(
             Modifier
                 .fillMaxSize()
-                .widthIn(max = 640.dp)
+                .widthIn(max = 780.dp)
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {

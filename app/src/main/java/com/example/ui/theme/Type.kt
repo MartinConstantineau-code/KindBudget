@@ -51,10 +51,10 @@ fun buildKindBudgetTypography(
     )
 
     return Typography(
-        displayLarge = style(headlineFamily, FontWeight.Bold, 44f, 52f, -0.5f, applyExtraTracking = false),
-        displayMedium = style(headlineFamily, FontWeight.Bold, 34f, 42f, -0.25f, applyExtraTracking = false),
+        displayLarge = style(headlineFamily, FontWeight.SemiBold, 40f, 48f, -0.5f, applyExtraTracking = false),
+        displayMedium = style(headlineFamily, FontWeight.SemiBold, 36f, 44f, -0.35f, applyExtraTracking = false),
         displaySmall = style(headlineFamily, FontWeight.Bold, 30f, 38f, 0f),
-        headlineSmall = style(headlineFamily, FontWeight.SemiBold, 20f, 28f, 0f),
+        headlineSmall = style(headlineFamily, FontWeight.SemiBold, 23f, 30f, -0.2f),
         headlineLarge = style(headlineFamily, FontWeight.Bold, 26f, 34f, 0f),
         headlineMedium = style(headlineFamily, FontWeight.SemiBold, 22f, 29f, 0f),
         titleLarge = style(headlineFamily, FontWeight.SemiBold, 19f, 26f, 0.1f),
