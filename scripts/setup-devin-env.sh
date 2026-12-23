@@ -50,6 +50,14 @@ yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
   'build-tools/37.0.0' \
   'system-images/android-36.1/google_apis/x86_64'
 
+AVDMANAGER="$SDK_DIR/cmdline-tools/latest/bin/avdmanager"
+if ! "$AVDMANAGER" list avd 2>/dev/null | grep -q 'Name: kbtest'; then
+  echo no | "$AVDMANAGER" create avd \
+    --name kbtest \
+    --package 'system-images;android-36.1;google_apis;x86_64' \
+    --device pixel_6 >/dev/null
+fi
+
 mkdir -p "$HOME/.gradle/init.d"
 cat > "$HOME/.gradle/init.d/maven-central-mirror.init.gradle.kts" <<'GRADLE'
 beforeSettings {
