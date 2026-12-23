@@ -752,8 +752,8 @@ fun SpendingSummaryScreen(
         Box(modifier = contentModifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier
-                    .fillMaxSize()
                     .widthIn(max = 780.dp)
+                    .fillMaxSize()
                     .align(Alignment.TopCenter),
                 contentPadding = PaddingValues(
                     start = 20.dp,

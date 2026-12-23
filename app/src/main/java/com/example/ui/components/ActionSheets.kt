@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,12 +24,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -138,9 +142,9 @@ fun QuickSpendLogSheet(
     val showMathPreview = isMathExpression(amountText) && parsedAmount != null && parsedAmount > 0.0
     val valid = parsedAmount != null && parsedAmount > 0.0 && titleText.trim().isNotEmpty()
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
         modifier = Modifier.widthIn(max = 560.dp).imePadding(),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
@@ -149,20 +153,44 @@ fun QuickSpendLogSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = when (entryType) {
-                    TransactionEntryType.EXPENSE -> "Quick Money Log"
-                    TransactionEntryType.REFUND -> "Log Refund or Credit"
-                    TransactionEntryType.INCOME -> "Log Income"
-                    TransactionEntryType.TRANSFER -> "Log Transfer"
-                },
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Box(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = when (entryType) {
+                        TransactionEntryType.EXPENSE -> "Quick Money Log"
+                        TransactionEntryType.REFUND -> "Log Refund or Credit"
+                        TransactionEntryType.INCOME -> "Log Income"
+                        TransactionEntryType.TRANSFER -> "Log Transfer"
+                    },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.ui_close),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 15.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+
 
             // 3-Way Cashflow Selector (Expense | Refund | Income)
             PersonalSectionTabs(
@@ -206,7 +234,7 @@ fun QuickSpendLogSheet(
             }
 
             OutlinedTextField(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = amountText,
                 onValueChange = { amountText = it },
                 label = { Text(stringResource(R.string.ui_amount)) },
@@ -254,7 +282,7 @@ fun QuickSpendLogSheet(
             }
 
             OutlinedTextField(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = titleText,
                 onValueChange = { titleText = it.take(80) },
                 label = {
@@ -516,7 +544,7 @@ fun QuickSpendLogSheet(
             }
 
             OutlinedTextField(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = noteText,
                 onValueChange = { noteText = it.take(200) },
                 label = { Text(stringResource(R.string.ui_optional_gentle_note)) },
@@ -534,6 +562,11 @@ fun QuickSpendLogSheet(
                 )
             }
 
+
+
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
             Button(
                 onClick = {
                     val amt = parsedAmount ?: return@Button
@@ -580,8 +613,7 @@ fun QuickSpendLogSheet(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
 
@@ -653,9 +685,9 @@ fun ImpulsePauseSheet(
     val reasonsFilled = listOf(reasonOne, reasonTwo, reasonThree).count { it.trim().isNotEmpty() }
     val valid = itemName.trim().isNotEmpty() && parsedPrice != null && parsedPrice > 0.0 && reasonsFilled == 3
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
         modifier = Modifier.widthIn(max = 560.dp).imePadding(),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
@@ -691,7 +723,7 @@ fun ImpulsePauseSheet(
             )
 
             OutlinedTextField(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = itemName,
                 onValueChange = { itemName = it.take(80) },
                 label = { Text(stringResource(R.string.ui_what_are_you_tempted_to_buy)) },
@@ -703,7 +735,7 @@ fun ImpulsePauseSheet(
             )
 
             OutlinedTextField(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = priceText,
                 onValueChange = { priceText = it },
                 label = { Text(stringResource(R.string.ui_estimated_price)) },
@@ -852,7 +884,7 @@ fun ImpulsePauseSheet(
             }
 
             OutlinedTextField(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = reasonOne,
                 onValueChange = { reasonOne = it.take(160) },
                 label = { Text(stringResource(R.string.ui_reason_1)) },
@@ -863,7 +895,7 @@ fun ImpulsePauseSheet(
                     .testTag("impulse_reason_1_input")
             )
             OutlinedTextField(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = reasonTwo,
                 onValueChange = { reasonTwo = it.take(160) },
                 label = { Text(stringResource(R.string.ui_reason_2)) },
@@ -874,7 +906,7 @@ fun ImpulsePauseSheet(
                     .testTag("impulse_reason_2_input")
             )
             OutlinedTextField(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = reasonThree,
                 onValueChange = { reasonThree = it.take(160) },
                 label = { Text(stringResource(R.string.ui_reason_3)) },

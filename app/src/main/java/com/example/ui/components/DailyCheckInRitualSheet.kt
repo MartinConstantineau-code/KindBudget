@@ -112,9 +112,9 @@ fun DailyCheckInRitualSheet(
         findClosestMilestoneSpotlight(state.savingsGoals)
     }
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
         modifier = Modifier.widthIn(max = 560.dp),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface

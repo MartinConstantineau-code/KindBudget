@@ -118,8 +118,8 @@ fun ImpulseShieldScreen(
     ) {
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
                 .widthIn(max = 780.dp)
+                .fillMaxSize()
                 .align(Alignment.TopCenter),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)

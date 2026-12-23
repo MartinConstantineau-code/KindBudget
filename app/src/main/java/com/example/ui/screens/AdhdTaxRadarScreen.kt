@@ -104,8 +104,8 @@ fun AdhdTaxRadarScreen(
     ) {
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp),
+                .widthIn(max = 780.dp)
+                .fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

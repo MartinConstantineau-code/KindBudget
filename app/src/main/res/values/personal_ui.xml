@@ -114,4 +114,7 @@
     <string name="personal_purchase_zero_shame">Zero-shame impact preview before you tap buy.</string>
     <string name="personal_purchase_bucket_over" formatted="false">Fits your monthly plan, though it nudges %1$s over — you can always rebalance.</string>
     <string name="personal_purchase_plan_shortfall" formatted="false">This stretches past your remaining monthly cushion by %1$s. A 24h pause might feel good.</string>
+    <string name="personal_tool_group_planning_accounts">Planning &amp; accounts</string>
+    <string name="personal_tool_group_purchases">Purchases</string>
+    <string name="personal_tool_group_checkins_history">Check-ins &amp; history</string>
 </resources>

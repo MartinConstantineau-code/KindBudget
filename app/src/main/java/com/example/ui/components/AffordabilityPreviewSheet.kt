@@ -164,9 +164,9 @@ fun AffordabilityPreviewSheet(
             stringResource(R.string.personal_purchase_plan_shortfall, formatCurrency(com.example.finance.BudgetMoney.dollars(-projectedRemainingCents)))
     }
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
         modifier = Modifier.widthIn(max = 560.dp),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface

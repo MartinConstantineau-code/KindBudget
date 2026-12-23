@@ -146,8 +146,8 @@ fun AccountsAndRecurringScreen(
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier
-                    .fillMaxSize()
                     .widthIn(max = 780.dp)
+                    .fillMaxSize()
                     .testTag("accounts_recurring_list"),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)

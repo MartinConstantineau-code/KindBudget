@@ -221,8 +221,8 @@ fun RewardsVaultScreen(
         ) {
             LazyColumn(
                 modifier = Modifier
-                    .fillMaxSize()
                     .widthIn(max = 780.dp)
+                    .fillMaxSize()
                     .align(Alignment.TopCenter),
                 state = rememberLazyListState(initialFirstVisibleItemIndex = if (initialSection == "budget") 2 else 0),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 48.dp),

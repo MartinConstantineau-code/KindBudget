@@ -21,6 +21,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -59,9 +61,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -90,6 +89,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1043,7 +1043,7 @@ private fun KindBudgetAuthenticatedShell(
                     } else {
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val effectiveScale = LocalDensity.current.fontScale * textScale
-                            val useRail = maxWidth >= 1000.dp && effectiveScale <= 1.25f
+                            val useRail = maxWidth >= 1100.dp && effectiveScale <= 1.25f
                             val compactNavigation = maxWidth < 330.dp || effectiveScale > 1.45f
                             val screenGlanceActive by ScreenGlanceStateHolder.isSessionActive.collectAsStateWithLifecycle()
                             val screenGlanceCapturing by ScreenGlanceStateHolder.isCapturing.collectAsStateWithLifecycle()
@@ -1111,41 +1111,81 @@ private fun KindBudgetAuthenticatedShell(
                                         .consumeWindowInsets(innerPadding)
                                 ) {
                                     if (useRail) {
-                                        NavigationRail(
-                                            containerColor = MaterialTheme.colorScheme.surface,
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surface,
                                             modifier = Modifier
+                                                .width(140.dp)
+                                                .fillMaxHeight()
                                                 .statusBarsPadding()
                                                 .windowInsetsPadding(WindowInsets.navigationBars)
                                         ) {
-                                            Spacer(modifier = Modifier.height(16.dp))
-                                            MainTab.entries.forEach { tab ->
-                                                val selected = tab == activeTab
-                                                NavigationRailItem(
-                                                    selected = selected,
-                                                    onClick = { activeTab = tab },
-                                                    icon = {
-                                                        Icon(
-                                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                            contentDescription = null
-                                                        )
-                                                    },
-                                                    label = {
-                                                        Text(
-                                                            text = stringResource(tab.labelRes),
-                                                                textAlign = TextAlign.Center
-                                                        )
-                                                    },
-                                                    colors = NavigationRailItemDefaults.colors(
-                                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    ),
-                                                    modifier = Modifier.testTag("nav_rail_${tab.name.lowercase()}")
-                                                )
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                MainTab.entries.forEach { tab ->
+                                                    val selected = tab == activeTab
+                                                    val itemColor = if (selected) {
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    } else {
+                                                        androidx.compose.ui.graphics.Color.Transparent
+                                                    }
+                                                    val contentColor = if (selected) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                    Surface(
+                                                        shape = RoundedCornerShape(14.dp),
+                                                        color = itemColor,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(RoundedCornerShape(14.dp))
+                                                            .selectable(
+                                                                selected = selected,
+                                                                role = Role.Tab,
+                                                                onClick = { activeTab = tab }
+                                                            )
+                                                            .testTag("nav_rail_${tab.name.lowercase()}")
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .heightIn(min = 48.dp)
+                                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier.size(32.dp),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                                    contentDescription = null,
+                                                                    tint = contentColor,
+                                                                    modifier = Modifier.size(22.dp)
+                                                                )
+                                                            }
+                                                            Text(
+                                                                text = stringResource(tab.labelRes),
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                                color = contentColor,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.dp)
+                                                .fillMaxHeight()
+                                                .background(MaterialTheme.colorScheme.outlineVariant)
+                                        )
                                     }
 
                                     Box(modifier = Modifier.weight(1f)) {
@@ -1327,7 +1367,8 @@ private fun KindBudgetAuthenticatedShell(
                                                         onOpenAccounts = {
                                                             accountsInitialTab = 0
                                                             showAccountsScreen = true
-                                                        }
+                                                        },
+                                                        onOpenForecast = { openForecast(false) }
                                                     )
                                                 }
 

@@ -417,8 +417,8 @@ fun SpendBudgetScreen(
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
                 .widthIn(max = 780.dp)
+                .fillMaxSize()
                 .align(Alignment.TopCenter),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1892,175 +1892,212 @@ private fun SpendTransactionCard(
         TransactionEntryType.EXPENSE -> iconForKey(iconKey ?: "wallet")
     }
 
-    val rowContent: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                    else Color.Transparent
-                )
-                .clickable(onClick = if (selectionMode) onToggleSelect else onEdit)
-                .padding(
-                    start = if (selectionMode) 6.dp else 14.dp,
-                    top = 13.dp,
-                    bottom = 13.dp,
-                    end = 4.dp
-                )
-                .testTag("spend_tx_card_${tx.id}"),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (selectionMode) {
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = { onToggleSelect() }
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(if (extended.lowStimEnabled) 30.dp else 34.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (extended.lowStimEnabled) Color.Transparent
-                            else MaterialTheme.colorScheme.primaryContainer
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        tint = if (extended.lowStimEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(if (extended.lowStimEnabled) 18.dp else 19.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-            }
+    val amountText = when {
+        isTransfer -> "⇄ ${formatCurrency(tx.amount)}"
+        isCredit -> "+${formatCurrency(tx.amount)}"
+        else -> formatCurrency(tx.amount)
+    }
+    val amountColor = when {
+        isTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
+        isCredit -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
 
-            Column(modifier = Modifier.weight(1f)) {
+    val leadingContent: @Composable () -> Unit = {
+        if (selectionMode) {
+            Checkbox(
+                checked = isSelected,
+                onCheckedChange = { onToggleSelect() }
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(if (extended.lowStimEnabled) 30.dp else 34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (extended.lowStimEnabled) Color.Transparent
+                        else MaterialTheme.colorScheme.primaryContainer
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = if (extended.lowStimEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(if (extended.lowStimEnabled) 18.dp else 19.dp)
+                )
+            }
+        }
+    }
+
+    val copyContent: @Composable (Modifier) -> Unit = { copyModifier ->
+        Column(modifier = copyModifier) {
+            Text(
+                text = tx.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    text = tx.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = metaText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (largeTextMode) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (tx.isTaxDeductible) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ui_tax_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+            if (!tx.note.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = tx.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+            }
+        }
+    }
+
+    val amountContent: @Composable () -> Unit = {
+        Text(
+            text = amountText,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = amountColor,
+            maxLines = if (largeTextMode) 3 else 2,
+            softWrap = true
+        )
+    }
+
+    val menuContent: @Composable () -> Unit = {
+        if (!selectionMode) {
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.testTag("tx_more_${tx.id}")
                 ) {
-                    Text(
-                        text = metaText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (largeTextMode) 2 else 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.ui_more_actions_cd, tx.title),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
                     )
-                    if (tx.isTaxDeductible) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = stringResource(R.string.ui_tax_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
                 }
-                if (!tx.note.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = tx.note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ui_edit_entry)) },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            menuExpanded = false
+                            onEdit()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ui_duplicate)) },
+                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            menuExpanded = false
+                            onDuplicate()
+                        }
+                    )
+                    if (entryType == TransactionEntryType.EXPENSE) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ui_log_refund)) },
+                            leadingIcon = { Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                menuExpanded = false
+                                onLogRefund()
+                            }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ui_delete)) },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
                     )
                 }
             }
+        } else {
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+    }
 
-            Spacer(modifier = Modifier.width(8.dp))
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .background(
+            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            else Color.Transparent
+        )
+        .clickable(onClick = if (selectionMode) onToggleSelect else onEdit)
+        .padding(
+            start = if (selectionMode) 6.dp else 14.dp,
+            top = 13.dp,
+            bottom = 13.dp,
+            end = 4.dp
+        )
+        .testTag("spend_tx_card_${tx.id}")
 
-            Text(
-                text = when {
-                    isTransfer -> "⇄ ${formatCurrency(tx.amount)}"
-                    isCredit -> "+${formatCurrency(tx.amount)}"
-                    else -> formatCurrency(tx.amount)
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = when {
-                    isTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
-                    isCredit -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 1,
-                softWrap = false
-            )
-
-            if (!selectionMode) {
-                Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.testTag("tx_more_${tx.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = stringResource(R.string.ui_more_actions_cd, tx.title),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ui_edit_entry)) },
-                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                onEdit()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ui_duplicate)) },
-                            leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                onDuplicate()
-                            }
-                        )
-                        if (entryType == TransactionEntryType.EXPENSE) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.ui_log_refund)) },
-                                leadingIcon = { Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onLogRefund()
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ui_delete)) },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                onDelete()
-                            }
-                        )
-                    }
+    val rowContent: @Composable () -> Unit = {
+        if (largeTextMode) {
+            Column(modifier = rowModifier) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    leadingContent()
+                    if (!selectionMode) Spacer(modifier = Modifier.width(12.dp))
+                    copyContent(Modifier.weight(1f))
+                    menuContent()
                 }
-            } else {
-                Spacer(modifier = Modifier.width(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    amountContent()
+                }
+            }
+        } else {
+            Row(
+                modifier = rowModifier,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                leadingContent()
+                if (!selectionMode) Spacer(modifier = Modifier.width(12.dp))
+                copyContent(Modifier.weight(1f))
+                Spacer(modifier = Modifier.width(8.dp))
+                amountContent()
+                menuContent()
             }
         }
     }

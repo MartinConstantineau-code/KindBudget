@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -752,7 +753,15 @@ fun TodayHomeScreen(
                         }
                     }
 
-                    pins.chunked(2).forEach { rowPins ->
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val largeShortcutText = LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f
+                        val shortcutColumns = when {
+                            largeShortcutText && maxWidth < 500.dp -> 1
+                            !largeShortcutText && !extended.lowStimEnabled && maxWidth >= 680.dp -> 4
+                            else -> 2
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pins.chunked(shortcutColumns).forEach { rowPins ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -880,6 +889,8 @@ fun TodayHomeScreen(
                             }
                         }
                     }
+                        }
+                    }
                 }
             }
 
@@ -949,20 +960,13 @@ fun TodayHomeScreen(
                                 ) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                     Spacer(modifier = Modifier.height(2.dp))
+                                    ToolGroupTitle(stringResource(R.string.personal_tool_group_planning_accounts))
                                     if (!hasPlan && next != HomeNextAction.SET_PLAN) {
                                         ToolMenuRow(
                                             icon = Icons.Rounded.Tune,
                                             label = stringResource(R.string.personal_set_plan),
                                             onClick = onOpenBudgetSetup,
                                             tag = "home_set_plan"
-                                        )
-                                    }
-                                    if (next != HomeNextAction.LOG_ACTIVITY) {
-                                        ToolMenuRow(
-                                            icon = Icons.Rounded.Add,
-                                            label = stringResource(R.string.personal_log_activity),
-                                            onClick = { onOpenQuickLog(null) },
-                                            tag = "home_quick_log_button"
                                         )
                                     }
                                     HomeTool(R.string.forecast_title, Icons.Rounded.CalendarMonth, onOpenForecast, "home_forecast_tool")
@@ -978,39 +982,59 @@ fun TodayHomeScreen(
                                         onClick = { onOpenAccounts(0) },
                                         tag = "home_menu_accounts"
                                     )
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.Visibility,
-                                    label = stringResource(R.string.personal_purchase_preview),
-                                    onClick = onOpenAffordabilityCheck,
-                                    tag = "home_affordability_chip"
-                                )
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.HourglassTop,
-                                    label = stringResource(R.string.personal_pause_purchase),
-                                    onClick = onOpenImpulsePause,
-                                    tag = "home_impulse_pause_button"
-                                )
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.Shield,
-                                    label = stringResource(R.string.personal_paused_purchases),
-                                    onClick = onNavigateToShield,
-                                    tag = "home_impulse_shield"
-                                )
-                                ToolMenuRow(
-                                    icon = if (state.checkedInToday) Icons.Rounded.CheckCircle else Icons.Rounded.WbSunny,
-                                    label = stringResource(
-                                        if (state.checkedInToday) R.string.personal_check_in_done
-                                        else R.string.personal_check_in
-                                    ),
-                                    onClick = onOpenDailyCheckIn,
-                                    tag = "home_daily_checkin_chip"
-                                )
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.History,
-                                    label = stringResource(R.string.personal_action_history),
-                                    onClick = onOpenActionHistory,
-                                    tag = "home_action_history"
-                                )
+
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 5.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                    ToolGroupTitle(stringResource(R.string.personal_tool_group_purchases))
+                                    if (next != HomeNextAction.LOG_ACTIVITY) {
+                                        ToolMenuRow(
+                                            icon = Icons.Rounded.Add,
+                                            label = stringResource(R.string.personal_log_activity),
+                                            onClick = { onOpenQuickLog(null) },
+                                            tag = "home_quick_log_button"
+                                        )
+                                    }
+                                    ToolMenuRow(
+                                        icon = Icons.Rounded.Visibility,
+                                        label = stringResource(R.string.personal_purchase_preview),
+                                        onClick = onOpenAffordabilityCheck,
+                                        tag = "home_affordability_chip"
+                                    )
+                                    ToolMenuRow(
+                                        icon = Icons.Rounded.HourglassTop,
+                                        label = stringResource(R.string.personal_pause_purchase),
+                                        onClick = onOpenImpulsePause,
+                                        tag = "home_impulse_pause_button"
+                                    )
+                                    ToolMenuRow(
+                                        icon = Icons.Rounded.Shield,
+                                        label = stringResource(R.string.personal_paused_purchases),
+                                        onClick = onNavigateToShield,
+                                        tag = "home_impulse_shield"
+                                    )
+
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 5.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                    ToolGroupTitle(stringResource(R.string.personal_tool_group_checkins_history))
+                                    ToolMenuRow(
+                                        icon = if (state.checkedInToday) Icons.Rounded.CheckCircle else Icons.Rounded.WbSunny,
+                                        label = stringResource(
+                                            if (state.checkedInToday) R.string.personal_check_in_done
+                                            else R.string.personal_check_in
+                                        ),
+                                        onClick = onOpenDailyCheckIn,
+                                        tag = "home_daily_checkin_chip"
+                                    )
+                                    ToolMenuRow(
+                                        icon = Icons.Rounded.History,
+                                        label = stringResource(R.string.personal_action_history),
+                                        onClick = onOpenActionHistory,
+                                        tag = "home_action_history"
+                                    )
 
                                 if (state.profile.showLoggingStrip) {
                                     HorizontalDivider(
@@ -1182,7 +1206,7 @@ fun TodayHomeScreen(
                     }
                 }
 
-                // Clean 3-column horizontal Monthly Snapshot Trio
+                // Monthly overview rows
                 if (state.profile.showSnapshotTrio) {
                     item(key = "snapshot") {
                         Surface(
@@ -1201,63 +1225,69 @@ fun TodayHomeScreen(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.semantics { heading() }
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    SnapshotMetricPill(
+                                val snapshotLargeText = LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    SnapshotStatRow(
                                         label = stringResource(R.string.personal_spent_recorded),
                                         value = formatCurrency(state.totalSpentThisMonth, false),
-                                        tint = MaterialTheme.colorScheme.surfaceVariant,
-                                        valueColor = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
+                                        largeText = snapshotLargeText
                                     )
-                                    SnapshotMetricPill(
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                                    SnapshotStatRow(
                                         label = stringResource(R.string.personal_saved),
                                         value = formatCurrency(state.totalSavedAcrossJars, false),
-                                        tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                                        valueColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.weight(1f)
+                                        largeText = snapshotLargeText
                                     )
-                                    SnapshotMetricPill(
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                                    SnapshotStatRow(
                                         label = stringResource(R.string.personal_debt),
                                         value = formatCurrency(state.totalDebtRemaining, false),
-                                        tint = extended.gentleAlertContainer.copy(alpha = 0.65f),
+                                        largeText = snapshotLargeText,
                                         valueColor = extended.onGentleAlertContainer,
-                                        modifier = Modifier.weight(1f)
+                                        last = true
                                     )
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                val overviewActions: @Composable (Modifier) -> Unit = { actionModifier ->
                                     FilledTonalButton(
                                         onClick = onNavigateToTransactions,
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
+                                        modifier = actionModifier
                                             .heightIn(min = 48.dp)
                                             .testTag("home_review_transactions")
                                     ) {
                                         Text(
                                             text = stringResource(R.string.personal_review_spending),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 3,
+                                            softWrap = true
                                         )
                                     }
                                     OutlinedButton(
                                         onClick = onNavigateToGoals,
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
+                                        modifier = actionModifier
                                             .heightIn(min = 48.dp)
                                             .testTag("home_review_savings")
                                     ) {
                                         Text(
                                             text = stringResource(R.string.personal_savings),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 2,
+                                            softWrap = true
                                         )
+                                    }
+                                }
+                                if (snapshotLargeText) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        overviewActions(Modifier.fillMaxWidth())
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        overviewActions(Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -1702,6 +1732,19 @@ private fun HomeTool(
 }
 
 @Composable
+private fun ToolGroupTitle(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(start = 5.dp, top = 5.dp, bottom = 1.dp)
+            .semantics { heading() }
+    )
+}
+
+@Composable
 private fun ToolMenuRow(
     icon: ImageVector,
     label: String,
@@ -1742,36 +1785,59 @@ private fun ToolMenuRow(
 }
 
 @Composable
-private fun SnapshotMetricPill(
+private fun SnapshotStatRow(
     label: String,
     value: String,
-    tint: Color,
-    valueColor: Color,
-    modifier: Modifier = Modifier
+    largeText: Boolean,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    last: Boolean = false
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = tint,
-        modifier = modifier
-    ) {
+    if (largeText) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = if (last) 3.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = valueColor.copy(alpha = 0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                softWrap = true
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = valueColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 3,
+                softWrap = true
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = if (last) 3.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                softWrap = true,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = valueColor,
+                maxLines = 3,
+                softWrap = true
             )
         }
     }
@@ -1793,14 +1859,9 @@ private fun RecentActivityRow(
     val iconKey = buckets.firstOrNull {
         it.id == tx.categoryId || it.name.equals(tx.categoryName, ignoreCase = true)
     }?.iconKey ?: "wallet"
+    val largeTextMode = LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    val iconContent: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -1819,25 +1880,29 @@ private fun RecentActivityRow(
                 modifier = Modifier.size(20.dp)
             )
         }
+    }
+    val copyContent: @Composable (Modifier) -> Unit = { copyModifier ->
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = copyModifier,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = tx.title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = if (largeTextMode) 4 else 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "${tx.categoryName} · ${formatShortDate(tx.occurredAtMillis)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = if (largeTextMode) 3 else 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+    val amountContent: @Composable () -> Unit = {
         Text(
             text = "$sign${formatCurrency(tx.amount)}",
             style = MaterialTheme.typography.titleSmall,
@@ -1848,5 +1913,33 @@ private fun RecentActivityRow(
                 else -> MaterialTheme.colorScheme.primary
             }
         )
+    }
+
+    if (largeTextMode) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            iconContent()
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                copyContent(Modifier.fillMaxWidth())
+                amountContent()
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            iconContent()
+            copyContent(Modifier.weight(1f))
+            amountContent()
+        }
     }
 }

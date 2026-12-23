@@ -36,9 +36,9 @@ fun FreshStartPaydaySheet(
     val parsed = if (baselineText.isBlank() || hasCategoryBudget) null else parsePaydayCents(baselineText)?.div(100.0)
     val valid = baselineText.isBlank() || hasCategoryBudget || parsed != null
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
         modifier = Modifier.widthIn(max = 560.dp),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),

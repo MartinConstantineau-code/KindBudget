@@ -533,6 +533,7 @@ private val LowStimDarkColorScheme = darkColorScheme(
 )
 
 val KindBudgetShapes = Shapes(
+    extraSmall = RoundedCornerShape(14.dp),
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(24.dp),

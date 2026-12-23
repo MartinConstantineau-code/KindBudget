@@ -133,8 +133,8 @@ fun CalmOnboardingWizard(
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
                     .widthIn(max = 620.dp)
+                    .fillMaxSize()
                     .padding(horizontal = 22.dp, vertical = 14.dp)
             ) {
                 // Top Progress & Skip

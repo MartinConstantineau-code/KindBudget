@@ -118,4 +118,7 @@
     <string name="personal_purchase_zero_shame">Simulation sans jugement avant d’acheter.</string>
     <string name="personal_purchase_bucket_over" formatted="false">Cela respecte votre budget mensuel, mais fait un peu dépasser %1$s — vous pouvez toujours rééquilibrer.</string>
     <string name="personal_purchase_plan_shortfall" formatted="false">Cela dépasse votre coussin mensuel restant de %1$s. Une pause de 24 h pourrait être utile.</string>
+    <string name="personal_tool_group_planning_accounts">Planification et comptes</string>
+    <string name="personal_tool_group_purchases">Achats</string>
+    <string name="personal_tool_group_checkins_history">Vérifications et historique</string>
 </resources>

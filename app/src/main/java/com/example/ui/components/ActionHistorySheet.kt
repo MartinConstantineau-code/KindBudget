@@ -72,11 +72,11 @@ fun ActionHistorySheet(
     val locale = LocalLocale.current.platformLocale
     val timeFormatter = remember(locale) { SimpleDateFormat("h:mm a", locale) }
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
         modifier = Modifier
             .widthIn(max = 560.dp)
             .testTag("action_history_sheet"),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
@@ -413,8 +413,8 @@ fun UndoRedoQuickStrip(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 3,
+                    softWrap = true
                 )
                 Text(
                     text = buildString {

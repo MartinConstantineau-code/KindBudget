@@ -137,9 +137,9 @@ fun SmartDropSheet(
         }
     }
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
         modifier = Modifier.widthIn(max = 560.dp),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = {
             if (smartDropState !is SmartDropUiState.Applying) {
                 onReset()

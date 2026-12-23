@@ -51,7 +51,7 @@ fun PersonalSectionTabs(
         val stacked = maxWidth < 300.dp || effectiveScale > 1.35f
 
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(17.dp),
             color = if (LocalKindBudgetColors.current.lowStimEnabled) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.primaryContainer,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
@@ -127,12 +127,12 @@ private fun SectionPillTab(
     )
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(13.dp),
         color = containerColor,
         tonalElevation = 0.dp,
         border = if (isSelected && extended.lowStimEnabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(13.dp))
             .clickable(role = Role.Tab, onClick = onClick)
             .heightIn(min = 44.dp)
             .testTag(tag)
