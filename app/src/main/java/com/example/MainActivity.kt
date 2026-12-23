@@ -1556,8 +1556,9 @@ private fun KindBudgetAuthenticatedShell(
                         FreshStartPaydaySheet(
                             currentMonthlyIncome = current.profile.monthlyIncome,
                             hasCategoryBudget = current.budgets.any { it.monthlyLimit > 0.0 },
-                            onFreshStart = { newBaseline ->
-                                viewModel.triggerFreshStartReset(newBaseline)
+                            freshStartMillis = current.profile.freshStartMillis,
+                            onFreshStart = { newBaseline, mode ->
+                                viewModel.triggerFreshStartReset(newBaseline, mode)
                                 showFreshStartSheet = false
                             },
                             onDismiss = { showFreshStartSheet = false }

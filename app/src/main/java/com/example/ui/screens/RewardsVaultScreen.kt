@@ -755,6 +755,21 @@ fun RewardsVaultScreen(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.payday_reset_title))
                         }
+                        if (profile.freshStartMillis > 0L) {
+                            val freshStartLabel = remember(profile.freshStartMillis) {
+                                java.text.DateFormat.getDateTimeInstance(
+                                    java.text.DateFormat.MEDIUM,
+                                    java.text.DateFormat.SHORT,
+                                    com.example.finance.CanadianLocale.current()
+                                ).format(java.util.Date(profile.freshStartMillis))
+                            }
+                            Text(
+                                text = stringResource(R.string.payday_reset_active_since, freshStartLabel),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
 
                     }
                 }

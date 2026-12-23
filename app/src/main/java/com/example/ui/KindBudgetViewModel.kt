@@ -7,7 +7,6 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.R
 import com.example.ai.AdhdPatternDetector
 import com.example.ai.AdhdSpendingPattern
 import com.example.ai.AdhdTaxRadarEngine
@@ -23,6 +22,7 @@ import com.example.ai.ParsedSpendDraft
 import com.example.ai.SmartDropAiSorter
 import com.example.ai.SmartDropApplySummary
 import com.example.ai.SmartDropBatchRecord
+import com.example.ai.SmartDropDeltaRecord
 import com.example.ai.SmartDropHistoryStore
 import com.example.ai.SmartDropPlan
 import com.example.ai.UniversalDropPayload
@@ -32,6 +32,7 @@ import com.example.finance.BudgetMoney
 import com.example.finance.PersonalCashPlan
 import com.example.data.FinancialSnapshot
 import com.example.data.FinancialSyncStatus
+import com.example.data.FreshStartMode
 import com.example.finance.CanadianDocumentRecognition
 import com.example.finance.CanadianDocumentType
 import com.example.coach.ScreenGlanceSnapshot
@@ -77,7 +78,6 @@ import com.example.data.advanceNextDueMillis
 import com.example.data.currentCalendarMonthKey
 import com.example.data.findDueAutoLogRules
 import com.example.data.recurrenceAnchorDay
-import com.example.data.recurringCadenceShortLabel
 import com.example.data.recurringPeriodKey
 import com.example.ui.components.BudgetLimitCue
 import com.example.ui.components.computeBudgetLimitCues
@@ -192,14 +192,12 @@ sealed interface AiTextState {
 sealed interface BrainDumpUiState {
     data object Idle : BrainDumpUiState
     data object Parsing : BrainDumpUiState
-    data class Parsed(
-        val cleanedTranscript: String,
-        val drafts: List<ParsedSpendDraft>,
-        val batchId: String = UUID.randomUUID().toString(),
-        val createdAtMillis: Long = System.currentTimeMillis()
-    ) : BrainDumpUiState
     data object Saving : BrainDumpUiState
     data object Completed : BrainDumpUiState
+    data class Parsed(
+        val cleanedTranscript: String,
+        val drafts: List<ParsedSpendDraft>
+    ) : BrainDumpUiState
     data class Error(val message: String) : BrainDumpUiState
 }
 
@@ -236,13 +234,13 @@ sealed interface KindBudgetUiState {
         val syncStatus: FinancialSyncStatus = FinancialSyncStatus.CONFIRMED,
         val asOfMillis: Long = System.currentTimeMillis(),
         val accounts: List<CashAccount> = emptyList(),
+        val accountSyncStatus: FinancialSyncStatus = FinancialSyncStatus.CONFIRMED,
         val schedules: List<RecurringRule> = emptyList(),
-        val accountSyncStatus: FinancialSyncStatus = FinancialSyncStatus.CACHED,
-        val scheduleSyncStatus: FinancialSyncStatus = FinancialSyncStatus.CACHED
+        val scheduleSyncStatus: FinancialSyncStatus = FinancialSyncStatus.CONFIRMED
     ) : KindBudgetUiState {
 
         val radarSummary: AdhdTaxRadarSummary
-            get() = AdhdTaxRadarEngine.analyze(reminders, debts, transactions, asOfMillis)
+            get() = AdhdTaxRadarEngine.analyze(reminders, debts, transactions, nowMillis = asOfMillis)
 
         val monthStartMillis: Long
             get() {
@@ -256,11 +254,11 @@ sealed interface KindBudgetUiState {
             }
 
         val activeCycleStartMillis: Long
-            get() = monthStartMillis // A fresh start changes the experience, not the financial history.
+            get() = maxOf(monthStartMillis, profile.freshStartMillis)
 
         val thisMonthTransactions: List<SpendTransaction>
             get() {
-                val start = activeCycleStartMillis
+                val start = if (profile.freshStartResetsNumbers) activeCycleStartMillis else monthStartMillis
                 val now = asOfMillis
                 return transactions.filter { it.occurredAtMillis in start..now }
             }
@@ -272,10 +270,15 @@ sealed interface KindBudgetUiState {
                 return (diff / 86_400_000L).toInt()
             }
 
+        val isFreshStartActiveThisMonth: Boolean
+            get() = profile.freshStartMillis in monthStartMillis..asOfMillis
+
         val shouldShowWelcomeBackBanner: Boolean
             get() {
                 val gapDays = daysSinceLastLog
-                val hadGap = gapDays != null && gapDays >= 3
+                val freshStartRecently = profile.freshStartMillis > 0L &&
+                    (asOfMillis - profile.freshStartMillis) in 0L until (3L * 86_400_000L)
+                val hadGap = gapDays != null && gapDays >= 3 && !freshStartRecently
                 val shiftedPastBudget = totalMonthlyBudget > 0.0 && remainingThisMonth < 0.0
                 return hadGap || shiftedPastBudget
             }
@@ -352,9 +355,7 @@ sealed interface KindBudgetUiState {
          * Automatically resets each new calendar month via [SubscriptionReminder.isHandledForMonth].
          */
         val upcomingBillsThisMonth: List<SubscriptionReminder>
-            get() {
-                return PersonalCashPlan.unhandledBills(reminders, transactions, asOfMillis)
-            }
+            get() = PersonalCashPlan.unhandledBills(reminders, transactions, asOfMillis)
 
         private val billCents: Long get() = if (profile.reserveBillsInSafeToSpend)
             sumCents(upcomingBillsThisMonth.map { it.amount }) else 0L
@@ -363,15 +364,9 @@ sealed interface KindBudgetUiState {
 
         private val remainderCents: Long? by lazy {
             runCatching {
-                require(activeCycleStartMillis <= asOfMillis)
-                val debtTransfers = sumCents(thisMonthTransactions.filter {
-                    it.linkedDebtId != null && it.parsedEntryType() == TransactionEntryType.TRANSFER
-                }.map { it.amount })
-                val outstandingDebt = debts.filter { !it.paidOff && it.currentBalance > 0 }.fold(0L) { sum, debt ->
-                    Math.addExact(sum, requireNotNull(PersonalCashPlan.outstandingMinimum(debt, transactions, asOfMillis)))
-                }
-                BudgetMoney.remainder(planCents, Math.addExact(entryCents(TransactionEntryType.EXPENSE), debtTransfers),
-                    entryCents(TransactionEntryType.REFUND), Math.addExact(billCents, outstandingDebt), taxCents)
+                require(monthStartMillis <= asOfMillis)
+                BudgetMoney.remainder(planCents, entryCents(TransactionEntryType.EXPENSE),
+                    entryCents(TransactionEntryType.REFUND), billCents, taxCents)
             }.getOrNull()
         }
         val remainingThisMonth: Double get() = remainderCents?.let(BudgetMoney::dollars) ?: Double.NaN
@@ -387,66 +382,67 @@ sealed interface KindBudgetUiState {
                 return (maxDay - today + 1).coerceAtLeast(1)
             }
 
-        val cashPosition: PersonalCashPlan.Position
+        val monthProgressFraction: Float
             get() {
-                val oldestReconciliation = accounts.filter { it.parsedType().isLiquidSpendingCash || it.parsedType().isLiability }
-                    .minOfOrNull { it.lastReconciledAtMillis } ?: asOfMillis
-                // An unassigned newer ledger entry may not be reflected in the balances.
-                // Do not guess which account it belongs to or promise available cash.
-                val hasUnassignedActivity = transactions.any {
-                    it.occurredAtMillis in (oldestReconciliation + 1).coerceAtLeast(1L)..asOfMillis &&
-                        it.accountId.isNullOrBlank()
-                }
-                val liquid = PersonalCashPlan.liquidCents(accounts, accountSyncStatus, asOfMillis)
-                    ?.takeUnless { hasUnassignedActivity }
-                // Protect obligations independently of the optional budget-reservation preference.
-                val earmarked = runCatching { PersonalCashPlan.uncoveredSavingsCents(savingsGoals, accounts, asOfMillis) }.getOrNull()
-                val protected = runCatching {
-                    val today = PersonalCashPlan.date(asOfMillis)
-                    val end = java.time.YearMonth.from(today).atEndOfMonth()
-                    val unpaid = sumCents(upcomingBillsThisMonth.map { it.amount })
-                    val debt = debts.filter { !it.paidOff && it.currentBalance > 0.0 }
-                        .fold(0L) { sum, item -> Math.addExact(sum,
-                            requireNotNull(PersonalCashPlan.outstandingMinimum(item, transactions, asOfMillis))) }
-                    // Matched monthly reminders already reserve the same scheduled bill.
-                    val scheduled = if (scheduleSyncStatus == FinancialSyncStatus.CONFIRMED)
-                        PersonalCashPlan.scheduledFlows(schedules.filterNot { rule ->
-                            val matchesUnhandledBill = rule.parsedCadence() == RecurringCadence.MONTHLY &&
-                                upcomingBillsThisMonth.any { bill -> bill.name.equals(rule.title, true) &&
-                                    runCatching { BudgetMoney.cents(bill.amount) == BudgetMoney.cents(rule.amount) }.getOrDefault(false) &&
-                                    bill.dueDayOfMonth.toInt() == recurrenceAnchorDay(rule) }
-                            matchesUnhandledBill || debts.any { debt ->
-                                PersonalCashPlan.isExactDebtMinimumSchedule(rule, debt, transactions, asOfMillis)
-                            }
-                        }, today, end).filterNot { it.incoming }.sumOf { it.amountCents }
-                    else 0L
-                    Math.addExact(Math.addExact(unpaid, debt), Math.addExact(Math.addExact(scheduled, taxCents), requireNotNull(earmarked)))
-                }.getOrNull()
-                return PersonalCashPlan.Position(remainderCents, liquid?.takeIf { earmarked != null }, protected?.takeIf {
-                    scheduleSyncStatus == FinancialSyncStatus.CONFIRMED && syncStatus == FinancialSyncStatus.CONFIRMED
-                }, daysLeftInMonth, earmarked ?: 0L)
+                val cal = Calendar.getInstance().apply { timeInMillis = asOfMillis }
+                val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+                val today = cal.get(Calendar.DAY_OF_MONTH).coerceIn(1, maxDay)
+                return (today.toFloat() / maxDay.toFloat()).coerceIn(0f, 1f)
             }
+
+        val cashPosition: PersonalCashPlan.Position by lazy {
+            val observedLiquid = PersonalCashPlan.liquidCents(accounts, accountSyncStatus, asOfMillis)
+            val earmarked = runCatching {
+                PersonalCashPlan.uncoveredSavingsCents(savingsGoals, accounts, asOfMillis)
+            }.getOrNull()
+            val protectedCash = if (syncStatus == FinancialSyncStatus.CONFIRMED && earmarked != null) {
+                runCatching {
+                    val bills = sumCents(upcomingBillsThisMonth.map { it.amount })
+                    var debtMins = 0L
+                    for (debt in debts) {
+                        if (!debt.paidOff && debt.currentBalance > 0.0) {
+                            val min = requireNotNull(PersonalCashPlan.outstandingMinimum(debt, transactions, asOfMillis))
+                            debtMins = Math.addExact(debtMins, min)
+                        }
+                    }
+                    Math.addExact(Math.addExact(bills, debtMins), Math.addExact(taxCents, earmarked))
+                }.getOrNull()
+            } else null
+            PersonalCashPlan.Position(
+                monthlyRoomCents = remainderCents,
+                observedLiquidCents = observedLiquid,
+                protectedCashCents = protectedCash,
+                days = daysLeftInMonth,
+                earmarkedCents = earmarked ?: 0L
+            )
+        }
+
         val safeToSpendToday: Double
             get() = cashPosition.dailyCents?.let(BudgetMoney::dollars) ?: Double.NaN
 
         val unspentBucketRoom: Double
-            get() = amountOrUnavailable {
-                val bucketRoom = budgets.fold(0L) { sum, budget ->
-                    val room = BudgetMoney.cents(budget.monthlyLimit) - BudgetMoney.cents(spentForCategory(budget))
-                    Math.addExact(sum, room.coerceAtLeast(0L))
+            get() {
+                val totalRoomCents = budgets.sumOf { bucket ->
+                    val limitCents = runCatching { BudgetMoney.cents(bucket.monthlyLimit) }.getOrDefault(0L)
+                    val spent = spentForCategory(bucket)
+                    val spentCents = if (spent.isFinite()) runCatching { BudgetMoney.cents(spent) }.getOrDefault(0L) else 0L
+                    (limitCents - spentCents).coerceAtLeast(0L)
                 }
-                minOf(bucketRoom, requireNotNull(remainderCents).coerceAtLeast(0L))
+                val wholePlanCap = remainderCents?.coerceAtLeast(0L) ?: 0L
+                return BudgetMoney.dollars(minOf(totalRoomCents, wholePlanCap))
             }
 
         val adhdPatterns: List<AdhdSpendingPattern>
-            get() = AdhdPatternDetector.analyze(transactions, profile.taxAwareEnabled, asOfMillis)
+            get() = AdhdPatternDetector.analyze(transactions, profile.taxAwareEnabled, nowMillis = asOfMillis)
 
         /**
          * Top 5 frequent purchases learned automatically from logged expenses for 1-tap re-logging.
          */
         val favoriteSpends: List<FavoriteSpendTemplate>
             get() {
-                val expenses = transactions.filter { it.occurredAtMillis <= asOfMillis && it.parsedEntryType() == TransactionEntryType.EXPENSE }
+                val expenses = transactions.filter {
+                    it.occurredAtMillis in 1L..asOfMillis && it.parsedEntryType() == TransactionEntryType.EXPENSE
+                }
                 if (expenses.isEmpty()) return emptyList()
                 val grouped = expenses.groupBy {
                     it.title.trim().lowercase() + "|" + it.categoryName.trim().lowercase()
@@ -462,16 +458,13 @@ sealed interface KindBudgetUiState {
                             categoryName = latest.categoryName,
                             moodTag = latest.parsedMoodTag(),
                             count = list.size
-                        )
+                        ) to latest.occurredAtMillis
                     }
                     .sortedWith(
-                        compareByDescending<FavoriteSpendTemplate> { it.count }
-                            .thenByDescending { tpl ->
-                                expenses.firstOrNull {
-                                    it.title.trim().equals(tpl.title, ignoreCase = true)
-                                }?.occurredAtMillis ?: 0L
-                            }
+                        compareByDescending<Pair<FavoriteSpendTemplate, Long>> { it.first.count }
+                            .thenByDescending { it.second }
                     )
+                    .map { it.first }
                     .take(5)
             }
 
@@ -514,13 +507,13 @@ sealed interface KindBudgetUiState {
             get() = profile.recentCheckInDays.contains(todayDayKey)
 
         val totalSavedAcrossJars: Double
-            get() = amountOrUnavailable { sumCents(savingsGoals.map { it.currentAmount }) }
+            get() = BudgetMoney.dollars(BudgetMoney.sumSafe(savingsGoals.map { it.currentAmount }))
 
         val totalSavingsTarget: Double
-            get() = amountOrUnavailable { sumCents(savingsGoals.map { it.targetAmount }) }
+            get() = BudgetMoney.dollars(BudgetMoney.sumSafe(savingsGoals.map { it.targetAmount }))
 
         val totalDebtRemaining: Double
-            get() = amountOrUnavailable { sumCents(debts.filter { !it.paidOff }.map { it.currentBalance }) }
+            get() = BudgetMoney.dollars(BudgetMoney.sumSafe(debts.filter { !it.paidOff }.map { it.currentBalance }))
 
         val activeCoolingItems: List<ImpulseItem>
             get() = impulseItems.filter { it.parsedStatus() == ImpulseStatus.COOLING }
@@ -554,7 +547,7 @@ sealed interface KindBudgetUiState {
         }
 
         val budgetLimitCues: List<BudgetLimitCue>
-            get() = computeBudgetLimitCues(budgets) { spentForCategory(it) }
+            get() = computeBudgetLimitCues(budgets, monthProgressFraction) { spentForCategory(it) }
     }
 }
 
@@ -591,12 +584,6 @@ class KindBudgetViewModel(
     val defaultAccountId: StateFlow<String?> = _defaultAccountId.asStateFlow()
 
     private val processedRecurringKeys = mutableSetOf<String>()
-    private val inFlightTransactionSubmissions = mutableSetOf<String>()
-    private val transactionOperations = mutableMapOf<String, Pair<String, Long>>()
-    private val inFlightDebtPaymentSubmissions = mutableSetOf<String>()
-    private val debtPaymentOperations = mutableMapOf<String, String>()
-    private val inFlightCardPaymentSubmissions = mutableSetOf<String>()
-    private val cardPaymentOperations = mutableMapOf<String, String>()
 
     private val initialDisplayNameValue = initialDisplayName
     private val _syncAttempt = MutableStateFlow(0)
@@ -770,38 +757,34 @@ class KindBudgetViewModel(
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val accountSnapshots = _syncAttempt.flatMapLatest {
-        cashAccountRepository?.observeAccountsSnapshot(currentUserId)
-            ?: flow { emit(FinancialSnapshot(emptyList<CashAccount>(), true, false)) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        FinancialSnapshot(emptyList<CashAccount>(), true, false))
+    val cashAccounts: StateFlow<List<CashAccount>> = _syncAttempt.flatMapLatest {
+        cashAccountRepository?.observeAccounts(currentUserId) ?: flow { emit(emptyList()) }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList()
+    )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val scheduleSnapshots = _syncAttempt.flatMapLatest {
-        recurringRuleRepository?.observeRulesSnapshot(currentUserId)
-            ?: flow { emit(FinancialSnapshot(emptyList<RecurringRule>(), true, false)) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        FinancialSnapshot(emptyList<RecurringRule>(), true, false))
-
-    val cashAccounts: StateFlow<List<CashAccount>> = accountSnapshots.map { it.value }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
-    val recurringRules: StateFlow<List<RecurringRule>> = scheduleSnapshots.map { it.value }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+    val recurringRules: StateFlow<List<RecurringRule>> = _syncAttempt.flatMapLatest {
+        recurringRuleRepository?.observeRules(currentUserId) ?: flow { emit(emptyList()) }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList()
+    )
 
     init {
         ensureProfileSynced()
         refreshLocalAiStatus()
         observeAutoLogRecurringRules()
-        viewModelScope.launch { refreshSmartDropReceipts() }
     }
 
     private fun observeAutoLogRecurringRules() {
         if (recurringRuleRepository == null) return
         viewModelScope.launch {
-            scheduleSnapshots.collect { snapshot ->
-                if (FinancialSnapshot.status(snapshot) != FinancialSyncStatus.CONFIRMED || !repository.isSignedInAs(currentUserId)) return@collect
-                coachAppContext?.let { com.example.notifications.RecurringAutoLogScheduler.sync(it, snapshot.value) }
-                val dueRules = findDueAutoLogRules(snapshot.value)
+            recurringRules.collect { rules ->
+                val dueRules = findDueAutoLogRules(rules)
                 if (dueRules.isEmpty()) return@collect
                 var loggedCount = 0
                 for (rule in dueRules) {
@@ -816,14 +799,9 @@ class KindBudgetViewModel(
                             categoryId = rule.categoryId.ifBlank { "general" },
                             categoryName = rule.categoryName.ifBlank { "General" },
                             moodTag = MoodTag.ESSENTIAL,
-                            note = coachAppContext?.let { appContext ->
-                                appContext.getString(
-                                    R.string.notif_recurring_auto_note,
-                                    recurringCadenceShortLabel(appContext, rule.parsedCadence())
-                                )
-                            } ?: "Auto-logged on schedule (${rule.parsedCadence().shortLabel})",
+                            note = "Auto-logged on schedule (${rule.parsedCadence().shortLabel})",
                             entryType = rule.parsedEntryType(),
-                            occurredAtMillis = rule.nextDueAtMillis,
+                            occurredAtMillis = System.currentTimeMillis(),
                             accountId = rule.accountId.takeIf { it.isNotBlank() },
                             recurringRuleId = rule.id,
                             recurringPeriodKey = periodKey,
@@ -844,7 +822,7 @@ class KindBudgetViewModel(
                     }
                 }
                 if (loggedCount > 1) {
-                    emitToast(coachText(R.string.ui_recurring_auto_logged_count, "Scheduled items auto-logged on time: $loggedCount", loggedCount))
+                    emitToast("Auto-logged $loggedCount scheduled items on time.")
                 }
             }
         }
@@ -902,6 +880,7 @@ class KindBudgetViewModel(
                 val delta = repo.reconcileBalance(account.id, actualBalance)
                 val absDelta = kotlin.math.abs(delta)
                 if (logAdjustment && absDelta >= 0.01) {
+                    val isExpense = if (account.parsedType().isLiability) delta > 0.0 else delta < 0.0
                     logTransactionInternal(
                         title = "${account.name} Balance Check-In",
                         amount = absDelta,
@@ -909,7 +888,7 @@ class KindBudgetViewModel(
                         categoryName = "General",
                         moodTag = MoodTag.PLANNED,
                         note = "1-tap balance reconciliation adjustment",
-                        entryType = TransactionEntryType.TRANSFER, // a reconciliation is not known income or spending
+                        entryType = if (isExpense) TransactionEntryType.EXPENSE else TransactionEntryType.INCOME,
                         occurredAtMillis = System.currentTimeMillis(),
                         accountId = null // Balance already reconciled to exact figure
                     )
@@ -931,29 +910,10 @@ class KindBudgetViewModel(
     ) {
         val repo = cashAccountRepository ?: return
         if (amount <= 0.0) return
-        val submissionKey = listOf(currentUserId, fromLiquidAccount.id, toCreditCard.id, amount).joinToString("|")
-        if (!inFlightCardPaymentSubmissions.add(submissionKey)) return
-        val operationId = cardPaymentOperations.getOrPut(submissionKey) { java.util.UUID.randomUUID().toString() }
         viewModelScope.launch {
             try {
-                val transactionId = repo.recordCreditCardPayment(
-                    fromLiquidAccount.id,
-                    toCreditCard.id,
-                    amount,
-                    operationId,
-                    rewardTokens = TOKENS_DEBT_PAYMENT
-                )
-                cardPaymentOperations.remove(submissionKey)
-                recordUndo(
-                    label = "Card payment recorded",
-                    action = UndoAction.CardPaymentLogged(
-                        transactionId = transactionId,
-                        fromAccountId = fromLiquidAccount.id,
-                        toCreditCardId = toCreditCard.id,
-                        paymentAmount = amount,
-                        operationId = operationId
-                    )
-                )
+                repo.recordCreditCardPayment(fromLiquidAccount.id, toCreditCard.id, amount)
+                repository.awardTokens(currentUserId, TOKENS_DEBT_PAYMENT)
                 triggerCelebration(
                     title = "Card Payment Recorded!",
                     subtitle = "Moved $${"%.2f".format(amount)} from ${fromLiquidAccount.name} to ${toCreditCard.name}.",
@@ -963,8 +923,6 @@ class KindBudgetViewModel(
                 throw e
             } catch (e: Exception) {
                 showError(e)
-            } finally {
-                inFlightCardPaymentSubmissions.remove(submissionKey)
             }
         }
     }
@@ -998,7 +956,7 @@ class KindBudgetViewModel(
         accountId: String,
         cadence: RecurringCadence,
         nextDueAtMillis: Long,
-        autoLogEnabled: Boolean = false
+        autoLogEnabled: Boolean = true
     ) {
         val repo = recurringRuleRepository ?: return
         viewModelScope.launch {
@@ -1014,14 +972,7 @@ class KindBudgetViewModel(
                     nextDueAtMillis = nextDueAtMillis,
                     autoLogEnabled = autoLogEnabled
                 )
-                val scheduleToast = coachAppContext?.let { appContext ->
-                    appContext.getString(
-                        R.string.ui_recurring_scheduled,
-                        title.trim(),
-                        recurringCadenceShortLabel(appContext, cadence)
-                    )
-                } ?: "Scheduled ${title.trim()} (${cadence.shortLabel})."
-                emitToast(scheduleToast)
+                emitToast("Scheduled ${title.trim()} (${cadence.shortLabel}).")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1042,7 +993,7 @@ class KindBudgetViewModel(
                     categoryId = rule.categoryId.ifBlank { "general" },
                     categoryName = rule.categoryName.ifBlank { "General" },
                     moodTag = MoodTag.ESSENTIAL,
-                    note = coachText(R.string.ui_recurring_manual_note, "Logged from recurring schedule"),
+                    note = "Logged from recurring schedule",
                     entryType = rule.parsedEntryType(),
                     occurredAtMillis = System.currentTimeMillis(),
                     accountId = rule.accountId.takeIf { it.isNotBlank() },
@@ -1195,26 +1146,30 @@ class KindBudgetViewModel(
             combine(
                 repository.observeImpulseItems(currentUserId),
                 repository.observeReminders(currentUserId),
-                _debtStrategy
-            ) { impulses, reminders, strategy ->
-                Triple(impulses, reminders, strategy)
+                _debtStrategy,
+                cashAccountRepository?.observeAccountsSnapshot(currentUserId)
+                    ?: flow { emit(FinancialSnapshot(emptyList(), fromCache = false, pendingWrites = false)) },
+                recurringRuleRepository?.observeRulesSnapshot(currentUserId)
+                    ?: flow { emit(FinancialSnapshot(emptyList(), fromCache = false, pendingWrites = false)) }
+            ) { impulses, reminders, strategy, accountsSnap, schedulesSnap ->
+                AuxStreams(impulses, reminders, strategy, accountsSnap, schedulesSnap)
             }
-        ) { q, (impulses, reminders, strategy) ->
+        ) { q, aux ->
             KindBudgetUiState.Ready(
                 profile = q.profile.value ?: return@combine KindBudgetUiState.Loading,
                 budgets = q.budgets.value,
                 transactions = q.transactions.value,
                 savingsGoals = q.savings.value,
                 debts = q.debts.value,
-                impulseItems = impulses.value,
-                reminders = reminders.value,
-                debtStrategy = strategy,
-                syncStatus = FinancialSnapshot.status(q.profile, q.budgets, q.transactions, q.savings, q.debts, impulses, reminders)
+                impulseItems = aux.impulses.value,
+                reminders = aux.reminders.value,
+                debtStrategy = aux.strategy,
+                syncStatus = FinancialSnapshot.status(q.profile, q.budgets, q.transactions, q.savings, q.debts, aux.impulses, aux.reminders),
+                accounts = aux.accounts.value,
+                accountSyncStatus = FinancialSnapshot.status(aux.accounts),
+                schedules = aux.schedules.value,
+                scheduleSyncStatus = FinancialSnapshot.status(aux.schedules)
             ) as KindBudgetUiState
-        }.combine(accountSnapshots) { state, accounts ->
-            if (state is KindBudgetUiState.Ready) state.copy(accounts = accounts.value, accountSyncStatus = FinancialSnapshot.status(accounts)) else state
-        }.combine(scheduleSnapshots) { state, schedules ->
-            if (state is KindBudgetUiState.Ready) state.copy(schedules = schedules.value, scheduleSyncStatus = FinancialSnapshot.status(schedules)) else state
         }.combine(_appearanceOverrides) { state, overrides ->
             if (state is KindBudgetUiState.Ready) {
                 val p = state.profile
@@ -1415,34 +1370,25 @@ class KindBudgetViewModel(
         }
     }
 
-    private fun savingsAllocationGuard(ready: KindBudgetUiState.Ready): com.example.data.SavingsAllocationGuard =
-        com.example.data.SavingsAllocationGuard(requireNotNull(ready.cashPosition.availableCents),
-            ready.accounts, ready.savingsGoals, ready.profile, ready.debts, ready.reminders, ready.schedules)
-
     fun sweepUnspentRoomToSavings(goal: SavingsGoal, amount: Double) {
-        val ready = uiState.value as? KindBudgetUiState.Ready ?: return
-        val cents = runCatching { BudgetMoney.positiveCents(amount) }.getOrNull() ?: return
-        if (ready.cashPosition.purchaseFits(cents) != true) {
-            emitToast("Review available cash and commitments before recording a savings allocation.")
-            return
-        }
+        if (amount <= 0.0) return
         viewModelScope.launch {
             val previousFraction = goal.progressFraction()
             val newAmount = (goal.currentAmount + amount).coerceAtMost(10_000_000.0)
             val newFraction = if (goal.targetAmount > 0.0) (newAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f) else 0f
             val crossedMicro = SavingsMilestones.newlyCrossed(previousFraction, newFraction)
-            repository.contributeToSavingsGoal(currentUserId, goal, amount, allocationGuard = savingsAllocationGuard(ready))
+            repository.contributeToSavingsGoal(currentUserId, goal, amount)
                 .onSuccess {
                     val bonus = 30L + (crossedMicro?.bonusTokens ?: 0L)
                     repository.awardTokens(currentUserId, bonus)
                     recordUndo(
                         label = "Swept $${"%.2f".format(amount)} into ${goal.name}",
-                        action = UndoAction.SavingsContributed(goal = goal, amount = amount, requiresCashCheck = true),
+                        action = UndoAction.SavingsContributed(goal = goal, amount = amount),
                         showUndoToast = true
                     )
                     triggerCelebration(
                         title = "End-of-Month Savings Sweep!",
-                        subtitle = "Recorded an allocation to ${goal.name}; no money was transferred.",
+                        subtitle = "Swept $${"%.2f".format(amount)} of unspent room into ${goal.name}!",
                         tokens = bonus,
                         milestoneHighlight = true,
                         affirmation = "Turning leftover cushion into future peace is a massive win.",
@@ -1458,12 +1404,6 @@ class KindBudgetViewModel(
 
     fun rolloverSurplusToBucket(targetBucket: BudgetCategory, amount: Double) {
         if (amount <= 0.0) return
-        val ready = uiState.value as? KindBudgetUiState.Ready ?: return
-        val headroom = ready.profile.monthlyIncome - ready.budgets.sumOf { it.monthlyLimit }
-        if (!ready.confirmedEstimate || amount > headroom.coerceAtLeast(0.0)) {
-            emitToast("No unallocated monthly budget remains. Move room from another category instead.")
-            return
-        }
         val oldLimit = targetBucket.monthlyLimit
         val newLimit = (oldLimit + amount).coerceAtMost(1_000_000.0)
         viewModelScope.launch {
@@ -1569,7 +1509,7 @@ class KindBudgetViewModel(
                 _snackbarMessage.value = if (enabled) {
                     "Upcoming Radar bills are now reserved from Safe-to-Spend."
                 } else {
-                    "The monthly plan no longer reserves Radar bills. Cash estimates still protect known obligations."
+                    "Safe-to-Spend now shows your full unreserved balance."
                 }
             }.onFailure { showError(it) }
         }
@@ -1616,22 +1556,68 @@ class KindBudgetViewModel(
         }
     }
 
-    fun triggerFreshStartReset(newBaselineBudget: Double? = null) {
+    fun triggerFreshStartReset(
+        newBaselineBudget: Double? = null,
+        mode: FreshStartMode = FreshStartMode.ROUTINE_ONLY
+    ) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            repository.updatePreferences(
-                userId = currentUserId,
-                monthlyIncome = newBaselineBudget,
-                freshStartMillis = now
-            ).onSuccess {
-                repository.awardTokens(currentUserId, 20L)
-                triggerCelebration(
-                    title = "Fresh Start Activated!",
-                    subtitle = "A fresh start for your routine — your recorded spending and commitments stay intact.",
-                    tokens = 20L,
-                    milestoneHighlight = true,
-                    affirmation = "Starting fresh takes courage. Yesterday never disqualifies today."
+            val ready = uiState.value as? KindBudgetUiState.Ready
+            val previousFreshStart = ready?.profile?.freshStartMillis ?: 0L
+            val sameDayAsPrevious = previousFreshStart > 0L && run {
+                val prevCal = Calendar.getInstance().apply { timeInMillis = previousFreshStart }
+                val nowCal = Calendar.getInstance().apply { timeInMillis = now }
+                prevCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
+                    prevCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR)
+            }
+            val result = when (mode) {
+                FreshStartMode.ROUTINE_ONLY -> repository.updatePreferences(
+                    userId = currentUserId,
+                    monthlyIncome = newBaselineBudget,
+                    freshStartMillis = now,
+                    freshStartResetsNumbers = false
                 )
+                FreshStartMode.RESET_MONTH_CYCLE -> repository.updatePreferences(
+                    userId = currentUserId,
+                    monthlyIncome = newBaselineBudget,
+                    freshStartMillis = now,
+                    freshStartResetsNumbers = true
+                )
+                FreshStartMode.RESET_ALL_NUMBERS -> repository.resetAllFinancialNumbers(
+                    userId = currentUserId,
+                    nowMillis = now,
+                    newBaselineBudget = newBaselineBudget
+                ).onSuccess {
+                    _undoStack.value = emptyList()
+                    _redoStack.value = emptyList()
+                }
+            }
+            result.onSuccess {
+                val tokensToAward = if (sameDayAsPrevious) 0L else 20L
+                if (tokensToAward > 0L) {
+                    repository.awardTokens(currentUserId, tokensToAward)
+                }
+                val profile = (uiState.value as? KindBudgetUiState.Ready)?.profile
+                val subtitle = when (mode) {
+                    FreshStartMode.ROUTINE_ONLY -> if (newBaselineBudget != null) {
+                        "Routine restarted from today and fallback budget updated. Existing spending and bills stay in your totals."
+                    } else {
+                        "Routine restarted from today. Existing spending and commitments remain safely in your monthly totals."
+                    }
+                    FreshStartMode.RESET_MONTH_CYCLE -> "This month's spending, category bars, and Safe-to-Spend pace reset to $0 from now — past logs stay safely in History."
+                    FreshStartMode.RESET_ALL_NUMBERS -> "All financial numbers reset to $0 for a clean slate. Your categories and preferences were kept."
+                }
+                if (profile != null && profile.showRewardFeedback && !profile.lowStimMode) {
+                    triggerCelebration(
+                        title = "Fresh Start Activated!",
+                        subtitle = subtitle,
+                        tokens = tokensToAward,
+                        milestoneHighlight = tokensToAward > 0L,
+                        affirmation = "Starting fresh takes courage. Yesterday never disqualifies today."
+                    )
+                } else {
+                    emitToast(subtitle)
+                }
             }.onFailure { showError(it) }
         }
     }
@@ -1641,7 +1627,7 @@ class KindBudgetViewModel(
         dyslexiaSpacing: Boolean,
         lowStimMode: Boolean,
         monthlyIncome: Double,
-        incomeBaselineMonthly: Double,
+        incomeBaselineMonthly: Double = 0.0,
         paydayCadence: PaydayCadence,
         defaultCoolingHours: Long,
         loadStarterBuckets: Boolean,
@@ -1674,7 +1660,7 @@ class KindBudgetViewModel(
                 if (loadStarterBuckets) {
                     val state = uiState.value as? KindBudgetUiState.Ready
                     if (state == null || state.budgets.isEmpty()) {
-                        repository.seedCalmStarterBuckets(currentUserId).onFailure { showError(it) }
+                        repository.seedCalmStarterBuckets(currentUserId)
                     }
                 }
                 if (!starterJarName.isNullOrBlank() && starterJarTarget > 0.0) {
@@ -1858,40 +1844,21 @@ class KindBudgetViewModel(
         occurredAtMillis: Long = System.currentTimeMillis(),
         accountId: String? = null
     ) {
-        // Prevent a rapid double tap from becoming two independent random-ID ledger writes.
-        // An intentional repeat remains possible as soon as the first submission finishes.
-        val dayKey = java.time.Instant.ofEpochMilli(occurredAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis())
-            .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-        val submissionKey = listOf(
-            currentUserId, title.trim().lowercase(java.util.Locale.ROOT), runCatching { BudgetMoney.positiveCents(amount) }.getOrDefault(-1L),
-            categoryId, categoryName.trim().lowercase(java.util.Locale.ROOT), moodTag.name, note.orEmpty(),
-            entryType.name, isPreTaxIncome, isTaxDeductible, taxCategory.orEmpty(), dayKey, accountId.orEmpty()
-        ).joinToString("|")
-        val operation = transactionOperations.getOrPut(submissionKey) {
-            UUID.randomUUID().toString() to (occurredAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis())
-        }
-        if (!inFlightTransactionSubmissions.add(submissionKey)) return
         viewModelScope.launch {
-            try {
-                val saved = logTransactionInternal(
-                    title = title,
-                    amount = amount,
-                    categoryId = categoryId,
-                    categoryName = categoryName,
-                    moodTag = moodTag,
-                    note = note,
-                    entryType = entryType,
-                    isPreTaxIncome = isPreTaxIncome,
-                    isTaxDeductible = isTaxDeductible,
-                    taxCategory = taxCategory,
-                    occurredAtMillis = operation.second,
-                    accountId = accountId,
-                    operationId = operation.first
-                )
-                if (saved) transactionOperations.remove(submissionKey)
-            } finally {
-                inFlightTransactionSubmissions.remove(submissionKey)
-            }
+            logTransactionInternal(
+                title = title,
+                amount = amount,
+                categoryId = categoryId,
+                categoryName = categoryName,
+                moodTag = moodTag,
+                note = note,
+                entryType = entryType,
+                isPreTaxIncome = isPreTaxIncome,
+                isTaxDeductible = isTaxDeductible,
+                taxCategory = taxCategory,
+                occurredAtMillis = occurredAtMillis,
+                accountId = accountId
+            )
         }
     }
 
@@ -1912,8 +1879,7 @@ class KindBudgetViewModel(
         recurringPeriodKey: String? = null,
         recurringNextDueAtMillis: Long? = null,
         recurringExpectedDueAtMillis: Long? = null,
-        silentFailure: Boolean = false,
-        operationId: String? = null
+        silentFailure: Boolean = false
     ): Boolean {
         val ready = uiState.value as? KindBudgetUiState.Ready
         val safeOccurredAt = occurredAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
@@ -1935,11 +1901,10 @@ class KindBudgetViewModel(
             recurringRuleId = recurringRuleId,
             recurringPeriodKey = recurringPeriodKey,
             recurringNextDueAtMillis = recurringNextDueAtMillis,
-            recurringExpectedDueAtMillis = recurringExpectedDueAtMillis,
-            operationId = operationId,
-            rewardTokens = TOKENS_LOG_TRANSACTION
+            recurringExpectedDueAtMillis = recurringExpectedDueAtMillis
         ).onSuccess { newId ->
             succeeded = true
+            repository.awardTokens(currentUserId, TOKENS_LOG_TRANSACTION)
             val snapshot = SpendTransaction(
                 id = newId,
                 userId = currentUserId,
@@ -1996,7 +1961,7 @@ class KindBudgetViewModel(
                 TransactionEntryType.INCOME -> {
                     val taxNote = if (isPreTaxIncome && ready?.profile?.taxAwareEnabled == true) {
                         val pct = ready.profile.taxSetAsidePercent
-                        val reserve = BudgetMoney.dollars(BudgetMoney.reserve(BudgetMoney.cents(amount), pct))
+                        val reserve = amount * (pct / 100.0)
                         " ($${"%.2f".format(reserve)} reserved for taxes at ${"%.0f".format(pct)}%)"
                     } else ""
                     "Income Logged!" to "+$${"%.2f".format(amount)} added to your month$taxNote."
@@ -2037,7 +2002,6 @@ class KindBudgetViewModel(
     }
 
     fun duplicateTransaction(tx: SpendTransaction) {
-        if (tx.isLinkedPayment()) { emitToast("Record a new payment from its account or debt."); return }
         logTransaction(
             title = tx.title,
             amount = tx.amount,
@@ -2054,7 +2018,6 @@ class KindBudgetViewModel(
     }
 
     fun logRefundForTransaction(tx: SpendTransaction) {
-        if (tx.isLinkedPayment() || tx.parsedEntryType() != TransactionEntryType.EXPENSE) return
         val cleanTitle = if (tx.title.startsWith("Refund:", ignoreCase = true)) {
             tx.title
         } else {
@@ -2071,8 +2034,7 @@ class KindBudgetViewModel(
             isPreTaxIncome = false,
             isTaxDeductible = false,
             taxCategory = null,
-            occurredAtMillis = System.currentTimeMillis(),
-            accountId = tx.accountId
+            occurredAtMillis = System.currentTimeMillis()
         )
     }
 
@@ -2145,52 +2107,53 @@ class KindBudgetViewModel(
     ) {
         val validSplits = splits.filter { it.amount > 0.0 }
         if (validSplits.isEmpty()) return
-        val now = System.currentTimeMillis()
-        val operationId = java.util.UUID.randomUUID().toString()
-        val inputs = validSplits.mapIndexed { idx, split ->
-            val splitTitle = if (validSplits.size > 1) {
-                "${merchant.trim().take(55)} (${split.categoryName.take(18)})"
-            } else {
-                merchant.trim()
-            }
-            val splitNote = buildString {
-                if (!note.isNullOrBlank()) append(note.trim())
-                if (validSplits.size > 1) {
-                    if (isNotEmpty()) append(" • ")
-                    append("Split ${idx + 1}/${validSplits.size}")
-                }
-            }.ifBlank { null }
-            com.example.data.TransactionBatchInput(
-                title = splitTitle,
-                amount = split.amount,
-                categoryId = split.categoryId,
-                categoryName = split.categoryName,
-                moodTag = moodTag,
-                note = splitNote,
-                occurredAtMillis = now
-            )
-        }
         viewModelScope.launch {
-            val tokens = TOKENS_LOG_TRANSACTION * inputs.size
-            repository.addTransactionBatch(
-                userId = currentUserId,
-                items = inputs,
-                operationId = operationId,
-                rewardTokens = tokens
-            ).onSuccess { ids ->
-                val created = ids.zip(inputs).map { (newId, input) ->
-                    newId to SpendTransaction(
+            val created = mutableListOf<Pair<String, SpendTransaction>>()
+            var firstError: Throwable? = null
+            validSplits.forEachIndexed { idx, split ->
+                val splitTitle = if (validSplits.size > 1) {
+                    "${merchant.trim().take(55)} (${split.categoryName.take(18)})"
+                } else {
+                    merchant.trim()
+                }
+                val splitNote = buildString {
+                    if (!note.isNullOrBlank()) append(note.trim())
+                    if (validSplits.size > 1) {
+                        if (isNotEmpty()) append(" • ")
+                        append("Split ${idx + 1}/${validSplits.size}")
+                    }
+                }.ifBlank { null }
+                val now = System.currentTimeMillis()
+                val res = repository.addTransaction(
+                    userId = currentUserId,
+                    title = splitTitle,
+                    amount = split.amount,
+                    categoryId = split.categoryId,
+                    categoryName = split.categoryName,
+                    moodTag = moodTag,
+                    note = splitNote,
+                    occurredAtMillis = now
+                )
+                if (res.isSuccess) {
+                    val newId = res.getOrThrow()
+                    created += newId to SpendTransaction(
                         id = newId,
                         userId = currentUserId,
-                        title = input.title,
-                        amount = input.amount,
-                        categoryId = input.categoryId,
-                        categoryName = input.categoryName,
+                        title = splitTitle,
+                        amount = split.amount,
+                        categoryId = split.categoryId,
+                        categoryName = split.categoryName,
                         moodTag = moodTag.name,
-                        note = input.note,
-                        occurredAtMillis = input.occurredAtMillis
+                        note = splitNote,
+                        occurredAtMillis = now
                     )
+                } else if (firstError == null) {
+                    firstError = res.exceptionOrNull()
                 }
+            }
+            if (created.isNotEmpty()) {
+                val tokens = TOKENS_LOG_TRANSACTION * created.size
+                repository.awardTokens(currentUserId, tokens)
                 recordUndo(
                     label = "Logged ${created.size} split ${if (created.size == 1) "entry" else "entries"} for $merchant",
                     action = UndoAction.TransactionsBatchCreated(created)
@@ -2200,7 +2163,9 @@ class KindBudgetViewModel(
                     subtitle = "Sorted into ${created.size} ${if (created.size == 1) "bucket" else "buckets"} automatically.",
                     tokens = tokens
                 )
-            }.onFailure { showError(it) }
+            } else {
+                firstError?.let { showError(it) }
+            }
         }
     }
 
@@ -2210,13 +2175,13 @@ class KindBudgetViewModel(
         viewModelScope.launch {
             repository.deleteTransaction(currentUserId, transactionId)
                 .onSuccess {
-                    if (snapshot != null && !snapshot.isLinkedPayment()) {
+                    if (snapshot != null) {
                         recordUndo(
                             label = "Deleted ${snapshot.title} ($${"%.2f".format(snapshot.amount)})",
                             action = UndoAction.TransactionDeleted(snapshot = snapshot)
                         )
                     } else {
-                        emitToast(if (snapshot?.isLinkedPayment() == true) "Payment reversed and linked balances updated." else "Entry deleted.")
+                        emitToast("Entry deleted.")
                     }
                 }
                 .onFailure { showError(it) }
@@ -2225,11 +2190,10 @@ class KindBudgetViewModel(
 
     fun bulkDeleteTransactions(transactions: List<SpendTransaction>) {
         if (transactions.isEmpty()) return
-        if (transactions.any { it.isLinkedPayment() }) emitToast("Reverse linked payments individually to keep both balances consistent.")
         viewModelScope.launch {
             val deleted = mutableListOf<SpendTransaction>()
             var firstError: Throwable? = null
-            transactions.filterNot { it.isLinkedPayment() }.forEach { tx ->
+            transactions.forEach { tx ->
                 val res = repository.deleteTransaction(currentUserId, tx.id)
                 if (res.isSuccess) deleted += tx else if (firstError == null) firstError = res.exceptionOrNull()
             }
@@ -2540,14 +2504,9 @@ class KindBudgetViewModel(
         fromAccountId: String? = null,
         budgetCategoryId: String? = null,
         budgetCategoryName: String? = null,
-        balanceReductionAmount: Double = paymentAmount
+        balanceReductionAmount: Double? = null
     ) {
-        val submissionKey = listOf(currentUserId, debt.id, paymentAmount, balanceReductionAmount,
-            fromAccountId.orEmpty(), budgetCategoryId.orEmpty(), budgetCategoryName.orEmpty()).joinToString("|")
-        if (!inFlightDebtPaymentSubmissions.add(submissionKey)) return
-        val operationId = debtPaymentOperations.getOrPut(submissionKey) { java.util.UUID.randomUUID().toString() }
         viewModelScope.launch {
-            try {
             repository.logDebtPayment(
                 userId = currentUserId,
                 debt = debt,
@@ -2555,15 +2514,12 @@ class KindBudgetViewModel(
                 fromAccountId = fromAccountId,
                 budgetCategoryId = budgetCategoryId,
                 budgetCategoryName = budgetCategoryName,
-                balanceReductionAmount = balanceReductionAmount,
-                operationId = operationId,
-                rewardTokens = TOKENS_DEBT_PAYMENT,
-                paidOffBonusTokens = 100L
+                balanceReductionAmount = balanceReductionAmount
             )
                 .onSuccess { outcome ->
-                    debtPaymentOperations.remove(submissionKey)
                     val paidOff = outcome.paidOff
                     val tokens = if (paidOff) TOKENS_DEBT_PAYMENT + 100L else TOKENS_DEBT_PAYMENT
+                    repository.awardTokens(currentUserId, tokens)
                     recordUndo(
                         label = "Logged $${"%.2f".format(paymentAmount)} payment on ${debt.name}",
                         action = UndoAction.DebtPaymentLogged(
@@ -2573,8 +2529,8 @@ class KindBudgetViewModel(
                             budgetCategoryId = budgetCategoryId,
                             budgetCategoryName = budgetCategoryName,
                             createdTransactionId = outcome.createdTransactionId,
-                            balanceReductionAmount = balanceReductionAmount,
-                            operationId = operationId
+                            previousLastPaidMonthKey = outcome.previousLastPaidMonthKey,
+                            balanceReductionAmount = outcome.balanceReductionAmount
                         )
                     )
                     triggerCelebration(
@@ -2586,15 +2542,24 @@ class KindBudgetViewModel(
                     )
                 }
                 .onFailure { showError(it) }
-            } finally {
-                inFlightDebtPaymentSubmissions.remove(submissionKey)
-            }
         }
     }
 
-    fun recordDebtStatement(debt: DebtItem, closedDay: Long, dueDay: Long, minimum: Double) {
+    fun recordDebtStatement(
+        debt: DebtItem,
+        statementClosedEpochDay: Long,
+        statementDueEpochDay: Long,
+        minimumPayment: Double
+    ) {
         viewModelScope.launch {
-            repository.recordDebtStatement(currentUserId, debt, closedDay, dueDay, minimum)
+            repository.recordDebtStatement(
+                userId = currentUserId,
+                debt = debt,
+                statementClosedEpochDay = statementClosedEpochDay,
+                statementDueEpochDay = statementDueEpochDay,
+                minimumPayment = minimumPayment
+            )
+                .onSuccess { emitToast("Updated statement dates for ${debt.name}.") }
                 .onFailure { showError(it) }
         }
     }
@@ -2673,27 +2638,29 @@ class KindBudgetViewModel(
 
     fun resistImpulsePurchase(item: ImpulseItem, optionalSavingsGoal: SavingsGoal? = null) {
         viewModelScope.launch {
-            val ready = uiState.value as? KindBudgetUiState.Ready
-            val canAllocate = optionalSavingsGoal == null || (ready?.confirmedEstimate == true &&
-                runCatching { ready.cashPosition.purchaseFits(BudgetMoney.positiveCents(item.estimatedPrice)) }.getOrNull() == true)
-            val allocation = optionalSavingsGoal?.takeIf { canAllocate }
-            if (optionalSavingsGoal != null && allocation == null) {
-                emitToast(coachText(
-                    R.string.ui_impulse_allocation_unconfirmed,
-                    "Purchase can be skipped, but available cash is not confirmed; no savings allocation will be recorded."
-                ))
-            }
-            repository.resolveImpulseItem(currentUserId, item.id, ImpulseStatus.RESISTED, allocation?.id,
-                allocation?.let { savingsAllocationGuard(requireNotNull(ready)) })
-                .onSuccess { milestone ->
+            repository.resolveImpulseItem(currentUserId, item.id, ImpulseStatus.RESISTED)
+                .onSuccess {
                     var totalTokens = TOKENS_RESIST_IMPULSE
                     var rolledAffirmation: String? = null
-                    if (allocation != null) {
-                        if (milestone > 0L) totalTokens += 50L
-                        rolledAffirmation = coachText(
-                            R.string.ui_impulse_allocation_affirmation,
-                            "Turning a paused purchase into an intentional allocation."
-                        )
+                    if (optionalSavingsGoal != null) {
+                        val oldFrac = optionalSavingsGoal.progressFraction()
+                        val newFrac = if (optionalSavingsGoal.targetAmount > 0.0) {
+                            ((optionalSavingsGoal.currentAmount + item.estimatedPrice) / optionalSavingsGoal.targetAmount)
+                                .toFloat().coerceIn(0f, 1f)
+                        } else 0f
+                        val micro = SavingsMilestones.newlyCrossed(oldFrac, newFrac)
+                        val milestone = repository.contributeToSavingsGoal(
+                            currentUserId,
+                            optionalSavingsGoal,
+                            item.estimatedPrice
+                        ).getOrNull() ?: 0L
+                        if (milestone > 0L) {
+                            totalTokens += 50L
+                        } else if (micro != null) {
+                            totalTokens += micro.bonusTokens
+                        }
+                        rolledAffirmation = micro?.affirmation
+                            ?: "Turning a paused impulse into savings is a quiet superpower."
                     }
                     repository.awardTokens(
                         userId = currentUserId,
@@ -2702,10 +2669,10 @@ class KindBudgetViewModel(
                     )
                     triggerCelebration(
                         title = "Impulse Shield Victory!",
-                        subtitle = if (allocation != null) {
-                            coachText(R.string.ui_impulse_allocation_recorded, "Recorded an allocation to ${allocation.name}. No money was transferred.", allocation.name)
+                        subtitle = if (optionalSavingsGoal != null) {
+                            "Saved $${"%.2f".format(item.estimatedPrice)} & rolled it into ${optionalSavingsGoal.name}!"
                         } else {
-                            coachText(R.string.ui_impulse_expense_avoided, "Purchase skipped — an estimated expense avoided, not a deposit.")
+                            "You kept $${"%.2f".format(item.estimatedPrice)} in your pocket!"
                         },
                         tokens = totalTokens,
                         milestoneHighlight = true,
@@ -2713,7 +2680,7 @@ class KindBudgetViewModel(
                         animationOverride = RewardAnimation.CONFETTI_BLOOM,
                         kind = CelebrationKind.SAVINGS,
                         microReward = true,
-                        badgeLabel = "Purchase paused"
+                        badgeLabel = "+$${"%.0f".format(item.estimatedPrice)} saved"
                     )
                 }
                 .onFailure { showError(it) }
@@ -2722,22 +2689,29 @@ class KindBudgetViewModel(
 
     fun proceedToBuyImpulse(item: ImpulseItem) {
         viewModelScope.launch {
-            val state = uiState.value as? KindBudgetUiState.Ready
-            val matchedCategory = state?.budgets?.firstOrNull { it.name.equals(item.categoryName, ignoreCase = true) }
-            repository.addTransaction(
-                userId = currentUserId,
-                title = item.itemName,
-                amount = item.estimatedPrice,
-                categoryId = matchedCategory?.id ?: "general",
-                categoryName = matchedCategory?.name ?: item.categoryName,
-                moodTag = MoodTag.PLANNED,
-                note = "Thought through via Impulse Shield",
-                accountId = state?.accounts?.singleOrNull { it.id == _defaultAccountId.value && it.parsedType().isLiquidSpendingCash }?.id,
-                impulsePurchaseId = item.id
-            ).onSuccess {
-                repository.awardTokens(currentUserId, 10L)
-                triggerCelebration("Mindful Purchase Logged", "You waited, reflected, and logged it consciously.", 10L)
-            }.onFailure { showError(it) }
+            repository.resolveImpulseItem(currentUserId, item.id, ImpulseStatus.PURCHASED)
+                .onSuccess {
+                    val state = uiState.value as? KindBudgetUiState.Ready
+                    val matchedCategory = state?.budgets?.firstOrNull {
+                        it.name.equals(item.categoryName, ignoreCase = true)
+                    }
+                    repository.addTransaction(
+                        userId = currentUserId,
+                        title = item.itemName,
+                        amount = item.estimatedPrice,
+                        categoryId = matchedCategory?.id ?: "general",
+                        categoryName = matchedCategory?.name ?: item.categoryName,
+                        moodTag = MoodTag.PLANNED,
+                        note = "Thought through via Impulse Shield"
+                    )
+                    repository.awardTokens(currentUserId, 10L)
+                    triggerCelebration(
+                        title = "Mindful Purchase Logged",
+                        subtitle = "You waited, reflected, and logged it consciously.",
+                        tokens = 10L
+                    )
+                }
+                .onFailure { showError(it) }
         }
     }
 
@@ -2855,52 +2829,48 @@ class KindBudgetViewModel(
 
     fun logBrainDumpDrafts(drafts: List<ParsedSpendDraft>) {
         val state = uiState.value as? KindBudgetUiState.Ready ?: return
-        val reviewState = _brainDumpState.value as? BrainDumpUiState.Parsed ?: return
-        if (drafts.isEmpty()) return
-        if (drafts.size > 100) {
-            emitToast("Review at most 100 brain-dump entries at once.")
-            return
-        }
-        _brainDumpState.value = BrainDumpUiState.Saving
+        if (drafts.isEmpty() || _brainDumpState.value is BrainDumpUiState.Saving) return
         viewModelScope.launch {
-            val occurredAt = reviewState.createdAtMillis
-            val inputs = drafts.map { draft ->
+            _brainDumpState.value = BrainDumpUiState.Saving
+            val created = mutableListOf<Pair<String, SpendTransaction>>()
+            var firstError: Throwable? = null
+            drafts.forEach { draft ->
                 val matched = state.budgets.firstOrNull {
                     it.name.equals(draft.categoryName, ignoreCase = true)
                 }
-                com.example.data.TransactionBatchInput(
+                val now = System.currentTimeMillis()
+                val catId = matched?.id ?: "general"
+                val catName = matched?.name ?: draft.categoryName
+                val result = repository.addTransaction(
+                    userId = currentUserId,
                     title = draft.title,
                     amount = draft.amount,
-                    categoryId = matched?.id ?: "general",
-                    categoryName = matched?.name ?: draft.categoryName,
+                    categoryId = catId,
+                    categoryName = catName,
                     moodTag = draft.moodTag,
                     note = draft.note,
-                    occurredAtMillis = occurredAt
+                    occurredAtMillis = now
                 )
-            }
-            val tokens = TOKENS_LOG_TRANSACTION * drafts.size
-            val result = repository.addTransactionBatch(
-                userId = currentUserId,
-                items = inputs,
-                operationId = reviewState.batchId,
-                rewardTokens = tokens
-            )
-            result.onSuccess { ids ->
-                val created = ids.mapIndexed { index, newId ->
-                    val draft = drafts[index]
-                    val input = inputs[index]
-                    newId to SpendTransaction(
+                if (result.isSuccess) {
+                    val newId = result.getOrThrow()
+                    created += newId to SpendTransaction(
                         id = newId,
                         userId = currentUserId,
-                        title = input.title,
-                        amount = input.amount,
-                        categoryId = input.categoryId,
-                        categoryName = input.categoryName,
+                        title = draft.title,
+                        amount = draft.amount,
+                        categoryId = catId,
+                        categoryName = catName,
                         moodTag = draft.moodTag.name,
                         note = draft.note,
-                        occurredAtMillis = occurredAt
+                        occurredAtMillis = now
                     )
+                } else if (firstError == null) {
+                    firstError = result.exceptionOrNull()
                 }
+            }
+            if (created.isNotEmpty()) {
+                val tokens = TOKENS_LOG_TRANSACTION * created.size
+                repository.awardTokens(currentUserId, tokens)
                 recordUndo(
                     label = "VoiceDump logged ${created.size} ${if (created.size == 1) "spend" else "spends"}",
                     action = UndoAction.TransactionsBatchCreated(created)
@@ -2912,14 +2882,11 @@ class KindBudgetViewModel(
                     affirmation = "Offloading mental clutter counts as real executive-function care."
                 )
                 _brainDumpState.value = BrainDumpUiState.Completed
-            }.onFailure { error ->
-                _brainDumpState.value = BrainDumpUiState.Parsed(
-                    cleanedTranscript = reviewState.cleanedTranscript,
-                    drafts = drafts,
-                    batchId = reviewState.batchId,
-                    createdAtMillis = reviewState.createdAtMillis
-                )
-                showError(error)
+            } else {
+                val msg = firstError?.localizedMessage
+                    ?: "Couldn't save those items right now. Please check your connection and try again."
+                _brainDumpState.value = BrainDumpUiState.Error(msg)
+                emitToast(msg)
             }
         }
     }
@@ -3644,7 +3611,7 @@ class KindBudgetViewModel(
             }
             val essentialsBucket = state?.budgets?.firstOrNull { bucket ->
                 val lower = bucket.name.lowercase()
-                "essential" in lower || "essentiel" in lower || "bill" in lower || "facture" in lower || "home" in lower || "util" in lower
+                "essential" in lower || "bill" in lower || "home" in lower || "util" in lower
             } ?: state?.budgets?.firstOrNull()
             repository.handleBill(currentUserId, reminder, logAsExpense,
                 essentialsBucket?.id ?: "general", essentialsBucket?.name ?: "Essentials & Bills")
@@ -3701,14 +3668,12 @@ class KindBudgetViewModel(
     }
 
     fun resetSmartDrop() {
-        if (_smartDropState.value is SmartDropUiState.Applying) return
         smartDropJob?.cancel()
         smartDropJob = null
         _smartDropState.value = SmartDropUiState.Idle
     }
 
     fun cancelSmartDrop() {
-        if (_smartDropState.value is SmartDropUiState.Applying) return
         smartDropJob?.cancel()
         smartDropJob = null
         _smartDropState.value = SmartDropUiState.Idle
@@ -3727,7 +3692,6 @@ class KindBudgetViewModel(
             uris.size == 1 -> "Dropped file"
             else -> "Shared text"
         }
-        if (_smartDropState.value is SmartDropUiState.Applying) return
         smartDropJob?.cancel()
         smartDropJob = viewModelScope.launch {
             _smartDropState.value = SmartDropUiState.Analyzing("Preparing your drop privately on-device...", hint)
@@ -3758,7 +3722,6 @@ class KindBudgetViewModel(
     }
 
     fun analyzeSmartDropBitmap(bitmap: Bitmap) {
-        if (_smartDropState.value is SmartDropUiState.Applying) return
         val state = uiState.value as? KindBudgetUiState.Ready ?: return
         smartDropJob?.cancel()
         smartDropJob = viewModelScope.launch {
@@ -3786,7 +3749,6 @@ class KindBudgetViewModel(
     }
 
     fun analyzeSmartDropText(rawText: String) {
-        if (_smartDropState.value is SmartDropUiState.Applying) return
         val state = uiState.value as? KindBudgetUiState.Ready ?: return
         smartDropJob?.cancel()
         smartDropJob = viewModelScope.launch {
@@ -3828,15 +3790,7 @@ class KindBudgetViewModel(
             )
             return
         }
-        if (state.syncStatus == FinancialSyncStatus.CONFIRMED && _smartDropAutoApply.value && payload.canAutoApplyShortPastedNote() && plan.totalDiscoveredCount == 1 && plan.selectedCount == 1 &&
-            Regex("""(?i)^\s*(log|record|spent|paid|bought|dépensé|payé|acheté)\b""").containsMatchIn(payload.combinedText) &&
-            plan.expenses.singleOrNull()?.let { draft ->
-                Regex("""(?<![\d.,])\d+(?:[.,]\d{1,2})?(?![\d.,])""").findAll(payload.combinedText).any { number ->
-                    number.value.replace(',', '.').toDoubleOrNull()?.let { value -> value == draft.amount } == true
-                }
-            } == true &&
-            plan.expenses.count { it.selected } == 1 &&
-            plan.expenses.filter { it.selected }.all { it.entryType == TransactionEntryType.EXPENSE && !it.isLikelyDuplicate }) {
+        if (_smartDropAutoApply.value && payload.canAutoApplyShortPastedNote() && plan.selectedCount > 0) {
             commitSmartDropPlanInternal(plan, state)
         } else {
             _smartDropState.value = SmartDropUiState.ReviewReady(plan)
@@ -3850,66 +3804,301 @@ class KindBudgetViewModel(
 
     fun applySmartDropPlan(plan: SmartDropPlan) {
         val state = uiState.value as? KindBudgetUiState.Ready ?: return
-        if (plan.selectedCount == 0 || _smartDropState.value !is SmartDropUiState.ReviewReady) return
-        _smartDropState.value = SmartDropUiState.Applying(plan.selectedCount)
+        if (plan.selectedCount == 0) return
         smartDropJob?.cancel()
         smartDropJob = viewModelScope.launch {
             commitSmartDropPlanInternal(plan, state)
         }
     }
 
-    private suspend fun refreshSmartDropReceipts() {
-        try {
-            val remote = repository.smartDropReceiptHistory(currentUserId)
-            val legacy = _smartDropHistory.value.filterNot { it.atomicReceipt }
-            _smartDropHistory.value = (remote + legacy).sortedByDescending { it.appliedAtMillis }.take(12)
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { Log.w(TAG, "Receipt history unavailable; keeping local history", e) }
-    }
-
-    private suspend fun commitSmartDropPlanInternal(plan: SmartDropPlan, state: KindBudgetUiState.Ready) {
+    private suspend fun commitSmartDropPlanInternal(
+        plan: SmartDropPlan,
+        state: KindBudgetUiState.Ready
+    ) {
         _smartDropState.value = SmartDropUiState.Applying(plan.selectedCount)
-        try {
-            require(state.syncStatus == FinancialSyncStatus.CONFIRMED) { "Sync your records before importing." }
-            val applied = repository.applySmartDropAtomic(currentUserId, plan, state.budgets, state.savingsGoals,
-                state.debts, state.profile.incomeBaselineMonthly)
-            _smartDropHistory.value = (listOf(applied.record) + _smartDropHistory.value.filterNot { it.id == applied.record.id }).take(12)
-            smartDropHistoryStore?.recordBatch(currentUserId, applied.record)
-            _smartDropState.value = SmartDropUiState.Completed(plan, applied.summary)
-            triggerCelebration(title = "Smart Drop saved", subtitle = applied.summary.buildBreakdownLine(), tokens = 0L)
-            refreshSmartDropReceipts()
-        } catch (e: CancellationException) {
-            // Firestore may finish after local cancellation. The receipt is checked at next launch.
-            throw e
-        } catch (e: Exception) {
-            // Keep the same operation ID on a retry. Never start a second import because an ACK was lost.
-            _smartDropState.value = SmartDropUiState.ReviewReady(plan)
-            refreshSmartDropReceipts()
-            emitToast("Import not confirmed. Retry this same review or check recent imports before repeating it.")
-            Log.w(TAG, "Smart Drop import not confirmed", e)
+        var bucketsCreated = 0
+        var expensesAdded = 0
+        var billsAdded = 0
+        var savingsUpdated = 0
+        var debtsUpdated = 0
+        var incomeUpdated = false
+        var firstError: Throwable? = null
+        var failedOperations = 0
+
+        fun noteFailure(error: Throwable?) {
+            failedOperations++
+            if (firstError == null) firstError = error
+        }
+
+        val availableBuckets = state.budgets.toMutableList()
+        val unavailableBucketNames = mutableSetOf<String>()
+        val createdBucketIds = mutableListOf<String>()
+        val createdTransactionIds = mutableListOf<String>()
+        val createdReminderIds = mutableListOf<String>()
+        val createdSavingsGoalIds = mutableListOf<String>()
+        val createdDebtIds = mutableListOf<String>()
+        val savingsDepositDeltas = mutableListOf<SmartDropDeltaRecord>()
+        val debtPaymentDeltas = mutableListOf<SmartDropDeltaRecord>()
+        var previousMonthlyIncome: Double? = null
+
+        val bucketPaletteCycle = listOf("sage", "honey", "lavender", "terracotta")
+
+        // 1. Create any newly suggested budget buckets first
+        plan.suggestedBuckets.filter { it.selected }.forEachIndexed { idx, draft ->
+            val exists = availableBuckets.any { it.name.equals(draft.name, ignoreCase = true) }
+            if (!exists) {
+                val colorKey = bucketPaletteCycle[idx % bucketPaletteCycle.size]
+                val res = repository.addBudgetCategory(
+                    userId = currentUserId,
+                    name = draft.name,
+                    iconKey = draft.iconKey,
+                    colorKey = colorKey,
+                    monthlyLimit = draft.monthlyLimit
+                )
+                val createdId = res.getOrNull()
+                if (createdId != null) {
+                    bucketsCreated++
+                    createdBucketIds.add(createdId)
+                    availableBuckets += BudgetCategory(
+                        id = createdId,
+                        userId = currentUserId,
+                        name = draft.name,
+                        iconKey = draft.iconKey,
+                        colorKey = colorKey,
+                        monthlyLimit = draft.monthlyLimit
+                    )
+                } else {
+                    unavailableBucketNames += draft.name.trim().lowercase()
+                    noteFailure(res.exceptionOrNull())
+                }
+            }
+        }
+
+        // 2. Log selected expenses/refunds/income with their real dates and tax tags
+        plan.expenses.filter { it.selected }.forEach { draft ->
+            if (draft.categoryName.trim().lowercase() in unavailableBucketNames) {
+                noteFailure(IllegalStateException("The ${draft.categoryName} bucket could not be created, so this item was not saved."))
+                return@forEach
+            }
+            val matched = availableBuckets.firstOrNull {
+                it.name.equals(draft.categoryName, ignoreCase = true)
+            }
+            val res = repository.addTransaction(
+                userId = currentUserId,
+                title = draft.title,
+                amount = draft.amount,
+                categoryId = matched?.id ?: "general",
+                categoryName = matched?.name ?: draft.categoryName,
+                moodTag = draft.moodTag,
+                note = draft.note ?: "Sorted by Smart Drop",
+                occurredAtMillis = draft.occurredAtMillis,
+                entryType = draft.entryType,
+                isPreTaxIncome = draft.isPreTaxIncome,
+                isTaxDeductible = draft.isTaxDeductible,
+                taxCategory = draft.taxCategory
+            )
+            val createdId = res.getOrNull()
+            if (createdId != null) {
+                expensesAdded++
+                createdTransactionIds.add(createdId)
+            } else {
+                noteFailure(res.exceptionOrNull())
+            }
+        }
+
+        // 3. Add selected recurring bills & free trials to ADHD Tax Radar
+        val nowMs = System.currentTimeMillis()
+        plan.bills.filter { it.selected }.forEach { draft ->
+            val trialEndMs = if (draft.isFreeTrial && draft.trialDaysFromNow != null) {
+                nowMs + draft.trialDaysFromNow.toLong() * 86_400_000L
+            } else {
+                0L
+            }
+            val res = repository.addSubscriptionReminder(
+                userId = currentUserId,
+                name = draft.name,
+                amount = draft.amount,
+                dueDayOfMonth = draft.dueDayOfMonth,
+                isFreeTrial = draft.isFreeTrial,
+                trialEndMillis = trialEndMs
+            )
+            val createdId = res.getOrNull()
+            if (createdId != null) {
+                billsAdded++
+                createdReminderIds.add(createdId)
+            } else {
+                noteFailure(res.exceptionOrNull())
+            }
+        }
+
+        // 4. Boost existing savings jars or plant new ones
+        plan.savings.filter { it.selected }.forEach { draft ->
+            val existingGoal = draft.matchedGoalId?.let { id ->
+                state.savingsGoals.firstOrNull { it.id == id }
+            } ?: state.savingsGoals.firstOrNull { it.name.equals(draft.jarName, ignoreCase = true) }
+
+            if (existingGoal != null && !draft.isNewJar) {
+                val res = repository.contributeToSavingsGoal(currentUserId, existingGoal, draft.amount)
+                if (res.isSuccess) {
+                    savingsUpdated++
+                    savingsDepositDeltas.add(SmartDropDeltaRecord(existingGoal.id, draft.amount))
+                } else {
+                    noteFailure(res.exceptionOrNull())
+                }
+            } else {
+                val res = repository.addSavingsGoal(
+                    userId = currentUserId,
+                    name = draft.jarName,
+                    iconKey = "savings",
+                    targetAmount = maxOf(draft.targetAmount ?: (draft.amount * 2.0), draft.amount, 100.0),
+                    initialAmount = draft.amount
+                )
+                val createdId = res.getOrNull()
+                if (createdId != null) {
+                    savingsUpdated++
+                    createdSavingsGoalIds.add(createdId)
+                } else {
+                    noteFailure(res.exceptionOrNull())
+                }
+            }
+        }
+
+        // 5. Log payments on existing debts or map new debts
+        plan.debts.filter { it.selected }.forEach { draft ->
+            val existingDebt = draft.matchedDebtId?.let { id ->
+                state.debts.firstOrNull { it.id == id }
+            } ?: state.debts.firstOrNull { it.name.equals(draft.name, ignoreCase = true) }
+
+            if (existingDebt != null && draft.isPaymentOnExisting) {
+                val res = repository.logDebtPayment(currentUserId, existingDebt, draft.amount)
+                if (res.isSuccess) {
+                    debtsUpdated++
+                    debtPaymentDeltas.add(SmartDropDeltaRecord(existingDebt.id, draft.amount))
+                } else {
+                    noteFailure(res.exceptionOrNull())
+                }
+            } else {
+                val res = repository.addDebt(
+                    userId = currentUserId,
+                    name = draft.name,
+                    originalBalance = draft.amount,
+                    currentBalance = draft.amount,
+                    aprPercent = draft.aprPercent,
+                    minimumPayment = draft.minimumPayment,
+                    dueDayOfMonth = draft.dueDayOfMonth
+                )
+                val createdId = res.getOrNull()
+                if (createdId != null) {
+                    debtsUpdated++
+                    createdDebtIds.add(createdId)
+                } else {
+                    noteFailure(res.exceptionOrNull())
+                }
+            }
+        }
+
+        // 6. Optional Monthly Income baseline update
+        val incomeDraft = plan.incomeUpdate
+        if (incomeDraft != null && incomeDraft.selected && incomeDraft.monthlyAmount > 0.0) {
+            val res = repository.updatePreferences(
+                userId = currentUserId,
+                monthlyIncome = incomeDraft.monthlyAmount
+            )
+            if (res.isSuccess) {
+                incomeUpdated = true
+                previousMonthlyIncome = state.profile.monthlyIncome
+            } else {
+                noteFailure(res.exceptionOrNull())
+            }
+        }
+
+        val totalApplied = expensesAdded + billsAdded + savingsUpdated + debtsUpdated +
+            bucketsCreated + (if (incomeUpdated) 1 else 0)
+
+        if (totalApplied > 0) {
+            val tokensEarned = (totalApplied * 15L).coerceIn(20L, 150L)
+            repository.awardTokens(currentUserId, tokensEarned)
+            val summary = SmartDropApplySummary(
+                expensesAdded = expensesAdded,
+                billsAdded = billsAdded,
+                savingsUpdated = savingsUpdated,
+                debtsUpdated = debtsUpdated,
+                bucketsCreated = bucketsCreated,
+                incomeUpdated = incomeUpdated,
+                totalTokensEarned = tokensEarned,
+                failedCount = failedOperations,
+                failureMessage = firstError?.localizedMessage
+            )
+            val batchRecord = SmartDropBatchRecord(
+                sourceSummary = plan.sourceSummary,
+                breakdownLine = summary.buildBreakdownLine(),
+                totalItems = totalApplied,
+                createdTransactionIds = createdTransactionIds,
+                createdReminderIds = createdReminderIds,
+                createdBucketIds = createdBucketIds,
+                createdSavingsGoalIds = createdSavingsGoalIds,
+                createdDebtIds = createdDebtIds,
+                savingsDepositDeltas = savingsDepositDeltas,
+                debtPaymentDeltas = debtPaymentDeltas,
+                previousMonthlyIncome = previousMonthlyIncome
+            )
+            smartDropHistoryStore?.let { store ->
+                _smartDropHistory.value = store.recordBatch(currentUserId, batchRecord)
+            }
+            _smartDropState.value = SmartDropUiState.Completed(plan = plan, summary = summary)
+            if (failedOperations == 0) {
+                triggerCelebration(
+                    title = "Auto-Sorted $totalApplied ${if (totalApplied == 1) "Item" else "Items"}!",
+                    subtitle = summary.buildBreakdownLine(),
+                    tokens = tokensEarned,
+                    milestoneHighlight = totalApplied >= 3,
+                    affirmation = "Zero manual typing — your whole money picture just organized itself."
+                )
+            }
+        } else {
+            _smartDropState.value = SmartDropUiState.Error(
+                firstError?.localizedMessage ?: "Couldn't save those items right now. Please check your connection and try again."
+            )
         }
     }
 
     fun undoSmartDropBatch(batch: SmartDropBatchRecord) {
         if (_undoingBatchId.value != null) return
-        if (!batch.atomicReceipt) {
-            emitToast("Older imports do not have a verified receipt. Review individual records rather than reversing the whole batch.")
-            return
-        }
-        _undoingBatchId.value = batch.id
         viewModelScope.launch {
+            _undoingBatchId.value = batch.id
             try {
-                repository.undoSmartDropAtomic(currentUserId, batch.id)
-                _smartDropHistory.value = _smartDropHistory.value.filterNot { it.id == batch.id }
-                smartDropHistoryStore?.removeBatch(currentUserId, batch.id)
-                emitToast("Import undone.")
-                if ((_smartDropState.value as? SmartDropUiState.Completed)?.plan?.operationId == batch.id)
-                    _smartDropState.value = SmartDropUiState.Idle
-                refreshSmartDropReceipts()
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
+                batch.createdTransactionIds.forEach { id ->
+                    repository.deleteTransaction(currentUserId, id)
+                }
+                batch.createdReminderIds.forEach { id ->
+                    repository.deleteSubscriptionReminder(currentUserId, id)
+                }
+                batch.createdBucketIds.forEach { id ->
+                    repository.deleteBudgetCategory(currentUserId, id)
+                }
+                batch.createdSavingsGoalIds.forEach { id ->
+                    repository.deleteSavingsGoal(currentUserId, id)
+                }
+                batch.createdDebtIds.forEach { id ->
+                    repository.deleteDebt(currentUserId, id)
+                }
+                batch.savingsDepositDeltas.forEach { delta ->
+                    repository.revertSavingsContribution(currentUserId, delta.id, delta.amount)
+                }
+                batch.debtPaymentDeltas.forEach { delta ->
+                    repository.revertDebtPayment(currentUserId, delta.id, delta.amount)
+                }
+                batch.previousMonthlyIncome?.let { prev ->
+                    repository.updatePreferences(currentUserId, monthlyIncome = prev)
+                }
+                smartDropHistoryStore?.let { store ->
+                    _smartDropHistory.value = store.removeBatch(currentUserId, batch.id)
+                }
+                _snackbarMessage.value = "Undid ${batch.totalItems} Smart Drop ${if (batch.totalItems == 1) "item" else "items"} cleanly."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 showError(e)
-                refreshSmartDropReceipts()
             } finally {
                 _undoingBatchId.value = null
             }
@@ -3982,10 +4171,9 @@ class KindBudgetViewModel(
                 UndoAction.TransactionsBulkDeleted(restored)
             }
             is UndoAction.TransactionsBatchCreated -> {
-                repository.deleteUnassignedTransactionBatch(
-                    currentUserId,
-                    action.items.map { it.first }
-                ).getOrThrow()
+                action.items.forEach { (id, _) ->
+                    repository.deleteTransaction(currentUserId, id)
+                }
                 action
             }
             is UndoAction.TransactionUpdated -> {
@@ -4047,7 +4235,7 @@ class KindBudgetViewModel(
             is UndoAction.DebtDeleted -> {
                 val d = action.snapshot
                 val newId = repository.addDebt(
-                    currentUserId, d.name, d.originalBalance, d.currentBalance, d.aprPercent, d.minimumPayment, d.dueDayOfMonth, d.statementClosedEpochDay, d.statementDueEpochDay
+                    currentUserId, d.name, d.originalBalance, d.currentBalance, d.aprPercent, d.minimumPayment, d.dueDayOfMonth
                 ).getOrThrow()
                 action.copy(snapshot = d.copy(id = newId))
             }
@@ -4055,20 +4243,16 @@ class KindBudgetViewModel(
                 repository.revertDebtPayment(
                     userId = currentUserId,
                     debtId = action.debt.id,
-                    amountToAddBack = action.paymentAmount,
-                    linkedTransactionId = action.createdTransactionId
+                    amountToAddBack = action.balanceReductionAmount ?: action.paymentAmount,
+                    linkedTransactionId = action.createdTransactionId,
+                    previousLastPaidMonthKey = action.previousLastPaidMonthKey
                 ).getOrThrow()
-                action
-            }
-            is UndoAction.CardPaymentLogged -> {
-                val repo = cashAccountRepository ?: error("Accounts are not available.")
-                repo.reverseCreditCardPayment(action.transactionId)
                 action
             }
             is UndoAction.ReminderHandledToggled -> {
                 repository.setReminderHandled(currentUserId, action.reminderId, action.previousHandled).getOrThrow()
                 action.createdExpenseId?.let { txId ->
-                    repository.deleteTransaction(currentUserId, txId).getOrThrow()
+                    repository.deleteTransaction(currentUserId, txId)
                 }
                 action
             }
@@ -4122,18 +4306,16 @@ class KindBudgetViewModel(
             }
             is UndoAction.TransactionsBulkDeleted -> {
                 action.snapshots.forEach { tx ->
-                    repository.deleteTransaction(currentUserId, tx.id).getOrThrow()
+                    repository.deleteTransaction(currentUserId, tx.id)
                 }
                 action
             }
             is UndoAction.TransactionsBatchCreated -> {
-                val ids = repository.restoreUnassignedTransactionBatch(
-                    currentUserId,
-                    action.items.map { it.second }
-                ).getOrThrow()
-                UndoAction.TransactionsBatchCreated(
-                    ids.mapIndexed { index, newId -> newId to action.items[index].second.copy(id = newId) }
-                )
+                val recreated = action.items.map { (_, snap) ->
+                    val newId = restoreTransaction(snap).getOrThrow()
+                    newId to snap.copy(id = newId)
+                }
+                UndoAction.TransactionsBatchCreated(recreated)
             }
             is UndoAction.TransactionUpdated -> {
                 applyTransactionSnapshot(action.transactionId, action.after).getOrThrow()
@@ -4186,18 +4368,14 @@ class KindBudgetViewModel(
             is UndoAction.SavingsContributed -> {
                 val ready = uiState.value as? KindBudgetUiState.Ready
                 val currentGoal = ready?.savingsGoals?.firstOrNull { it.id == action.goal.id } ?: action.goal
-                val guard = if (action.requiresCashCheck) {
-                    require(ready != null && ready.cashPosition.purchaseFits(BudgetMoney.positiveCents(action.amount)) == true) { "Check available cash before allocating again." }
-                    savingsAllocationGuard(ready)
-                } else null
-                val error = repository.contributeToSavingsGoal(currentUserId, currentGoal, action.amount, guard).exceptionOrNull()
+                val error = repository.contributeToSavingsGoal(currentUserId, currentGoal, action.amount).exceptionOrNull()
                 if (error != null) throw error
                 action
             }
             is UndoAction.DebtCreated -> {
                 val d = action.snapshot
                 val newId = repository.addDebt(
-                    currentUserId, d.name, d.originalBalance, d.currentBalance, d.aprPercent, d.minimumPayment, d.dueDayOfMonth, d.statementClosedEpochDay, d.statementDueEpochDay
+                    currentUserId, d.name, d.originalBalance, d.currentBalance, d.aprPercent, d.minimumPayment, d.dueDayOfMonth
                 ).getOrThrow()
                 action.copy(debtId = newId, snapshot = d.copy(id = newId))
             }
@@ -4215,20 +4393,13 @@ class KindBudgetViewModel(
                     fromAccountId = action.fromAccountId,
                     budgetCategoryId = action.budgetCategoryId,
                     budgetCategoryName = action.budgetCategoryName,
-                    balanceReductionAmount = action.balanceReductionAmount,
-                    operationId = action.operationId
+                    balanceReductionAmount = action.balanceReductionAmount
                 ).getOrThrow()
-                action.copy(createdTransactionId = outcome.createdTransactionId)
-            }
-            is UndoAction.CardPaymentLogged -> {
-                val repo = cashAccountRepository ?: error("Accounts are not available.")
-                val transactionId = repo.recordCreditCardPayment(
-                    action.fromAccountId,
-                    action.toCreditCardId,
-                    action.paymentAmount,
-                    action.operationId
+                action.copy(
+                    createdTransactionId = outcome.createdTransactionId,
+                    previousLastPaidMonthKey = outcome.previousLastPaidMonthKey,
+                    balanceReductionAmount = outcome.balanceReductionAmount
                 )
-                action.copy(transactionId = transactionId)
             }
             is UndoAction.ReminderHandledToggled -> {
                 repository.setReminderHandled(currentUserId, action.reminderId, action.newHandled).getOrThrow()
@@ -4264,9 +4435,7 @@ class KindBudgetViewModel(
             isPreTaxIncome = tx.isPreTaxIncome,
             isTaxDeductible = tx.isTaxDeductible,
             taxCategory = tx.taxCategory,
-            accountId = tx.accountId,
-            // Do not reattach the consumed recurring occurrence: its schedule has already advanced.
-            accountBalanceDeltaOverrideCents = tx.accountBalanceDeltaCents
+            accountId = tx.accountId
         )
     }
 
@@ -4328,6 +4497,14 @@ class KindBudgetViewModel(
         val transactions: FinancialSnapshot<List<SpendTransaction>>,
         val savings: FinancialSnapshot<List<SavingsGoal>>,
         val debts: FinancialSnapshot<List<DebtItem>>
+    )
+
+    private data class AuxStreams(
+        val impulses: FinancialSnapshot<List<ImpulseItem>>,
+        val reminders: FinancialSnapshot<List<SubscriptionReminder>>,
+        val strategy: DebtStrategy,
+        val accounts: FinancialSnapshot<List<CashAccount>>,
+        val schedules: FinancialSnapshot<List<RecurringRule>>
     )
 
     companion object {

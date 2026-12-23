@@ -269,6 +269,78 @@ class KindBudgetUiStateLogicTest {
             assertEquals(35.0, state.ytdDeductibleByCategory["General tax review"]!!, 0.01)
             assertTrue(state.adhdPatterns.any { it.kind == AdhdPatternKind.TAX_READY })
         }
+        assertTrue(state.isFreshStartActiveThisMonth)
+    }
+
+    @Test
+    fun freshStart_clearsLoggingGapWelcomeBackWithoutHidingOverBudget() {
+        val now = Calendar.getInstance().apply { set(2026, Calendar.MAY, 15, 12, 0, 0) }.timeInMillis
+        val fiveDaysAgo = now - TimeUnit.DAYS.toMillis(5)
+        val oneHourAgo = now - TimeUnit.HOURS.toMillis(1)
+
+        val gapped = baseReadyState(
+            profile = UserProfile(monthlyIncome = 1000.0, freshStartMillis = 0L),
+            transactions = listOf(
+                SpendTransaction(id = "t1", title = "Groceries", amount = 50.0, occurredAtMillis = fiveDaysAgo)
+            ),
+            asOfMillis = now
+        )
+        assertTrue(gapped.shouldShowWelcomeBackBanner)
+        assertFalse(gapped.isFreshStartActiveThisMonth)
+
+        val afterFreshStart = gapped.copy(
+            profile = gapped.profile.copy(freshStartMillis = oneHourAgo)
+        )
+        assertFalse(afterFreshStart.shouldShowWelcomeBackBanner)
+        assertTrue(afterFreshStart.isFreshStartActiveThisMonth)
+        assertEquals(50.0, afterFreshStart.totalSpentThisMonth, 0.01)
+
+        val overBudgetAfterFreshStart = afterFreshStart.copy(
+            profile = afterFreshStart.profile.copy(monthlyIncome = 20.0)
+        )
+        assertTrue(overBudgetAfterFreshStart.shouldShowWelcomeBackBanner)
+    }
+
+    @Test
+    fun freshStart_resetMonthNumbersOptIn_resetsCurrentMonthTotalsWhilePreservingYtdHistory() {
+        val now = Calendar.getInstance().apply { set(2026, Calendar.MAY, 15, 12, 0, 0) }.timeInMillis
+        val twoHoursAgo = now - TimeUnit.HOURS.toMillis(2)
+        val oneHourAgo = now - TimeUnit.HOURS.toMillis(1)
+
+        val beforeReset = SpendTransaction(
+            id = "t_old", title = "Groceries", amount = 120.0,
+            entryType = TransactionEntryType.EXPENSE.name,
+            isTaxDeductible = true,
+            taxCategory = "Supplies",
+            occurredAtMillis = twoHoursAgo
+        )
+        val afterReset = SpendTransaction(
+            id = "t_new", title = "Coffee", amount = 10.0,
+            entryType = TransactionEntryType.EXPENSE.name,
+            isTaxDeductible = true,
+            taxCategory = "Supplies",
+            occurredAtMillis = now
+        )
+
+        val state = baseReadyState(
+            profile = UserProfile(
+                monthlyIncome = 1000.0,
+                freshStartMillis = oneHourAgo,
+                freshStartResetsNumbers = true,
+                taxAwareEnabled = true
+            ),
+            transactions = listOf(beforeReset, afterReset),
+            asOfMillis = now
+        )
+
+        // Opt-in monthly reset counts only activity from freshStartMillis forward in this month's budget
+        assertEquals(1, state.thisMonthTransactions.size)
+        assertEquals(10.0, state.totalSpentThisMonth, 0.01)
+        assertEquals(990.0, state.remainingThisMonth, 0.01)
+
+        // Past logs remain intact in full history and YTD tax totals
+        assertEquals(2, state.transactions.size)
+        assertEquals(130.0, state.ytdTaxDeductibleTotal, 0.01)
     }
 
     @Test
