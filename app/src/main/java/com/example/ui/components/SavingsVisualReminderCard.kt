@@ -426,9 +426,9 @@ fun SavingsGentleReminderBanner(
     val quietPair = remember(goals) { findQuietSavingsGoal(goals) }
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = extended.shieldLavenderContainer.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, extended.shieldLavender.copy(alpha = 0.25f)),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
             .testTag("savings_gentle_reminder_banner")
@@ -450,14 +450,14 @@ fun SavingsGentleReminderBanner(
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = extended.shieldLavender,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = stringResource(R.string.ui_next_win_spotlight),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = extended.onShieldLavenderContainer
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 IconButton(
@@ -475,7 +475,7 @@ fun SavingsGentleReminderBanner(
                         } else {
                             stringResource(R.string.ui_enable_gentle_nudges)
                         },
-                        tint = if (gentleRemindersEnabled) MaterialTheme.colorScheme.primary else extended.onShieldLavenderContainer,
+                        tint = if (gentleRemindersEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -499,14 +499,14 @@ fun SavingsGentleReminderBanner(
                             text = goal.name,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = extended.onShieldLavenderContainer,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(R.string.ui_unlocks_milestone_format, formatCurrency(needed, false), milestone.title, milestone.percent),
                             style = MaterialTheme.typography.bodySmall,
-                            color = extended.onShieldLavenderContainer.copy(alpha = 0.85f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     FilledTonalButton(
@@ -542,7 +542,7 @@ fun SavingsGentleReminderBanner(
                         text = stringResource(R.string.ui_all_jars_complete),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
-                        color = extended.onShieldLavenderContainer
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -551,7 +551,7 @@ fun SavingsGentleReminderBanner(
                 val (quietGoal, days) = quietPair
                 HorizontalDivider(
                     modifier = Modifier.padding(end = 8.dp),
-                    color = extended.shieldLavender.copy(alpha = 0.18f)
+                    color = MaterialTheme.colorScheme.outlineVariant
                 )
                 Row(
                     modifier = Modifier
@@ -565,14 +565,14 @@ fun SavingsGentleReminderBanner(
                             text = stringResource(R.string.ui_quiet_days_format, quietGoal.name, days),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = extended.onShieldLavenderContainer,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(R.string.ui_quiet_boost_hint),
                             style = MaterialTheme.typography.bodySmall,
-                            color = extended.onShieldLavenderContainer.copy(alpha = 0.82f)
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
                         )
                     }
                     OutlinedButton(

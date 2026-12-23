@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,9 +58,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.BudgetCategory
-import com.example.data.CashAccount
-import com.example.data.computeAccountSummary
-import com.example.finance.BudgetMoney
 import com.example.finance.CanadianProvince
 import com.example.finance.CanadianSalesTax
 import java.math.BigDecimal
@@ -91,8 +89,7 @@ fun AffordabilityPreviewSheet(
         price: Double,
         categoryName: String
     ) -> Unit,
-    onSkipAndSave: (goal: SavingsGoal, amount: Double) -> Unit,
-    cashAccounts: List<CashAccount> = emptyList()
+    onSkipAndSave: (goal: SavingsGoal, amount: Double) -> Unit
 ) {
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -118,65 +115,58 @@ fun AffordabilityPreviewSheet(
     val taxEstimate = CanadianSalesTax.estimate(BigDecimal.valueOf(basePrice), purchaseProvince, LocalDate.now())
     val estimatingTax = includeStandardSalesTax && taxEstimate != null
     val price = if (estimatingTax) requireNotNull(taxEstimate).total.toDouble() else basePrice
-    val hasValidAmount = basePrice > 0.0 && (!includeStandardSalesTax || taxEstimate != null)
+    val purchaseCents = runCatching { com.example.finance.BudgetMoney.positiveCents(price) }.getOrNull()
+    val hasValidAmount = basePrice > 0.0 && purchaseCents != null && (!includeStandardSalesTax || taxEstimate != null)
     val cleanTitle = itemName.trim().ifEmpty { "Planned Purchase" }
 
     val hasMonthlyPlan = state.confirmedEstimate
     val currentSafeToday = state.safeToSpendToday
-    val priceCents = BudgetMoney.cents(price)
-    val remainingCents = BudgetMoney.signedCents(state.remainingThisMonth)
-    val projectedRemainingCents = remainingCents - priceCents
-    val projectedRemainingMonth = BudgetMoney.dollars(projectedRemainingCents)
-    val projectedSafeToday = if (projectedRemainingCents > 0L) {
-        BudgetMoney.dollars(BudgetMoney.daily(projectedRemainingCents, state.daysLeftInMonth))
-    } else {
-        0.0
-    }
+    val remainingPlanCents = runCatching { com.example.finance.BudgetMoney.signedCents(state.remainingThisMonth) }.getOrNull()
+    val projectedRemainingCents = if (remainingPlanCents != null && purchaseCents != null) {
+        Math.subtractExact(remainingPlanCents, purchaseCents)
+    } else null
+    val cashFit = purchaseCents?.let { state.cashPosition.purchaseFits(it) }
+    val projectedCash = state.cashPosition.availableCents?.let { available -> purchaseCents?.let { (available - it).coerceAtLeast(0) } }
+    val planDailyCents = projectedRemainingCents?.let { com.example.finance.BudgetMoney.daily(it, state.daysLeftInMonth) }
+    val projectedSafeCents = if (projectedCash != null && planDailyCents != null) {
+        minOf(planDailyCents, com.example.finance.BudgetMoney.daily(projectedCash, state.daysLeftInMonth))
+    } else planDailyCents
+    val projectedSafeToday = projectedSafeCents?.let(com.example.finance.BudgetMoney::dollars) ?: Double.NaN
 
     val activeBucket = selectedBucket
-    val bucketSpentNowCents = activeBucket?.let { BudgetMoney.signedCents(state.spentForCategory(it)) } ?: 0L
-    val bucketSpentAfterCents = bucketSpentNowCents + priceCents
-    val bucketSpentAfter = BudgetMoney.dollars(bucketSpentAfterCents)
-    val bucketLimitCents = activeBucket?.let { BudgetMoney.cents(it.monthlyLimit) } ?: 0L
-    val bucketLimit = BudgetMoney.dollars(bucketLimitCents)
-    val bucketFracAfter = if (bucketLimitCents > 0L) {
-        (bucketSpentAfterCents.toDouble() / bucketLimitCents.toDouble()).toFloat().coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-
-    val accountSummary = remember(cashAccounts) {
-        if (cashAccounts.isEmpty()) null else computeAccountSummary(cashAccounts)
-    }
-    val hasCashCheckAccounts = remember(cashAccounts) {
-        cashAccounts.any { it.parsedType().isLiquidSpendingCash || it.parsedType().isLiability }
-    }
-    val netSpendableCashCents = accountSummary?.let { BudgetMoney.signedCents(it.netSpendableCash) } ?: 0L
-    val projectedNetSpendableCents = netSpendableCashCents - priceCents
-    val existingCardShortfallCents = accountSummary?.let { BudgetMoney.cents(it.creditCardShortfall) } ?: 0L
-    val cashShortfallAfterCents = if (hasCashCheckAccounts && hasValidAmount) {
-        (priceCents - netSpendableCashCents).coerceAtLeast(0L)
-    } else {
-        0L
-    }
-    val cashStretched = hasCashCheckAccounts && hasValidAmount &&
-        (existingCardShortfallCents > 0L || cashShortfallAfterCents > 0L)
+    val bucketSpentNowCents = activeBucket?.let { runCatching { com.example.finance.BudgetMoney.signedCents(state.spentForCategory(it)) }.getOrNull() }
+    val bucketSpentAfterCents = if (bucketSpentNowCents != null && purchaseCents != null) {
+        Math.addExact(bucketSpentNowCents, purchaseCents)
+    } else null
+    val bucketLimitCents = activeBucket?.let { runCatching { com.example.finance.BudgetMoney.cents(it.monthlyLimit) }.getOrNull() } ?: 0L
+    val bucketFracAfter = if (bucketLimitCents > 0L && bucketSpentAfterCents != null) {
+        (bucketSpentAfterCents.toDouble() / bucketLimitCents).toFloat().coerceIn(0f, 1f)
+    } else 0f
+    val projectedRemainingMonth = projectedRemainingCents?.let(com.example.finance.BudgetMoney::dollars) ?: Double.NaN
+    val bucketSpentAfter = bucketSpentAfterCents?.let(com.example.finance.BudgetMoney::dollars) ?: 0.0
+    val bucketLimit = com.example.finance.BudgetMoney.dollars(bucketLimitCents)
 
     val topGoal = state.savingsGoals.firstOrNull { it.progressFraction() < 1f } ?: state.savingsGoals.firstOrNull()
 
+
     val verdictText = when {
-        !hasValidAmount -> "Type any price to preview its calm impact on today's cushion."
+        priceText.isBlank() -> stringResource(R.string.personal_purchase_enter_price)
+        parsedPrice != null && purchaseCents == null && !estimatingTax -> stringResource(R.string.personal_purchase_exact_cents)
+        !hasValidAmount -> stringResource(R.string.personal_purchase_enter_price)
         state.syncStatus != com.example.data.FinancialSyncStatus.CONFIRMED -> stringResource(R.string.reliability_purchase_sync)
-        !hasMonthlyPlan -> stringResource(R.string.personal_purchase_no_plan)
-        projectedRemainingCents >= 0L && (bucketLimitCents <= 0L || bucketSpentAfterCents <= bucketLimitCents) ->
+        !hasMonthlyPlan || projectedRemainingCents == null -> stringResource(R.string.personal_purchase_no_plan)
+        cashFit == false && projectedRemainingCents >= 0L -> stringResource(R.string.personal_purchase_cash_shortfall)
+        projectedRemainingCents >= 0L && (bucketLimitCents <= 0L || (bucketSpentAfterCents ?: Long.MAX_VALUE) <= bucketLimitCents) ->
             stringResource(R.string.personal_purchase_within_plan, formatCurrency(projectedSafeToday))
         projectedRemainingCents >= 0L ->
-            "Fits your monthly plan, though it nudges ${activeBucket?.name ?: "this bucket"} over — you can always rebalance."
+            stringResource(R.string.personal_purchase_bucket_over, activeBucket?.name.orEmpty())
         else ->
-            "This stretches past your remaining monthly cushion by ${formatCurrency(BudgetMoney.dollars(-projectedRemainingCents))}. A 24h pause might feel good."
+            stringResource(R.string.personal_purchase_plan_shortfall, formatCurrency(com.example.finance.BudgetMoney.dollars(-projectedRemainingCents)))
     }
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
+        modifier = Modifier.widthIn(max = 560.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
@@ -206,7 +196,7 @@ fun AffordabilityPreviewSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Zero-shame impact preview before you tap buy.",
+                        text = stringResource(R.string.personal_purchase_zero_shame),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -361,17 +351,13 @@ fun AffordabilityPreviewSheet(
 
             // Live Impact Preview Card
             val verdictBg = when {
-                !hasValidAmount -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                cashStretched -> extended.gentleAlertContainer
-                !hasMonthlyPlan -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                projectedRemainingCents >= 0L -> MaterialTheme.colorScheme.primaryContainer
+                !hasValidAmount || !hasMonthlyPlan -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                projectedRemainingMonth >= 0.0 -> MaterialTheme.colorScheme.primaryContainer
                 else -> extended.gentleAlertContainer
             }
             val verdictFg = when {
-                !hasValidAmount -> MaterialTheme.colorScheme.onSurface
-                cashStretched -> extended.onGentleAlertContainer
-                !hasMonthlyPlan -> MaterialTheme.colorScheme.onSurface
-                projectedRemainingCents >= 0L -> MaterialTheme.colorScheme.onPrimaryContainer
+                !hasValidAmount || !hasMonthlyPlan -> MaterialTheme.colorScheme.onSurface
+                projectedRemainingMonth >= 0.0 -> MaterialTheme.colorScheme.onPrimaryContainer
                 else -> extended.onGentleAlertContainer
             }
 
@@ -391,40 +377,6 @@ fun AffordabilityPreviewSheet(
                         fontWeight = FontWeight.SemiBold,
                         color = verdictFg
                     )
-
-                    if (hasValidAmount && hasCashCheckAccounts) {
-                        val cashMessage = when {
-                            existingCardShortfallCents > 0L -> stringResource(
-                                R.string.personal_purchase_cash_heads_up_shortfall,
-                                formatCurrency(BudgetMoney.dollars(existingCardShortfallCents))
-                            )
-                            cashShortfallAfterCents > 0L -> stringResource(
-                                R.string.personal_purchase_cash_heads_up_exceeds,
-                                formatCurrency(BudgetMoney.dollars(netSpendableCashCents)),
-                                formatCurrency(BudgetMoney.dollars(cashShortfallAfterCents))
-                            )
-                            else -> stringResource(
-                                R.string.personal_purchase_cash_available,
-                                formatCurrency(BudgetMoney.dollars(netSpendableCashCents), false),
-                                formatCurrency(BudgetMoney.dollars(projectedNetSpendableCents), false)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("affordability_cash_check_card")
-                        ) {
-                            Text(
-                                text = cashMessage,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (cashStretched) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (cashStretched) extended.gentleAlert else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
 
                     if (hasValidAmount && hasMonthlyPlan) {
                         Column(
@@ -464,7 +416,7 @@ fun AffordabilityPreviewSheet(
                                         text = formatCurrency(projectedRemainingMonth, false),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (projectedRemainingCents >= 0L) {
+                                        color = if (projectedRemainingMonth >= 0.0) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
                                             extended.gentleAlert
@@ -474,7 +426,7 @@ fun AffordabilityPreviewSheet(
                             }
                         }
 
-                        if (activeBucket != null && bucketLimitCents > 0L) {
+                        if (activeBucket != null && bucketLimit > 0.0) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -498,14 +450,14 @@ fun AffordabilityPreviewSheet(
                                         .fillMaxWidth()
                                         .height(8.dp)
                                         .clip(RoundedCornerShape(4.dp)),
-                                    color = if (bucketSpentAfterCents > bucketLimitCents) extended.gentleAlert else MaterialTheme.colorScheme.primary,
+                                    color = if (bucketSpentAfter > bucketLimit) extended.gentleAlert else MaterialTheme.colorScheme.primary,
                                     trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
                                 )
                             }
                         }
 
-                        if (topGoal != null && BudgetMoney.cents(topGoal.targetAmount) > 0L) {
-                            val boostPct = BudgetMoney.percentFloor(priceCents, BudgetMoney.cents(topGoal.targetAmount)).coerceAtLeast(1)
+                        if (topGoal != null && topGoal.targetAmount > 0.0) {
+                            val boostPct = ((price / topGoal.targetAmount) * 100.0).toInt().coerceAtLeast(1)
                             Text(
                                 text = "Or skip it to boost \"${topGoal.name}\" by +$boostPct% right now.",
                                 style = MaterialTheme.typography.labelMedium,

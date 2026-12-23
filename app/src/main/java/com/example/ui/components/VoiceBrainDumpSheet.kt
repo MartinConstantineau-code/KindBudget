@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -168,7 +169,9 @@ fun VoiceBrainDumpSheet(
         }
     }
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
+        modifier = Modifier.widthIn(max = 560.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = {
             if (brainDumpState !is BrainDumpUiState.Saving) {
                 onReset()

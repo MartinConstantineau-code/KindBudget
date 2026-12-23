@@ -41,8 +41,8 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallet
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -94,6 +94,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.ui.components.PersonalSectionTabs
+import com.example.ui.components.WorkflowSheetDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -108,6 +109,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -120,7 +122,6 @@ import com.example.data.SavingsGoal
 import com.example.data.SpendTransaction
 import com.example.data.TaxCategoryOptions
 import com.example.data.TransactionEntryType
-import com.example.finance.BudgetMoney
 import com.example.ui.KindBudgetUiState
 import com.example.ui.UndoRecord
 import com.example.ui.components.BucketCushionCueStrip
@@ -143,6 +144,7 @@ import com.example.ui.components.shameFreeBudgetStatus
 import com.example.ui.components.utcPickerMillisToLocalNoon
 import com.example.ui.components.localizedLabel
 import com.example.ui.theme.LocalKindBudgetColors
+import com.example.ui.theme.LocalKindBudgetTextScale
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -271,25 +273,25 @@ fun SpendBudgetScreen(
         MonthWindowInfo(label, shortLabel, start, end)
     }
 
-    val monthTransactions = remember(state.transactions, monthStartMs, monthEndMs, selectedMonthOffset, state.asOfMillis) {
-        val upperBound = if (selectedMonthOffset == 0) minOf(monthEndMs - 1L, state.asOfMillis) else monthEndMs - 1L
-        if (upperBound < monthStartMs) emptyList()
-        else state.transactions.filter { it.occurredAtMillis in monthStartMs..upperBound }
+    val monthTransactions = remember(state.transactions, monthStartMs, monthEndMs) {
+        state.transactions.filter { it.occurredAtMillis in monthStartMs until monthEndMs }
     }
     val monthTotalSpent = remember(monthTransactions) {
-        BudgetMoney.dollars(computeNetSpentCents(monthTransactions))
+        val expenses = monthTransactions
+            .filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
+            .sumOf { it.amount }
+        val refunds = monthTransactions
+            .filter { it.parsedEntryType() == TransactionEntryType.REFUND }
+            .sumOf { it.amount }
+        (expenses - refunds).coerceAtLeast(0.0)
     }
     val monthCredits = remember(monthTransactions) {
-        BudgetMoney.dollars(
-            BudgetMoney.sumSafe(
-                monthTransactions
-                    .filter {
-                        val type = it.parsedEntryType()
-                        type == TransactionEntryType.INCOME || type == TransactionEntryType.REFUND
-                    }
-                    .map { it.amount }
-            )
-        )
+        monthTransactions
+            .filter {
+                val type = it.parsedEntryType()
+                type == TransactionEntryType.INCOME || type == TransactionEntryType.REFUND
+            }
+            .sumOf { it.amount }
     }
 
     val spentByBucketIdForMonth = remember(state.budgets, monthTransactions, selectedMonthOffset, state.thisMonthTransactions) {
@@ -298,12 +300,11 @@ fun SpendBudgetScreen(
                 state.spentForCategory(bucket)
             } else {
                 val matching = monthTransactions.filter {
-                    it.categoryId == bucket.id ||
-                        ((it.categoryId.isBlank() || state.budgets.none { b -> b.id == it.categoryId }) &&
-                            state.budgets.count { b -> b.name.equals(it.categoryName, ignoreCase = true) } == 1 &&
-                            it.categoryName.equals(bucket.name, ignoreCase = true))
+                    it.categoryId == bucket.id || it.categoryName.equals(bucket.name, ignoreCase = true)
                 }
-                BudgetMoney.dollars(computeNetSpentCents(matching))
+                val exp = matching.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
+                val ref = matching.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
+                (exp - ref).coerceAtLeast(0.0)
             }
             bucket.id to spent
         }
@@ -416,8 +417,8 @@ fun SpendBudgetScreen(
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
+                .widthIn(max = 780.dp)
                 .fillMaxSize()
-                .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -580,9 +581,10 @@ fun SpendBudgetScreen(
                                     }
                                 },
                                 singleLine = true,
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .testTag("spend_search_input")
                             )
 
@@ -969,7 +971,7 @@ fun SpendBudgetScreen(
                                     }
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(22.dp),
+                                    shape = RoundedCornerShape(20.dp),
                                     color = MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier.fillMaxWidth()
@@ -1186,9 +1188,7 @@ fun SpendBudgetScreen(
                                 selectedSegment = 0
                             },
                             selectedMonthShortLabel = selectedMonthShortLabel,
-                            selectedMonthTransactions = monthTransactions,
-                            selectedMonthStartMillis = monthStartMs,
-                            selectedMonthOffset = selectedMonthOffset
+                            selectedMonthTransactions = monthTransactions
                         )
                     }
                 }
@@ -1239,14 +1239,11 @@ fun SpendBudgetScreen(
     }
 
     if (showBulkMoveDialog && state.budgets.isNotEmpty() && selectedTransactions.isNotEmpty()) {
-        AlertDialog(
+        WorkflowSheetDialog(
             onDismissRequest = { showBulkMoveDialog = false },
             title = { Text("Move ${selectedTransactions.size} Entries to Bucket") },
             text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.budgets.forEach { bucket ->
                         FilledTonalButton(
                             onClick = {
@@ -1326,7 +1323,7 @@ fun SpendBudgetScreen(
                 taxSetAsidePercent = state.profile.taxSetAsidePercent
             )
         }
-        AlertDialog(
+        WorkflowSheetDialog(
             onDismissRequest = { showExportDialog = false },
             title = { Text(stringResource(R.string.ui_export_expenses_savings_csv)) },
             text = {
@@ -1460,8 +1457,8 @@ private fun ActivityMonthlyPulseCard(
     val remaining = (monthlyBudget - monthSpent).coerceAtLeast(0.0)
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = Color.Transparent,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -1470,15 +1467,7 @@ private fun ActivityMonthlyPulseCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
-                            MaterialTheme.colorScheme.surface
-                        )
-                    )
-                )
-                .padding(18.dp)
+.padding(18.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -1495,7 +1484,7 @@ private fun ActivityMonthlyPulseCard(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = formatCurrency(monthSpent),
-                            style = MaterialTheme.typography.displaySmall,
+                            style = MaterialTheme.typography.displayMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1544,7 +1533,7 @@ private fun ActivityMonthlyPulseCard(
                     CalmBudgetCushionBar(
                         progress = progress,
                         fillColor = if (monthSpent <= monthlyBudget) {
-                            MaterialTheme.colorScheme.primary
+                            LocalKindBudgetColors.current.ring
                         } else {
                             LocalKindBudgetColors.current.gentleAlert
                         },
@@ -1557,7 +1546,11 @@ private fun ActivityMonthlyPulseCard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = onOpenLogSpend,
-                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LocalKindBudgetColors.current.heroStart,
+                            contentColor = LocalKindBudgetColors.current.onHero
+                        ),
+                        shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1693,12 +1686,12 @@ private fun BudgetBucketCard(
         ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         border = cardBorder,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onViewTransactions)
             .testTag("budget_bucket_card_${bucket.id}")
     ) {
@@ -1885,6 +1878,13 @@ private fun SpendTransactionCard(
         TransactionEntryType.TRANSFER -> stringResource(R.string.ui_transfer_badge)
         TransactionEntryType.EXPENSE -> mood.localizedLabel()
     }
+    val metaText = listOfNotNull(
+        tx.categoryName.takeIf { it.isNotBlank() },
+        badgeText,
+        if (inGroupedSurface) null else formatShortDate(tx.occurredAtMillis)
+    ).distinct().joinToString(" · ")
+    val largeTextMode = LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f
+
     val leadingIcon = when (entryType) {
         TransactionEntryType.REFUND -> Icons.Rounded.Replay
         TransactionEntryType.INCOME -> Icons.Rounded.Savings
@@ -1892,186 +1892,212 @@ private fun SpendTransactionCard(
         TransactionEntryType.EXPENSE -> iconForKey(iconKey ?: "wallet")
     }
 
-    val rowContent: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                    else Color.Transparent
-                )
-                .clickable(onClick = if (selectionMode) onToggleSelect else onEdit)
-                .padding(
-                    start = if (selectionMode) 6.dp else 14.dp,
-                    top = 13.dp,
-                    bottom = 13.dp,
-                    end = 4.dp
-                )
-                .testTag("spend_tx_card_${tx.id}"),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (selectionMode) {
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = { onToggleSelect() }
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(pillBg.copy(alpha = 0.85f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        tint = pillFg,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-            }
+    val amountText = when {
+        isTransfer -> "⇄ ${formatCurrency(tx.amount)}"
+        isCredit -> "+${formatCurrency(tx.amount)}"
+        else -> formatCurrency(tx.amount)
+    }
+    val amountColor = when {
+        isTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
+        isCredit -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = tx.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+    val leadingContent: @Composable () -> Unit = {
+        if (selectionMode) {
+            Checkbox(
+                checked = isSelected,
+                onCheckedChange = { onToggleSelect() }
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(if (extended.lowStimEnabled) 30.dp else 34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (extended.lowStimEnabled) Color.Transparent
+                        else MaterialTheme.colorScheme.primaryContainer
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = if (extended.lowStimEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(if (extended.lowStimEnabled) 18.dp else 19.dp)
                 )
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = if (inGroupedSurface) {
-                            tx.categoryName
-                        } else {
-                            "${tx.categoryName} · ${formatShortDate(tx.occurredAtMillis)}"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Surface(shape = RoundedCornerShape(8.dp), color = pillBg) {
+            }
+        }
+    }
+
+    val copyContent: @Composable (Modifier) -> Unit = { copyModifier ->
+        Column(modifier = copyModifier) {
+            Text(
+                text = tx.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = metaText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (largeTextMode) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (tx.isTaxDeductible) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
                         Text(
-                            text = badgeText,
+                            text = stringResource(R.string.ui_tax_badge),
                             style = MaterialTheme.typography.labelSmall,
-                            color = pillFg,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
-                    if (tx.isTaxDeductible) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = extended.sparkGoldContainer
-                        ) {
-                            Text(
-                                text = stringResource(R.string.ui_tax_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = extended.onSparkGoldContainer,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
                 }
-                if (!tx.note.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = tx.note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+            }
+            if (!tx.note.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = tx.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    val amountContent: @Composable () -> Unit = {
+        Text(
+            text = amountText,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = amountColor,
+            maxLines = if (largeTextMode) 3 else 2,
+            softWrap = true
+        )
+    }
+
+    val menuContent: @Composable () -> Unit = {
+        if (!selectionMode) {
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.testTag("tx_more_${tx.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.ui_more_actions_cd, tx.title),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ui_edit_entry)) },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            menuExpanded = false
+                            onEdit()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ui_duplicate)) },
+                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            menuExpanded = false
+                            onDuplicate()
+                        }
+                    )
+                    if (entryType == TransactionEntryType.EXPENSE) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ui_log_refund)) },
+                            leadingIcon = { Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                menuExpanded = false
+                                onLogRefund()
+                            }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ui_delete)) },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
                     )
                 }
             }
+        } else {
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+    }
 
-            Spacer(modifier = Modifier.width(8.dp))
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .background(
+            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            else Color.Transparent
+        )
+        .clickable(onClick = if (selectionMode) onToggleSelect else onEdit)
+        .padding(
+            start = if (selectionMode) 6.dp else 14.dp,
+            top = 13.dp,
+            bottom = 13.dp,
+            end = 4.dp
+        )
+        .testTag("spend_tx_card_${tx.id}")
 
-            Text(
-                text = when {
-                    isTransfer -> "⇄ ${formatCurrency(tx.amount)}"
-                    isCredit -> "+${formatCurrency(tx.amount)}"
-                    else -> formatCurrency(tx.amount)
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = when {
-                    isTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
-                    isCredit -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 1,
-                softWrap = false
-            )
-
-            if (!selectionMode) {
-                Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.testTag("tx_more_${tx.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = stringResource(R.string.ui_more_actions_cd, tx.title),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ui_edit_entry)) },
-                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                onEdit()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ui_duplicate)) },
-                            leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                onDuplicate()
-                            }
-                        )
-                        if (entryType == TransactionEntryType.EXPENSE) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.ui_log_refund)) },
-                                leadingIcon = { Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onLogRefund()
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ui_delete)) },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                onDelete()
-                            }
-                        )
-                    }
+    val rowContent: @Composable () -> Unit = {
+        if (largeTextMode) {
+            Column(modifier = rowModifier) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    leadingContent()
+                    if (!selectionMode) Spacer(modifier = Modifier.width(12.dp))
+                    copyContent(Modifier.weight(1f))
+                    menuContent()
                 }
-            } else {
-                Spacer(modifier = Modifier.width(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    amountContent()
+                }
+            }
+        } else {
+            Row(
+                modifier = rowModifier,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                leadingContent()
+                if (!selectionMode) Spacer(modifier = Modifier.width(12.dp))
+                copyContent(Modifier.weight(1f))
+                Spacer(modifier = Modifier.width(8.dp))
+                amountContent()
+                menuContent()
             }
         }
     }
@@ -2108,7 +2134,7 @@ private fun AddBudgetBucketDialog(
     val parsedLimit = parseCanadianAmount(limitText)
     val valid = name.trim().isNotEmpty() && parsedLimit != null && parsedLimit > 0.0
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_new_flexible_bucket)) },
         text = {
@@ -2182,7 +2208,7 @@ private fun EditBucketLimitDialog(
     var limitText by remember(bucket.id) { mutableStateOf(bucket.monthlyLimit.toInt().toString()) }
     val parsed = parseCanadianAmount(limitText)
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text("Adjust ${bucket.name}") },
         text = {
@@ -2248,14 +2274,11 @@ private fun EditTransactionDialog(
     val showMathPreview = isMathExpression(amountText) && parsedAmount != null && parsedAmount > 0.0
     val valid = title.trim().isNotEmpty() && parsedAmount != null && parsedAmount > 0.0
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_edit_entry_2)) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Practical 1-tap shortcuts: Duplicate Today & Log Refund
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2567,7 +2590,7 @@ private fun EndOfMonthRolloverCard(
 ) {
     val extended = LocalKindBudgetColors.current
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = extended.sparkGoldContainer.copy(alpha = 0.72f),
         border = BorderStroke(1.dp, extended.sparkGold.copy(alpha = 0.30f)),
         modifier = Modifier
@@ -2656,7 +2679,7 @@ private fun SweepUnspentToSavingsDialog(
     val amount = parseCanadianAmount(amountText)
     val selectedGoal = savingsGoals.firstOrNull { it.id == selectedGoalId } ?: savingsGoals.first()
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_1_tap_savings_sweep)) },
         text = {
@@ -2717,7 +2740,7 @@ private fun RolloverSurplusToBucketDialog(
     val amount = parseCanadianAmount(amountText)
     val selectedBucket = budgets.firstOrNull { it.id == selectedBucketId } ?: budgets.first()
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_roll_over_bucket_cushion)) },
         text = {

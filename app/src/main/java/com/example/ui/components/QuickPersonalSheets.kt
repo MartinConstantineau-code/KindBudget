@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -120,10 +121,11 @@ fun InstantInteracLogSheet(
         }
     }
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
+        modifier = Modifier.widthIn(max = 560.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
@@ -336,10 +338,11 @@ fun CustomizeQuickPinsSheet(
     )
     var selected by remember(currentPins) { mutableStateOf(currentPins.take(4)) }
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
+        modifier = Modifier.widthIn(max = 560.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(

@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Savings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -81,6 +80,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import com.example.data.AccountSummary
 import com.example.data.BudgetCategory
 import com.example.data.CashAccount
@@ -98,6 +99,7 @@ import com.example.ui.components.EmptyCalmCard
 import com.example.ui.components.SavingsGardenHeroCard
 import com.example.ui.components.SavingsGentleReminderBanner
 import com.example.ui.components.SavingsGoalIconOptions
+import com.example.ui.components.WorkflowSheetDialog
 import com.example.ui.components.SavingsTimelineSimulatorCard
 import com.example.ui.UndoRecord
 import com.example.ui.components.SectionHeader
@@ -138,7 +140,8 @@ fun GoalsDebtScreen(
     accountsSummary: AccountSummary? = null,
     cashAccounts: List<CashAccount> = emptyList(),
     defaultAccountId: String? = null,
-    onOpenAccounts: () -> Unit = {}
+    onOpenAccounts: () -> Unit = {},
+    onOpenForecast: () -> Unit = {}
 ) {
     var selectedSegment by rememberSaveable { mutableIntStateOf(0) } // 0 = Savings Jars, 1 = Debt Payoff
     var showAddGoalDialog by remember { mutableStateOf(false) }
@@ -164,12 +167,21 @@ fun GoalsDebtScreen(
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
+                .widthIn(max = 780.dp)
                 .fillMaxSize()
-                .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            item {
+                Text(
+                    text = stringResource(R.string.personal_nav_goals),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
             item {
                 PersonalSectionTabs(
                     labels = listOf(stringResource(R.string.personal_savings), stringResource(R.string.personal_debt)),
@@ -210,12 +222,12 @@ fun GoalsDebtScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(20.dp))
                                 .clickable { registeredOpen = true }
                                 .testTag("open_registered_accounts")
                         ) {
@@ -258,12 +270,12 @@ fun GoalsDebtScreen(
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(20.dp))
                                 .clickable { planningOpen = true }
                                 .testTag("open_canadian_planning")
                         ) {
@@ -278,13 +290,13 @@ fun GoalsDebtScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(extended.sparkGoldContainer),
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Calculate,
                                         contentDescription = null,
-                                        tint = extended.onSparkGoldContainer,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -355,7 +367,7 @@ fun GoalsDebtScreen(
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -473,11 +485,67 @@ fun GoalsDebtScreen(
                         )
                     }
                 }
+
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onOpenForecast)
+                            .testTag("goals_open_forecast_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 64.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.forecast_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = stringResource(R.string.forecast_intro),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             } else {
                 // Debt Summary & Strategy Selector
                 item {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
@@ -679,7 +747,7 @@ private fun DebtCard(
     val paidPct = (debt.paidFraction() * 100f).toInt()
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = if (isTopPriority) 3.dp else 1.dp,
         modifier = Modifier.fillMaxWidth()
@@ -896,14 +964,11 @@ private fun AddSavingsGoalDialog(
         4 to "Tax Day"
     )
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_new_savings_jar)) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "Quick ideas (optional)",
                     style = MaterialTheme.typography.labelMedium,
@@ -1094,7 +1159,7 @@ private fun AddDebtDialog(
     val dueDay = (dueDayText.toLongOrNull() ?: 15L).coerceIn(1L, 31L)
     val valid = name.trim().isNotEmpty() && balance != null && balance > 0.0
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_track_debt)) },
         text = {
@@ -1173,7 +1238,7 @@ private fun AmountInputDialog(
     var text by remember { mutableStateOf(initialAmount) }
     val amount = parseCanadianAmount(text)
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -1250,14 +1315,11 @@ private fun DebtPaymentDialog(
     val exceedsBalance = reduction != null && reduction > debt.currentBalance + 0.0001
     val valid = amount != null && amount > 0.0 && reduction != null && reduction >= 0 && reduction <= amount && !exceedsBalance && (!countInBudget || selectedBudget != null)
 
-    AlertDialog(
+    WorkflowSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_debt_pay_title, debt.name)) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = stringResource(
                         R.string.ui_debt_pay_subtitle,
@@ -1397,8 +1459,8 @@ private fun DebtStatementDialog(debt: DebtItem, onDismiss: () -> Unit, onSave: (
     val m = parseCanadianAmount(min)
     val valid = c != null && d != null && m != null && c in 10957L..java.time.LocalDate.now().toEpochDay() &&
         d > c && d <= c + 90 && m >= 0 && m <= 1_000_000
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.ui_debt_record_statement)) },
-        text = { Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    WorkflowSheetDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.ui_debt_record_statement)) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.ui_debt_statement_hint))
             OutlinedTextField(closed, { closed = it }, label = { Text(stringResource(R.string.ui_debt_statement_closed)) }, singleLine = true)
             OutlinedTextField(due, { due = it }, label = { Text(stringResource(R.string.ui_debt_statement_due_input)) }, singleLine = true)

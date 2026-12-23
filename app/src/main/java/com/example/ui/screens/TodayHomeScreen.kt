@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -51,7 +52,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -74,7 +74,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -102,6 +104,7 @@ import com.example.ui.HomeNextAction
 import com.example.ui.KindBudgetUiState
 import com.example.ui.UndoRecord
 import com.example.ui.components.GentleStreakCalendarCard
+import com.example.ui.components.WorkflowSheetDialog
 import com.example.ui.components.OverviewBudgetCuesCard
 import com.example.ui.components.OverviewSavingsVisualReminderCard
 import com.example.ui.components.UndoRedoQuickStrip
@@ -109,6 +112,7 @@ import com.example.ui.components.formatCurrency
 import com.example.ui.components.formatShortDate
 import com.example.ui.components.iconForKey
 import com.example.ui.theme.LocalKindBudgetColors
+import com.example.ui.theme.LocalKindBudgetTextScale
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -209,184 +213,53 @@ fun TodayHomeScreen(
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = 780.dp)
                 .fillMaxSize(),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Personal warm greeting header with compact Focus/Full toggle & Calm Settings button
             item(key = "header") {
-                val firstName = remember(state.profile.displayName) {
-                    state.profile.displayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
-                }
-                val salutation = stringResource(
-                    when (LocalTime.now().hour) {
-                        in 5..11 -> R.string.ui_good_morning
-                        in 12..16 -> R.string.ui_good_afternoon
-                        else -> R.string.ui_good_evening
-                    }
+                TodayGreetingHeader(
+                    state = state,
+                    focus = focus,
+                    onOpenRewardsVault = onOpenRewardsVault,
+                    onToggleFocusMode = onToggleFocusMode
                 )
-                val personalGreeting = firstName?.let { stringResource(R.string.ui_greeting_name, salutation, it) } ?: salutation
-                val dateSubtitle = remember {
-                    LocalDate.now().format(
-                        DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)
-                            .withLocale(CanadianLocale.current())
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = personalGreeting,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Text(
-                            text = if (state.shouldShowWelcomeBackBanner) {
-                                stringResource(R.string.ui_welcome_back)
-                            } else {
-                                dateSubtitle
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (state.profile.showRewardFeedback && state.profile.sparkTokens > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = extended.sparkGoldContainer,
-                            modifier = Modifier.clickable(onClick = onOpenRewardsVault)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = pluralStringResource(
-                                        R.plurals.personal_token_balance,
-                                        state.profile.sparkTokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                                        state.profile.sparkTokens
-                                    ),
-                                    tint = extended.onSparkGoldContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "${state.profile.sparkTokens}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = extended.onSparkGoldContainer
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (focus) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(
-                            1.dp,
-                            if (focus) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                            else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onToggleFocusMode(!focus) }
-                            .testTag("toggle_focus_mode_chip")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (focus) Icons.Rounded.Spa else Icons.Rounded.Visibility,
-                                contentDescription = null,
-                                tint = if (focus) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = stringResource(if (focus) R.string.ui_focus else R.string.ui_full),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (focus) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        IconButton(
-                            onClick = onOpenRewardsVault,
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("open_calm_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = stringResource(R.string.personal_settings),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
             }
 
             // Signature Botanical Gradient Hero Card with integrated contextual Next Action + transparent calculation drawer
             item(key = "budget") {
+                val heroInk = if (extended.lowStimEnabled) MaterialTheme.colorScheme.onSurface else extended.onHero
+                val heroInset = if (extended.lowStimEnabled) MaterialTheme.colorScheme.surfaceVariant else heroInk.copy(alpha = 0.13f)
                 val heroBackgroundModifier = if (extended.lowStimEnabled) {
-                    Modifier.background(extended.heroStart)
+                    Modifier.background(MaterialTheme.colorScheme.surface)
                 } else {
                     Modifier.background(
                         Brush.linearGradient(
-                            colors = listOf(extended.heroStart, extended.heroEnd)
+                            colors = listOf(extended.heroStart, lerp(extended.heroStart, extended.heroEnd, 0.22f))
                         )
                     )
                 }
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(26.dp),
                     color = Color.Transparent,
-                    tonalElevation = 2.dp,
-                    shadowElevation = if (extended.lowStimEnabled) 0.dp else 4.dp
+                    border = if (extended.lowStimEnabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                    tonalElevation = 0.dp,
+                    shadowElevation = if (extended.lowStimEnabled) 0.dp else 1.dp
                 ) {
                     Column(
                         modifier = heroBackgroundModifier
                             .fillMaxWidth()
-                            .padding(22.dp),
+                            .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (state.syncStatus != FinancialSyncStatus.CONFIRMED) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = extended.onHero.copy(alpha = 0.14f)
+                                color = heroInset
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -398,7 +271,7 @@ fun TodayHomeScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.CloudSync,
                                         contentDescription = null,
-                                        tint = extended.onHero,
+                                        tint = heroInk,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
@@ -410,14 +283,14 @@ fun TodayHomeScreen(
                                             }
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = extended.onHero,
+                                        color = heroInk,
                                         modifier = Modifier
                                             .weight(1f)
                                             .semantics { liveRegion = LiveRegionMode.Polite }
                                     )
                                     TextButton(
                                         onClick = onRetrySync,
-                                        colors = ButtonDefaults.textButtonColors(contentColor = extended.onHero),
+                                        colors = ButtonDefaults.textButtonColors(contentColor = heroInk),
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Text(
@@ -439,14 +312,14 @@ fun TodayHomeScreen(
                                 text = stringResource(R.string.personal_daily_budget),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = extended.onHero.copy(alpha = 0.88f),
+                                color = heroInk.copy(alpha = 0.88f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.semantics { heading() }
                             )
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = extended.onHero.copy(alpha = 0.16f),
+                                color = if (extended.lowStimEnabled) MaterialTheme.colorScheme.surfaceVariant else extended.heroPanel,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable { onOpenAccounts(1) }
@@ -460,7 +333,7 @@ fun TodayHomeScreen(
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = extended.onHero,
+                                    color = heroInk,
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -473,14 +346,14 @@ fun TodayHomeScreen(
                                 text = formatCurrency(state.safeToSpendToday),
                                 style = MaterialTheme.typography.displayLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = extended.onHero,
+                                color = heroInk,
                                 modifier = Modifier.testTag("home_daily_budget_amount")
                             )
                             Text(
                                 text = stringResource(if (state.cashPosition.availableCents != null)
                                     R.string.personal_budget_cash_capped else R.string.personal_budget_estimate),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = extended.onHero.copy(alpha = 0.85f)
+                                color = heroInk.copy(alpha = 0.85f)
                             )
                         } else {
                             Text(
@@ -493,7 +366,7 @@ fun TodayHomeScreen(
                                 ),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = extended.onHero,
+                                color = heroInk,
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text(
@@ -505,7 +378,7 @@ fun TodayHomeScreen(
                                     }
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = extended.onHero.copy(alpha = 0.86f)
+                                color = heroInk.copy(alpha = 0.86f)
                             )
                         }
 
@@ -517,7 +390,7 @@ fun TodayHomeScreen(
                             if (next != HomeNextAction.LOG_ACTIVITY) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = extended.onHero.copy(alpha = 0.13f)
+                                    color = heroInset
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -529,12 +402,12 @@ fun TodayHomeScreen(
                                             text = stringResource(R.string.personal_next_action),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = extended.onHero.copy(alpha = 0.85f)
+                                            color = heroInk.copy(alpha = 0.85f)
                                         )
                                         Text(
                                             text = primaryActionDetail,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = extended.onHero
+                                            color = heroInk
                                         )
                                     }
                                 }
@@ -542,7 +415,7 @@ fun TodayHomeScreen(
 
                             Button(
                                 onClick = onRunPrimaryAction,
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = extended.heroButtonBg,
                                     contentColor = extended.heroButtonText
@@ -550,7 +423,7 @@ fun TodayHomeScreen(
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
+                                    .heightIn(min = 50.dp)
                                     .testTag(
                                         if (next == HomeNextAction.LOG_ACTIVITY) "home_quick_log_button"
                                         else "home_next_action"
@@ -590,12 +463,12 @@ fun TodayHomeScreen(
                                 ),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = extended.onHero.copy(alpha = 0.9f)
+                                color = heroInk.copy(alpha = 0.9f)
                             )
                             Icon(
                                 imageVector = if (planDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                 contentDescription = null,
-                                tint = extended.onHero.copy(alpha = 0.9f),
+                                tint = heroInk.copy(alpha = 0.9f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -607,7 +480,7 @@ fun TodayHomeScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
-                                color = extended.onHero.copy(alpha = 0.12f)
+                                color = heroInset
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -618,67 +491,67 @@ fun TodayHomeScreen(
                                     HeroDetailRow(
                                         R.string.personal_month_plan,
                                         formatCurrency(state.totalMonthlyBudget),
-                                        extended.onHero
+                                        heroInk
                                     )
                                     HeroDetailRow(
                                         R.string.personal_spent_recorded,
                                         formatCurrency(state.totalSpentThisMonth),
-                                        extended.onHero
+                                        heroInk
                                     )
                                     if (state.thisMonthIncome > 0) {
                                         HeroDetailRow(
                                             R.string.personal_extra_income,
                                             formatCurrency(state.thisMonthIncome),
-                                            extended.onHero
+                                            heroInk
                                         )
                                         Text(
                                             text = stringResource(R.string.reliability_income_separate),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = extended.onHero.copy(alpha = 0.8f)
+                                            color = heroInk.copy(alpha = 0.8f)
                                         )
                                     }
                                     if (state.thisMonthRefunds > 0) {
                                         HeroDetailRow(
                                             R.string.personal_refunds,
                                             formatCurrency(state.thisMonthRefunds),
-                                            extended.onHero
+                                            heroInk
                                         )
                                     }
                                     HeroDetailRow(
                                         R.string.personal_reserved_bills,
                                         formatCurrency(state.reservedUpcomingBills),
-                                        extended.onHero
+                                        heroInk
                                     )
                                     if (!state.profile.reserveBillsInSafeToSpend) {
                                         Text(
                                             text = stringResource(R.string.personal_not_reserving_bills),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = extended.onHero.copy(alpha = 0.82f)
+                                            color = heroInk.copy(alpha = 0.82f)
                                         )
                                     }
                                     if (state.taxSetAsideThisMonth > 0) {
                                         HeroDetailRow(
                                             R.string.personal_tax_reserve,
                                             formatCurrency(state.taxSetAsideThisMonth),
-                                            extended.onHero
+                                            heroInk
                                         )
                                     }
-                                    HorizontalDivider(color = extended.onHero.copy(alpha = 0.22f))
+                                    HorizontalDivider(color = heroInk.copy(alpha = 0.22f))
                                     HeroDetailRow(
                                         R.string.personal_remaining_plan,
                                         formatCurrency(state.remainingThisMonth),
-                                        extended.onHero,
+                                        heroInk,
                                         bold = true
                                     )
                                     Text(
                                         text = pluralStringResource(R.plurals.personal_days_inclusive, state.daysLeftInMonth, state.daysLeftInMonth),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = extended.onHero.copy(alpha = 0.85f)
+                                        color = heroInk.copy(alpha = 0.85f)
                                     )
                                     Text(
                                         text = stringResource(R.string.personal_plan_scope),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = extended.onHero.copy(alpha = 0.78f)
+                                        color = heroInk.copy(alpha = 0.78f)
                                     )
                                 }
                             }
@@ -704,12 +577,12 @@ fun TodayHomeScreen(
             // Compact Real Balances & Credit Card Payoff Reserve Strip
             item(key = "real_balances_strip") {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable { onOpenAccounts(0) }
                         .testTag("home_real_balances_strip")
                 ) {
@@ -880,7 +753,15 @@ fun TodayHomeScreen(
                         }
                     }
 
-                    pins.chunked(2).forEach { rowPins ->
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val largeShortcutText = LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f
+                        val shortcutColumns = when {
+                            largeShortcutText && maxWidth < 500.dp -> 1
+                            !largeShortcutText && !extended.lowStimEnabled && maxWidth >= 680.dp -> 4
+                            else -> 2
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pins.chunked(shortcutColumns).forEach { rowPins ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1008,13 +889,15 @@ fun TodayHomeScreen(
                             }
                         }
                     }
+                        }
+                    }
                 }
             }
 
             // Clean collapsible drawer for secondary tools, frequent entries, and quick amounts
             item(key = "tools") {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
@@ -1077,20 +960,13 @@ fun TodayHomeScreen(
                                 ) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                     Spacer(modifier = Modifier.height(2.dp))
+                                    ToolGroupTitle(stringResource(R.string.personal_tool_group_planning_accounts))
                                     if (!hasPlan && next != HomeNextAction.SET_PLAN) {
                                         ToolMenuRow(
                                             icon = Icons.Rounded.Tune,
                                             label = stringResource(R.string.personal_set_plan),
                                             onClick = onOpenBudgetSetup,
                                             tag = "home_set_plan"
-                                        )
-                                    }
-                                    if (next != HomeNextAction.LOG_ACTIVITY) {
-                                        ToolMenuRow(
-                                            icon = Icons.Rounded.Add,
-                                            label = stringResource(R.string.personal_log_activity),
-                                            onClick = { onOpenQuickLog(null) },
-                                            tag = "home_quick_log_button"
                                         )
                                     }
                                     HomeTool(R.string.forecast_title, Icons.Rounded.CalendarMonth, onOpenForecast, "home_forecast_tool")
@@ -1106,39 +982,59 @@ fun TodayHomeScreen(
                                         onClick = { onOpenAccounts(0) },
                                         tag = "home_menu_accounts"
                                     )
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.Visibility,
-                                    label = stringResource(R.string.personal_purchase_preview),
-                                    onClick = onOpenAffordabilityCheck,
-                                    tag = "home_affordability_chip"
-                                )
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.HourglassTop,
-                                    label = stringResource(R.string.personal_pause_purchase),
-                                    onClick = onOpenImpulsePause,
-                                    tag = "home_impulse_pause_button"
-                                )
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.Shield,
-                                    label = stringResource(R.string.personal_paused_purchases),
-                                    onClick = onNavigateToShield,
-                                    tag = "home_impulse_shield"
-                                )
-                                ToolMenuRow(
-                                    icon = if (state.checkedInToday) Icons.Rounded.CheckCircle else Icons.Rounded.WbSunny,
-                                    label = stringResource(
-                                        if (state.checkedInToday) R.string.personal_check_in_done
-                                        else R.string.personal_check_in
-                                    ),
-                                    onClick = onOpenDailyCheckIn,
-                                    tag = "home_daily_checkin_chip"
-                                )
-                                ToolMenuRow(
-                                    icon = Icons.Rounded.History,
-                                    label = stringResource(R.string.personal_action_history),
-                                    onClick = onOpenActionHistory,
-                                    tag = "home_action_history"
-                                )
+
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 5.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                    ToolGroupTitle(stringResource(R.string.personal_tool_group_purchases))
+                                    if (next != HomeNextAction.LOG_ACTIVITY) {
+                                        ToolMenuRow(
+                                            icon = Icons.Rounded.Add,
+                                            label = stringResource(R.string.personal_log_activity),
+                                            onClick = { onOpenQuickLog(null) },
+                                            tag = "home_quick_log_button"
+                                        )
+                                    }
+                                    ToolMenuRow(
+                                        icon = Icons.Rounded.Visibility,
+                                        label = stringResource(R.string.personal_purchase_preview),
+                                        onClick = onOpenAffordabilityCheck,
+                                        tag = "home_affordability_chip"
+                                    )
+                                    ToolMenuRow(
+                                        icon = Icons.Rounded.HourglassTop,
+                                        label = stringResource(R.string.personal_pause_purchase),
+                                        onClick = onOpenImpulsePause,
+                                        tag = "home_impulse_pause_button"
+                                    )
+                                    ToolMenuRow(
+                                        icon = Icons.Rounded.Shield,
+                                        label = stringResource(R.string.personal_paused_purchases),
+                                        onClick = onNavigateToShield,
+                                        tag = "home_impulse_shield"
+                                    )
+
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 5.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                    ToolGroupTitle(stringResource(R.string.personal_tool_group_checkins_history))
+                                    ToolMenuRow(
+                                        icon = if (state.checkedInToday) Icons.Rounded.CheckCircle else Icons.Rounded.WbSunny,
+                                        label = stringResource(
+                                            if (state.checkedInToday) R.string.personal_check_in_done
+                                            else R.string.personal_check_in
+                                        ),
+                                        onClick = onOpenDailyCheckIn,
+                                        tag = "home_daily_checkin_chip"
+                                    )
+                                    ToolMenuRow(
+                                        icon = Icons.Rounded.History,
+                                        label = stringResource(R.string.personal_action_history),
+                                        onClick = onOpenActionHistory,
+                                        tag = "home_action_history"
+                                    )
 
                                 if (state.profile.showLoggingStrip) {
                                     HorizontalDivider(
@@ -1219,12 +1115,12 @@ fun TodayHomeScreen(
                 if (state.profile.showImpulseCard && state.activeCoolingItems.isNotEmpty()) {
                     item(key = "paused") {
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = extended.shieldLavenderContainer,
                             border = BorderStroke(1.dp, extended.shieldLavender.copy(alpha = 0.25f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(24.dp))
+                                .clip(RoundedCornerShape(20.dp))
                                 .clickable(onClick = onNavigateToShield)
                                 .testTag("home_detail_impulse")
                         ) {
@@ -1310,11 +1206,11 @@ fun TodayHomeScreen(
                     }
                 }
 
-                // Clean 3-column horizontal Monthly Snapshot Trio
+                // Monthly overview rows
                 if (state.profile.showSnapshotTrio) {
                     item(key = "snapshot") {
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
@@ -1329,63 +1225,69 @@ fun TodayHomeScreen(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.semantics { heading() }
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    SnapshotMetricPill(
+                                val snapshotLargeText = LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    SnapshotStatRow(
                                         label = stringResource(R.string.personal_spent_recorded),
                                         value = formatCurrency(state.totalSpentThisMonth, false),
-                                        tint = MaterialTheme.colorScheme.surfaceVariant,
-                                        valueColor = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
+                                        largeText = snapshotLargeText
                                     )
-                                    SnapshotMetricPill(
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                                    SnapshotStatRow(
                                         label = stringResource(R.string.personal_saved),
                                         value = formatCurrency(state.totalSavedAcrossJars, false),
-                                        tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                                        valueColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.weight(1f)
+                                        largeText = snapshotLargeText
                                     )
-                                    SnapshotMetricPill(
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                                    SnapshotStatRow(
                                         label = stringResource(R.string.personal_debt),
                                         value = formatCurrency(state.totalDebtRemaining, false),
-                                        tint = extended.gentleAlertContainer.copy(alpha = 0.65f),
+                                        largeText = snapshotLargeText,
                                         valueColor = extended.onGentleAlertContainer,
-                                        modifier = Modifier.weight(1f)
+                                        last = true
                                     )
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                val overviewActions: @Composable (Modifier) -> Unit = { actionModifier ->
                                     FilledTonalButton(
                                         onClick = onNavigateToTransactions,
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
+                                        modifier = actionModifier
                                             .heightIn(min = 48.dp)
                                             .testTag("home_review_transactions")
                                     ) {
                                         Text(
                                             text = stringResource(R.string.personal_review_spending),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 3,
+                                            softWrap = true
                                         )
                                     }
                                     OutlinedButton(
                                         onClick = onNavigateToGoals,
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
+                                        modifier = actionModifier
                                             .heightIn(min = 48.dp)
                                             .testTag("home_review_savings")
                                     ) {
                                         Text(
                                             text = stringResource(R.string.personal_savings),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 2,
+                                            softWrap = true
                                         )
+                                    }
+                                }
+                                if (snapshotLargeText) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        overviewActions(Modifier.fillMaxWidth())
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        overviewActions(Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -1397,7 +1299,7 @@ fun TodayHomeScreen(
                 if (state.profile.showRecentMoments) {
                     item(key = "recent") {
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
@@ -1472,7 +1374,7 @@ fun TodayHomeScreen(
     }
 
     repeatFavorite?.let { favorite ->
-        AlertDialog(
+        WorkflowSheetDialog(
             onDismissRequest = { repeatFavorite = null },
             title = { Text(stringResource(R.string.personal_repeat_title)) },
             text = {
@@ -1524,6 +1426,178 @@ private fun HeroDetailRow(labelRes: Int, value: String, textColor: Color, bold: 
 }
 
 @Composable
+private fun TodayGreetingHeader(
+    state: KindBudgetUiState.Ready,
+    focus: Boolean,
+    onOpenRewardsVault: () -> Unit,
+    onToggleFocusMode: (Boolean) -> Unit
+) {
+    val extended = LocalKindBudgetColors.current
+    val firstName = remember(state.profile.displayName) {
+        state.profile.displayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
+    }
+    val salutation = stringResource(
+        when (LocalTime.now().hour) {
+            in 5..11 -> R.string.ui_good_morning
+            in 12..16 -> R.string.ui_good_afternoon
+            else -> R.string.ui_good_evening
+        }
+    )
+    val personalGreeting = firstName?.let { stringResource(R.string.ui_greeting_name, salutation, it) } ?: salutation
+    val dateSubtitle = remember {
+        LocalDate.now().format(
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)
+                .withLocale(CanadianLocale.current())
+        )
+    }
+    val effectiveTextScale = LocalDensity.current.fontScale * LocalKindBudgetTextScale.current
+    val stackActions = effectiveTextScale >= 1.18f
+
+    val greetingContent: @Composable (Modifier) -> Unit = { modifier ->
+                    Column(
+                        modifier = modifier,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = personalGreeting,
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = if (stackActions) 4 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            text = if (state.shouldShowWelcomeBackBanner) {
+                                stringResource(R.string.ui_welcome_back)
+                            } else {
+                                dateSubtitle
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (stackActions) 2 else 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+    }
+
+    val actionsContent: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+                    if (state.profile.showRewardFeedback && state.profile.sparkTokens > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = extended.sparkGoldContainer,
+                            modifier = Modifier.clickable(onClick = onOpenRewardsVault)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = pluralStringResource(
+                                        R.plurals.personal_token_balance,
+                                        state.profile.sparkTokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                                        state.profile.sparkTokens
+                                    ),
+                                    tint = extended.onSparkGoldContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "${state.profile.sparkTokens}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extended.onSparkGoldContainer
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (focus) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (focus) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { onToggleFocusMode(!focus) }
+                            .testTag("toggle_focus_mode_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (focus) Icons.Rounded.Spa else Icons.Rounded.Visibility,
+                                contentDescription = null,
+                                tint = if (focus) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(if (focus) R.string.ui_focus else R.string.ui_full),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (focus) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Transparent
+                    ) {
+                        IconButton(
+                            onClick = onOpenRewardsVault,
+                            modifier = Modifier
+                                .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                                .testTag("open_calm_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = stringResource(R.string.personal_settings),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+        }
+    }
+
+    if (stackActions) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            greetingContent(Modifier.fillMaxWidth())
+            actionsContent()
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            greetingContent(Modifier.weight(1f))
+            actionsContent()
+        }
+    }
+}
+
+@Composable
 private fun QuickActionTile(
     icon: ImageVector,
     label: String,
@@ -1534,63 +1608,110 @@ private fun QuickActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val extended = LocalKindBudgetColors.current
+    val quiet = extended.lowStimEnabled
+    val effectiveIconBg = if (quiet) Color.Transparent else MaterialTheme.colorScheme.primaryContainer
+    val effectiveIconTint = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
+    val corner = if (quiet) 16.dp else 20.dp
+
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(corner),
         color = containerColor,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(corner))
             .clickable(onClick = onClick)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 84.dp)
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        if (quiet) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(iconBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = effectiveIconTint,
+                    modifier = Modifier.size(32.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = if (LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f) 3 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 if (badge != null) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = iconBg
+                        color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Text(
                             text = badge,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = iconTint,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 104.dp)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(effectiveIconBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = effectiveIconTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    if (badge != null) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = effectiveIconBg
+                        ) {
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = effectiveIconTint,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = if (LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f) 3 else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1607,6 +1728,19 @@ private fun HomeTool(
         label = stringResource(labelRes),
         onClick = onClick,
         tag = tag
+    )
+}
+
+@Composable
+private fun ToolGroupTitle(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(start = 5.dp, top = 5.dp, bottom = 1.dp)
+            .semantics { heading() }
     )
 }
 
@@ -1651,36 +1785,59 @@ private fun ToolMenuRow(
 }
 
 @Composable
-private fun SnapshotMetricPill(
+private fun SnapshotStatRow(
     label: String,
     value: String,
-    tint: Color,
-    valueColor: Color,
-    modifier: Modifier = Modifier
+    largeText: Boolean,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    last: Boolean = false
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = tint,
-        modifier = modifier
-    ) {
+    if (largeText) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = if (last) 3.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = valueColor.copy(alpha = 0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                softWrap = true
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = valueColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 3,
+                softWrap = true
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = if (last) 3.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                softWrap = true,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = valueColor,
+                maxLines = 3,
+                softWrap = true
             )
         }
     }
@@ -1702,14 +1859,9 @@ private fun RecentActivityRow(
     val iconKey = buckets.firstOrNull {
         it.id == tx.categoryId || it.name.equals(tx.categoryName, ignoreCase = true)
     }?.iconKey ?: "wallet"
+    val largeTextMode = LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    val iconContent: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -1728,25 +1880,29 @@ private fun RecentActivityRow(
                 modifier = Modifier.size(20.dp)
             )
         }
+    }
+    val copyContent: @Composable (Modifier) -> Unit = { copyModifier ->
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = copyModifier,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = tx.title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = if (largeTextMode) 4 else 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "${tx.categoryName} · ${formatShortDate(tx.occurredAtMillis)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = if (largeTextMode) 3 else 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+    val amountContent: @Composable () -> Unit = {
         Text(
             text = "$sign${formatCurrency(tx.amount)}",
             style = MaterialTheme.typography.titleSmall,
@@ -1757,5 +1913,33 @@ private fun RecentActivityRow(
                 else -> MaterialTheme.colorScheme.primary
             }
         )
+    }
+
+    if (largeTextMode) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            iconContent()
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                copyContent(Modifier.fillMaxWidth())
+                amountContent()
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            iconContent()
+            copyContent(Modifier.weight(1f))
+            amountContent()
+        }
     }
 }

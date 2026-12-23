@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -31,32 +32,32 @@ data class PaletteSwatchSpec(
 
 fun CalmPalette.swatchSpec(darkTheme: Boolean): PaletteSwatchSpec = when (this) {
     CalmPalette.SAGE -> if (darkTheme) {
-        PaletteSwatchSpec(Color(0xFF214A3B), Color(0xFF17352A), SageContainerDark, NightSagePrimary, NightCanvas)
+        PaletteSwatchSpec(Color(0xFF255941), Color(0xFF326B51), SageContainerDark, NightSagePrimary, NightCanvas)
     } else {
         PaletteSwatchSpec(SageDeep, SageMedium, SageSoft, TerracottaWarm, CreamCanvas)
     }
     CalmPalette.SAND -> if (darkTheme) {
-        PaletteSwatchSpec(Color(0xFF4D3222), Color(0xFF382317), SandNightContainer, SandNightPrimary, SandNightCanvas)
+        PaletteSwatchSpec(Color(0xFF77472B), Color(0xFF865438), SandNightContainer, SandNightPrimary, SandNightCanvas)
     } else {
         PaletteSwatchSpec(SandDeep, SandMedium, SandSoft, HoneyAmber, SandCanvas)
     }
     CalmPalette.MIST -> if (darkTheme) {
-        PaletteSwatchSpec(Color(0xFF1E4350), Color(0xFF15313B), MistNightContainer, MistNightPrimary, MistNightCanvas)
+        PaletteSwatchSpec(Color(0xFF1D596C), Color(0xFF246A7E), MistNightContainer, MistNightPrimary, MistNightCanvas)
     } else {
         PaletteSwatchSpec(MistDeep, MistMedium, MistSoft, LavenderCalm, MistCanvas)
     }
     CalmPalette.LAVENDER -> if (darkTheme) {
-        PaletteSwatchSpec(Color(0xFF3D3163), Color(0xFF2A2147), LavenderNightContainer, LavenderNightPrimary, LavenderNightCanvas)
+        PaletteSwatchSpec(Color(0xFF504084), Color(0xFF604D96), LavenderNightContainer, LavenderNightPrimary, LavenderNightCanvas)
     } else {
         PaletteSwatchSpec(LavenderDeep, LavenderMedium, LavenderMistSoft, SageDeep, LavenderCanvas)
     }
     CalmPalette.TERRACOTTA -> if (darkTheme) {
-        PaletteSwatchSpec(Color(0xFF5A2A1C), Color(0xFF401D13), ClayNightContainer, ClayNightPrimary, ClayNightCanvas)
+        PaletteSwatchSpec(Color(0xFF8A3D27), Color(0xFFA0462B), ClayNightContainer, ClayNightPrimary, ClayNightCanvas)
     } else {
         PaletteSwatchSpec(ClayDeep, ClayMedium, ClaySoft, HoneyAmber, ClayCanvas)
     }
     CalmPalette.FOREST -> if (darkTheme) {
-        PaletteSwatchSpec(Color(0xFF184434), Color(0xFF103025), ForestNightContainer, ForestNightPrimary, ForestNightCanvas)
+        PaletteSwatchSpec(Color(0xFF1A513D), Color(0xFF25654F), ForestNightContainer, ForestNightPrimary, ForestNightCanvas)
     } else {
         PaletteSwatchSpec(ForestDeep, ForestMedium, ForestSoft, SandDeep, ForestCanvas)
     }
@@ -75,13 +76,17 @@ data class KindBudgetExtendedColors(
     val onShieldLavenderContainer: Color,
     val heroStart: Color,
     val heroEnd: Color,
+    val heroPanel: Color,
     val onHero: Color,
     val heroButtonBg: Color,
     val heroButtonText: Color,
+    val ring: Color,
     val lowStimEnabled: Boolean,
     val isDark: Boolean,
     val hapticsEnabled: Boolean = true
 )
+
+val LocalKindBudgetTextScale = compositionLocalOf { 1f }
 
 val LocalKindBudgetColors = staticCompositionLocalOf {
     KindBudgetExtendedColors(
@@ -96,9 +101,11 @@ val LocalKindBudgetColors = staticCompositionLocalOf {
         onShieldLavenderContainer = InkPrimary,
         heroStart = SageDeep,
         heroEnd = SageMedium,
+        heroPanel = SagePanel,
         onHero = Color.White,
         heroButtonBg = Color.White,
         heroButtonText = SageDeep,
+        ring = SageRing,
         lowStimEnabled = false,
         isDark = false,
         hapticsEnabled = true
@@ -109,11 +116,11 @@ private val SageLightColorScheme = lightColorScheme(
     primary = SageDeep,
     onPrimary = Color.White,
     primaryContainer = SageSoft,
-    onPrimaryContainer = SageDeep,
+    onPrimaryContainer = SageAccentInk,
     secondary = TerracottaWarm,
     onSecondary = Color.White,
     secondaryContainer = SageSoft,
-    onSecondaryContainer = SageDeep,
+    onSecondaryContainer = SageAccentInk,
     tertiary = HoneyAmber,
     onTertiary = Color.White,
     tertiaryContainer = HoneySoft,
@@ -126,8 +133,8 @@ private val SageLightColorScheme = lightColorScheme(
     onSurfaceVariant = InkSecondary,
     surfaceContainerLowest = CreamCard,
     surfaceContainerLow = CreamCanvas,
-    surfaceContainer = CreamSurface,
-    surfaceContainerHigh = CreamSurfaceHigh,
+    surfaceContainer = CreamCard,
+    surfaceContainerHigh = CreamCard,
     outline = InkOutline,
     outlineVariant = InkOutlineSubtle,
     error = TerracottaWarm,
@@ -140,11 +147,11 @@ private val SandLightColorScheme = lightColorScheme(
     primary = SandDeep,
     onPrimary = Color.White,
     primaryContainer = SandSoft,
-    onPrimaryContainer = SandDeep,
+    onPrimaryContainer = SandAccentInk,
     secondary = SageDeep,
     onSecondary = Color.White,
     secondaryContainer = SandSoft,
-    onSecondaryContainer = SandDeep,
+    onSecondaryContainer = SandAccentInk,
     tertiary = HoneyAmber,
     onTertiary = Color.White,
     tertiaryContainer = HoneySoft,
@@ -157,10 +164,10 @@ private val SandLightColorScheme = lightColorScheme(
     onSurfaceVariant = SandInkSecondary,
     surfaceContainerLowest = SandCard,
     surfaceContainerLow = SandCanvas,
-    surfaceContainer = SandSurface,
-    surfaceContainerHigh = SandSurfaceHigh,
+    surfaceContainer = SandCard,
+    surfaceContainerHigh = SandCard,
     outline = Color(0xFF847466),
-    outlineVariant = Color(0xFFE2D1BE),
+    outlineVariant = SandSurfaceHigh,
     error = TerracottaWarm,
     onError = Color.White,
     errorContainer = TerracottaSoft,
@@ -171,11 +178,11 @@ private val MistLightColorScheme = lightColorScheme(
     primary = MistDeep,
     onPrimary = Color.White,
     primaryContainer = MistSoft,
-    onPrimaryContainer = MistDeep,
+    onPrimaryContainer = MistAccentInk,
     secondary = LavenderCalm,
     onSecondary = Color.White,
     secondaryContainer = MistSoft,
-    onSecondaryContainer = MistDeep,
+    onSecondaryContainer = MistAccentInk,
     tertiary = HoneyAmber,
     onTertiary = Color.White,
     tertiaryContainer = HoneySoft,
@@ -188,10 +195,10 @@ private val MistLightColorScheme = lightColorScheme(
     onSurfaceVariant = MistInkSecondary,
     surfaceContainerLowest = MistCard,
     surfaceContainerLow = MistCanvas,
-    surfaceContainer = MistSurface,
-    surfaceContainerHigh = MistSurfaceHigh,
+    surfaceContainer = MistCard,
+    surfaceContainerHigh = MistCard,
     outline = Color(0xFF687E86),
-    outlineVariant = Color(0xFFC6DCE4),
+    outlineVariant = MistSurfaceHigh,
     error = TerracottaWarm,
     onError = Color.White,
     errorContainer = TerracottaSoft,
@@ -202,11 +209,11 @@ private val LavenderLightColorScheme = lightColorScheme(
     primary = LavenderDeep,
     onPrimary = Color.White,
     primaryContainer = LavenderMistSoft,
-    onPrimaryContainer = LavenderDeep,
+    onPrimaryContainer = LavenderAccentInk,
     secondary = SageDeep,
     onSecondary = Color.White,
     secondaryContainer = LavenderMistSoft,
-    onSecondaryContainer = LavenderDeep,
+    onSecondaryContainer = LavenderAccentInk,
     tertiary = HoneyAmber,
     onTertiary = Color.White,
     tertiaryContainer = HoneySoft,
@@ -219,10 +226,10 @@ private val LavenderLightColorScheme = lightColorScheme(
     onSurfaceVariant = LavenderInkSecondary,
     surfaceContainerLowest = LavenderCard,
     surfaceContainerLow = LavenderCanvas,
-    surfaceContainer = LavenderSurface,
-    surfaceContainerHigh = LavenderSurfaceHigh,
+    surfaceContainer = LavenderCard,
+    surfaceContainerHigh = LavenderCard,
     outline = Color(0xFF776C91),
-    outlineVariant = Color(0xFFD6CCEC),
+    outlineVariant = LavenderSurfaceHigh,
     error = TerracottaWarm,
     onError = Color.White,
     errorContainer = TerracottaSoft,
@@ -233,11 +240,11 @@ private val TerracottaLightColorScheme = lightColorScheme(
     primary = ClayDeep,
     onPrimary = Color.White,
     primaryContainer = ClaySoft,
-    onPrimaryContainer = ClayDeep,
+    onPrimaryContainer = ClayAccentInk,
     secondary = SageDeep,
     onSecondary = Color.White,
     secondaryContainer = ClaySoft,
-    onSecondaryContainer = ClayDeep,
+    onSecondaryContainer = ClayAccentInk,
     tertiary = HoneyAmber,
     onTertiary = Color.White,
     tertiaryContainer = HoneySoft,
@@ -250,10 +257,10 @@ private val TerracottaLightColorScheme = lightColorScheme(
     onSurfaceVariant = ClayInkSecondary,
     surfaceContainerLowest = ClayCard,
     surfaceContainerLow = ClayCanvas,
-    surfaceContainer = ClaySurface,
-    surfaceContainerHigh = ClaySurfaceHigh,
+    surfaceContainer = ClayCard,
+    surfaceContainerHigh = ClayCard,
     outline = Color(0xFF896E64),
-    outlineVariant = Color(0xFFE6C9BD),
+    outlineVariant = ClaySurfaceHigh,
     error = TerracottaWarm,
     onError = Color.White,
     errorContainer = TerracottaSoft,
@@ -264,11 +271,11 @@ private val ForestLightColorScheme = lightColorScheme(
     primary = ForestDeep,
     onPrimary = Color.White,
     primaryContainer = ForestSoft,
-    onPrimaryContainer = ForestDeep,
+    onPrimaryContainer = ForestAccentInk,
     secondary = SandDeep,
     onSecondary = Color.White,
     secondaryContainer = ForestSoft,
-    onSecondaryContainer = ForestDeep,
+    onSecondaryContainer = ForestAccentInk,
     tertiary = HoneyAmber,
     onTertiary = Color.White,
     tertiaryContainer = HoneySoft,
@@ -281,10 +288,10 @@ private val ForestLightColorScheme = lightColorScheme(
     onSurfaceVariant = ForestInkSecondary,
     surfaceContainerLowest = ForestCard,
     surfaceContainerLow = ForestCanvas,
-    surfaceContainer = ForestSurface,
-    surfaceContainerHigh = ForestSurfaceHigh,
+    surfaceContainer = ForestCard,
+    surfaceContainerHigh = ForestCard,
     outline = Color(0xFF637E72),
-    outlineVariant = Color(0xFFC2DBCE),
+    outlineVariant = ForestSurfaceHigh,
     error = TerracottaWarm,
     onError = Color.White,
     errorContainer = TerracottaSoft,
@@ -294,28 +301,28 @@ private val ForestLightColorScheme = lightColorScheme(
 private val LowStimLightColorScheme = lightColorScheme(
     primary = LowStimPrimary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE3E8E5),
-    onPrimaryContainer = InkPrimary,
-    secondary = LowStimAccent,
+    primaryContainer = LowStimAccent,
+    onPrimaryContainer = LowStimAccentInk,
+    secondary = LowStimPrimary,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE3E8E5),
-    onSecondaryContainer = InkPrimary,
+    secondaryContainer = LowStimAccent,
+    onSecondaryContainer = LowStimAccentInk,
     tertiary = LowStimPrimary,
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE8E6E0),
-    onTertiaryContainer = InkPrimary,
+    tertiaryContainer = LowStimAccent,
+    onTertiaryContainer = LowStimAccentInk,
     background = LowStimCanvas,
-    onBackground = InkPrimary,
-    surface = Color(0xFFFAF9F7),
-    onSurface = InkPrimary,
-    surfaceVariant = LowStimSurface,
-    onSurfaceVariant = InkSecondary,
-    surfaceContainerLowest = Color(0xFFFAF9F7),
+    onBackground = LowStimInk,
+    surface = LowStimCard,
+    onSurface = LowStimInk,
+    surfaceVariant = LowStimAccent,
+    onSurfaceVariant = LowStimMuted,
+    surfaceContainerLowest = LowStimCard,
     surfaceContainerLow = LowStimCanvas,
-    surfaceContainer = LowStimSurface,
-    surfaceContainerHigh = Color(0xFFE3E0DA),
+    surfaceContainer = LowStimCard,
+    surfaceContainerHigh = LowStimCard,
     outline = Color(0xFF827E76),
-    outlineVariant = Color(0xFFE4E0D9),
+    outlineVariant = LowStimLine,
     error = Color(0xFF805047),
     onError = Color.White,
     errorContainer = Color(0xFFEFE4E1),
@@ -326,11 +333,11 @@ private val SageDarkColorScheme = darkColorScheme(
     primary = NightSagePrimary,
     onPrimary = Color(0xFF0E291F),
     primaryContainer = SageContainerDark,
-    onPrimaryContainer = SageSoft,
+    onPrimaryContainer = SageNightAccentInk,
     secondary = NightTerracotta,
     onSecondary = Color(0xFF3E180B),
     secondaryContainer = Color(0xFF213D33),
-    onSecondaryContainer = SageSoft,
+    onSecondaryContainer = SageNightAccentInk,
     tertiary = NightAmber,
     onTertiary = Color(0xFF362200),
     tertiaryContainer = Color(0xFF47330F),
@@ -343,10 +350,10 @@ private val SageDarkColorScheme = darkColorScheme(
     onSurfaceVariant = NightTextSecondary,
     surfaceContainerLowest = NightCanvas,
     surfaceContainerLow = NightSurface,
-    surfaceContainer = NightSurfaceHigh,
-    surfaceContainerHigh = Color(0xFF2D3A35),
+    surfaceContainer = NightSurface,
+    surfaceContainerHigh = NightSurface,
     outline = NightOutline,
-    outlineVariant = Color(0xFF2A3631),
+    outlineVariant = NightLine,
     error = NightTerracotta,
     onError = Color(0xFF3E180B),
     errorContainer = Color(0xFF4A2519),
@@ -357,27 +364,27 @@ private val SandDarkColorScheme = darkColorScheme(
     primary = SandNightPrimary,
     onPrimary = Color(0xFF2E1B10),
     primaryContainer = SandNightContainer,
-    onPrimaryContainer = SandSoft,
+    onPrimaryContainer = SandNightAccentInk,
     secondary = NightSagePrimary,
     onSecondary = Color(0xFF0E291F),
     secondaryContainer = SandNightContainer,
-    onSecondaryContainer = SandSoft,
+    onSecondaryContainer = SandNightAccentInk,
     tertiary = NightAmber,
     onTertiary = Color(0xFF362200),
     tertiaryContainer = Color(0xFF47330F),
     onTertiaryContainer = HoneySoft,
     background = SandNightCanvas,
-    onBackground = NightTextPrimary,
+    onBackground = SandNightText,
     surface = SandNightSurface,
-    onSurface = NightTextPrimary,
+    onSurface = SandNightText,
     surfaceVariant = SandNightSurfaceHigh,
-    onSurfaceVariant = Color(0xFFBEB2A8),
+    onSurfaceVariant = SandNightMuted,
     surfaceContainerLowest = SandNightCanvas,
     surfaceContainerLow = SandNightSurface,
-    surfaceContainer = SandNightSurfaceHigh,
-    surfaceContainerHigh = Color(0xFF3A312B),
+    surfaceContainer = SandNightSurface,
+    surfaceContainerHigh = SandNightSurface,
     outline = Color(0xFF918174),
-    outlineVariant = Color(0xFF362D27),
+    outlineVariant = SandNightLine,
     error = NightTerracotta,
     onError = Color(0xFF3E180B),
     errorContainer = Color(0xFF4A2519),
@@ -388,27 +395,27 @@ private val MistDarkColorScheme = darkColorScheme(
     primary = MistNightPrimary,
     onPrimary = Color(0xFF0E252D),
     primaryContainer = MistNightContainer,
-    onPrimaryContainer = MistSoft,
+    onPrimaryContainer = MistNightAccentInk,
     secondary = Color(0xFFB5B0DC),
     onSecondary = Color(0xFF221E3A),
     secondaryContainer = MistNightContainer,
-    onSecondaryContainer = MistSoft,
+    onSecondaryContainer = MistNightAccentInk,
     tertiary = NightAmber,
     onTertiary = Color(0xFF362200),
     tertiaryContainer = Color(0xFF47330F),
     onTertiaryContainer = HoneySoft,
     background = MistNightCanvas,
-    onBackground = NightTextPrimary,
+    onBackground = MistNightText,
     surface = MistNightSurface,
-    onSurface = NightTextPrimary,
+    onSurface = MistNightText,
     surfaceVariant = MistNightSurfaceHigh,
-    onSurfaceVariant = Color(0xFFA9BCC2),
+    onSurfaceVariant = MistNightMuted,
     surfaceContainerLowest = MistNightCanvas,
     surfaceContainerLow = MistNightSurface,
-    surfaceContainer = MistNightSurfaceHigh,
-    surfaceContainerHigh = Color(0xFF2C3A41),
+    surfaceContainer = MistNightSurface,
+    surfaceContainerHigh = MistNightSurface,
     outline = Color(0xFF73858C),
-    outlineVariant = Color(0xFF28363D),
+    outlineVariant = MistNightLine,
     error = NightTerracotta,
     onError = Color(0xFF3E180B),
     errorContainer = Color(0xFF4A2519),
@@ -419,27 +426,27 @@ private val LavenderDarkColorScheme = darkColorScheme(
     primary = LavenderNightPrimary,
     onPrimary = Color(0xFF231845),
     primaryContainer = LavenderNightContainer,
-    onPrimaryContainer = LavenderMistSoft,
+    onPrimaryContainer = LavenderNightAccentInk,
     secondary = NightSagePrimary,
     onSecondary = Color(0xFF0E291F),
     secondaryContainer = LavenderNightContainer,
-    onSecondaryContainer = LavenderMistSoft,
+    onSecondaryContainer = LavenderNightAccentInk,
     tertiary = NightAmber,
     onTertiary = Color(0xFF362200),
     tertiaryContainer = Color(0xFF47330F),
     onTertiaryContainer = HoneySoft,
     background = LavenderNightCanvas,
-    onBackground = NightTextPrimary,
+    onBackground = LavenderNightText,
     surface = LavenderNightSurface,
-    onSurface = NightTextPrimary,
+    onSurface = LavenderNightText,
     surfaceVariant = LavenderNightSurfaceHigh,
-    onSurfaceVariant = Color(0xFFC0B8D4),
+    onSurfaceVariant = LavenderNightMuted,
     surfaceContainerLowest = LavenderNightCanvas,
     surfaceContainerLow = LavenderNightSurface,
-    surfaceContainer = LavenderNightSurfaceHigh,
-    surfaceContainerHigh = Color(0xFF332D47),
+    surfaceContainer = LavenderNightSurface,
+    surfaceContainerHigh = LavenderNightSurface,
     outline = Color(0xFF837A9C),
-    outlineVariant = Color(0xFF302A42),
+    outlineVariant = LavenderNightLine,
     error = NightTerracotta,
     onError = Color(0xFF3E180B),
     errorContainer = Color(0xFF4A2519),
@@ -450,27 +457,27 @@ private val TerracottaDarkColorScheme = darkColorScheme(
     primary = ClayNightPrimary,
     onPrimary = Color(0xFF3D170B),
     primaryContainer = ClayNightContainer,
-    onPrimaryContainer = ClaySoft,
+    onPrimaryContainer = ClayNightAccentInk,
     secondary = NightSagePrimary,
     onSecondary = Color(0xFF0E291F),
     secondaryContainer = ClayNightContainer,
-    onSecondaryContainer = ClaySoft,
+    onSecondaryContainer = ClayNightAccentInk,
     tertiary = NightAmber,
     onTertiary = Color(0xFF362200),
     tertiaryContainer = Color(0xFF47330F),
     onTertiaryContainer = HoneySoft,
     background = ClayNightCanvas,
-    onBackground = NightTextPrimary,
+    onBackground = ClayNightText,
     surface = ClayNightSurface,
-    onSurface = NightTextPrimary,
+    onSurface = ClayNightText,
     surfaceVariant = ClayNightSurfaceHigh,
-    onSurfaceVariant = Color(0xFFCCB8B0),
+    onSurfaceVariant = ClayNightMuted,
     surfaceContainerLowest = ClayNightCanvas,
     surfaceContainerLow = ClayNightSurface,
-    surfaceContainer = ClayNightSurfaceHigh,
-    surfaceContainerHigh = Color(0xFF3D302B),
+    surfaceContainer = ClayNightSurface,
+    surfaceContainerHigh = ClayNightSurface,
     outline = Color(0xFF968077),
-    outlineVariant = Color(0xFF3A2D28),
+    outlineVariant = ClayNightLine,
     error = NightTerracotta,
     onError = Color(0xFF3E180B),
     errorContainer = Color(0xFF4A2519),
@@ -481,27 +488,27 @@ private val ForestDarkColorScheme = darkColorScheme(
     primary = ForestNightPrimary,
     onPrimary = Color(0xFF0A2A1E),
     primaryContainer = ForestNightContainer,
-    onPrimaryContainer = ForestSoft,
+    onPrimaryContainer = ForestNightAccentInk,
     secondary = SandNightPrimary,
     onSecondary = Color(0xFF2E1B10),
     secondaryContainer = ForestNightContainer,
-    onSecondaryContainer = ForestSoft,
+    onSecondaryContainer = ForestNightAccentInk,
     tertiary = NightAmber,
     onTertiary = Color(0xFF362200),
     tertiaryContainer = Color(0xFF47330F),
     onTertiaryContainer = HoneySoft,
     background = ForestNightCanvas,
-    onBackground = NightTextPrimary,
+    onBackground = ForestNightText,
     surface = ForestNightSurface,
-    onSurface = NightTextPrimary,
+    onSurface = ForestNightText,
     surfaceVariant = ForestNightSurfaceHigh,
-    onSurfaceVariant = Color(0xFFAEC4B9),
+    onSurfaceVariant = ForestNightMuted,
     surfaceContainerLowest = ForestNightCanvas,
     surfaceContainerLow = ForestNightSurface,
-    surfaceContainer = ForestNightSurfaceHigh,
-    surfaceContainerHigh = Color(0xFF2A3D34),
+    surfaceContainer = ForestNightSurface,
+    surfaceContainerHigh = ForestNightSurface,
     outline = Color(0xFF6F867B),
-    outlineVariant = Color(0xFF25372F),
+    outlineVariant = ForestNightLine,
     error = NightTerracotta,
     onError = Color(0xFF3E180B),
     errorContainer = Color(0xFF4A2519),
@@ -510,26 +517,27 @@ private val ForestDarkColorScheme = darkColorScheme(
 
 private val LowStimDarkColorScheme = darkColorScheme(
     primary = Color(0xFFB5C3BA), onPrimary = Color(0xFF17241B),
-    primaryContainer = Color(0xFF35443C), onPrimaryContainer = Color(0xFFE5EDE7),
+    primaryContainer = LowStimDarkAccent, onPrimaryContainer = LowStimDarkAccentInk,
     secondary = Color(0xFFBEC0B6), onSecondary = Color(0xFF22251F),
-    secondaryContainer = Color(0xFF384039), onSecondaryContainer = Color(0xFFE5EDE7),
+    secondaryContainer = LowStimDarkAccent, onSecondaryContainer = LowStimDarkAccentInk,
     tertiary = Color(0xFFBEC0B6), onTertiary = Color(0xFF22251F),
-    tertiaryContainer = Color(0xFF384039), onTertiaryContainer = Color(0xFFE5EDE7),
-    background = Color(0xFF171B19), onBackground = Color(0xFFEBEEE9),
-    surface = Color(0xFF202523), onSurface = Color(0xFFEBEEE9),
-    surfaceVariant = Color(0xFF2C332F), onSurfaceVariant = Color(0xFFBEC7BF),
-    surfaceContainerLowest = Color(0xFF171B19), surfaceContainerLow = Color(0xFF202523),
-    surfaceContainer = Color(0xFF2C332F), surfaceContainerHigh = Color(0xFF353C37),
-    outline = Color(0xFF8B958E), outlineVariant = Color(0xFF404A44),
+    tertiaryContainer = LowStimDarkAccent, onTertiaryContainer = LowStimDarkAccentInk,
+    background = LowStimDarkCanvas, onBackground = LowStimDarkInk,
+    surface = LowStimDarkCard, onSurface = LowStimDarkInk,
+    surfaceVariant = LowStimDarkAccent, onSurfaceVariant = LowStimDarkMuted,
+    surfaceContainerLowest = LowStimDarkCanvas, surfaceContainerLow = LowStimDarkCard,
+    surfaceContainer = LowStimDarkCard, surfaceContainerHigh = LowStimDarkCard,
+    outline = LowStimDarkMuted, outlineVariant = LowStimDarkLine,
     error = Color(0xFFDCC0B7), onError = Color(0xFF40251F),
     errorContainer = Color(0xFF47352F), onErrorContainer = Color(0xFFEDE0DC)
 )
 
 val KindBudgetShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
+    extraSmall = RoundedCornerShape(14.dp),
+    small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable
@@ -581,9 +589,10 @@ fun KindBudgetTheme(
             onGentleAlertContainer = Color(0xFFEDE0DC),
             shieldLavender = Color(0xFFBEC7BF), shieldLavenderContainer = Color(0xFF35443C),
             onShieldLavenderContainer = Color(0xFFE5EDE7),
-            heroStart = Color(0xFF35443C), heroEnd = Color(0xFF35443C),
-            onHero = Color(0xFFEBEEE9), heroButtonBg = Color(0xFFB5C3BA),
-            heroButtonText = Color(0xFF17241B), lowStimEnabled = true, isDark = true,
+            heroStart = LowStimDarkHero, heroEnd = LowStimDarkHeroAlt,
+            heroPanel = LowStimDarkPanel,
+            onHero = Color(0xFFFAFBF7), heroButtonBg = LowStimDarkHero,
+            heroButtonText = Color(0xFFFAFBF7), ring = LowStimDarkRing, lowStimEnabled = true, isDark = true,
             hapticsEnabled = hapticsEnabled
         )
         lowStimMode && !darkTheme -> KindBudgetExtendedColors(
@@ -597,22 +606,24 @@ fun KindBudgetTheme(
             shieldLavenderContainer = Color(0xFFE7E8EB),
             onShieldLavenderContainer = InkPrimary,
             heroStart = LowStimPrimary,
-            heroEnd = Color(0xFF4F665E),
-            onHero = Color.White,
-            heroButtonBg = Color(0xFFF7F5F0),
-            heroButtonText = LowStimPrimary,
+            heroEnd = LowStimPrimaryAlt,
+            heroPanel = LowStimPanel,
+            onHero = LowStimHeroInk,
+            heroButtonBg = LowStimPrimary,
+            heroButtonText = LowStimHeroInk,
+            ring = LowStimRing,
             lowStimEnabled = true,
             isDark = false,
             hapticsEnabled = hapticsEnabled
         )
         darkTheme -> {
-            val (hStart, hEnd, hBtnBg, hBtnTxt) = when (calmPalette) {
-                CalmPalette.SAGE -> Quad(Color(0xFF214A3B), Color(0xFF17352A), NightSagePrimary, Color(0xFF0E291F))
-                CalmPalette.SAND -> Quad(Color(0xFF4D3222), Color(0xFF382317), SandNightPrimary, Color(0xFF2E1B10))
-                CalmPalette.MIST -> Quad(Color(0xFF1E4350), Color(0xFF15313B), MistNightPrimary, Color(0xFF0E252D))
-                CalmPalette.LAVENDER -> Quad(Color(0xFF3D3163), Color(0xFF2A2147), LavenderNightPrimary, Color(0xFF231845))
-                CalmPalette.TERRACOTTA -> Quad(Color(0xFF5A2A1C), Color(0xFF401D13), ClayNightPrimary, Color(0xFF3D170B))
-                CalmPalette.FOREST -> Quad(Color(0xFF184434), Color(0xFF103025), ForestNightPrimary, Color(0xFF0A2A1E))
+            val (hStart, hEnd, hPanel, hBtnBg, hBtnTxt) = when (calmPalette) {
+                CalmPalette.SAGE -> Quint(Color(0xFF255941), Color(0xFF326B51), Color(0xFF1C4835), SageNightCta, SageNightCtaInk)
+                CalmPalette.SAND -> Quint(Color(0xFF77472B), Color(0xFF865438), Color(0xFF613C29), SandNightCta, SandNightCtaInk)
+                CalmPalette.MIST -> Quint(Color(0xFF1D596C), Color(0xFF246A7E), Color(0xFF17495C), MistNightCta, MistNightCtaInk)
+                CalmPalette.LAVENDER -> Quint(Color(0xFF504084), Color(0xFF604D96), Color(0xFF42316F), LavenderNightCta, LavenderNightCtaInk)
+                CalmPalette.TERRACOTTA -> Quint(Color(0xFF8A3D27), Color(0xFFA0462B), Color(0xFF71301F), ClayNightCta, ClayNightCtaInk)
+                CalmPalette.FOREST -> Quint(Color(0xFF1A513D), Color(0xFF25654F), Color(0xFF12412F), ForestNightCta, ForestNightCtaInk)
             }
             KindBudgetExtendedColors(
                 sparkGold = NightAmber,
@@ -626,22 +637,31 @@ fun KindBudgetTheme(
                 onShieldLavenderContainer = LavenderSoft,
                 heroStart = hStart,
                 heroEnd = hEnd,
+                heroPanel = hPanel,
                 onHero = Color(0xFFF2F5F2),
                 heroButtonBg = hBtnBg,
                 heroButtonText = hBtnTxt,
+                ring = when (calmPalette) {
+                    CalmPalette.SAGE -> NightSagePrimary
+                    CalmPalette.SAND -> SandNightPrimary
+                    CalmPalette.MIST -> MistNightPrimary
+                    CalmPalette.LAVENDER -> LavenderNightPrimary
+                    CalmPalette.TERRACOTTA -> ClayNightPrimary
+                    CalmPalette.FOREST -> ForestNightPrimary
+                },
                 lowStimEnabled = lowStimMode,
                 isDark = true,
                 hapticsEnabled = hapticsEnabled
             )
         }
         else -> {
-            val (hStart, hEnd, hBtnTxt) = when (calmPalette) {
-                CalmPalette.SAGE -> Triple(SageDeep, SageMedium, SageDeep)
-                CalmPalette.SAND -> Triple(SandDeep, SandMedium, SandDeep)
-                CalmPalette.MIST -> Triple(MistDeep, MistMedium, MistDeep)
-                CalmPalette.LAVENDER -> Triple(LavenderDeep, LavenderMedium, LavenderDeep)
-                CalmPalette.TERRACOTTA -> Triple(ClayDeep, ClayMedium, ClayDeep)
-                CalmPalette.FOREST -> Triple(ForestDeep, ForestMedium, ForestDeep)
+            val (hStart, hEnd, hPanel, hBtnTxt) = when (calmPalette) {
+                CalmPalette.SAGE -> Quad(SageDeep, SageMedium, SagePanel, SageCtaInk)
+                CalmPalette.SAND -> Quad(SandDeep, SandMedium, SandPanel, SandCtaInk)
+                CalmPalette.MIST -> Quad(MistDeep, MistMedium, MistPanel, MistCtaInk)
+                CalmPalette.LAVENDER -> Quad(LavenderDeep, LavenderMedium, LavenderPanel, LavenderCtaInk)
+                CalmPalette.TERRACOTTA -> Quad(ClayDeep, ClayMedium, ClayPanel, ClayCtaInk)
+                CalmPalette.FOREST -> Quad(ForestDeep, ForestMedium, ForestPanel, ForestCtaInk)
             }
             KindBudgetExtendedColors(
                 sparkGold = HoneyDark,
@@ -655,9 +675,25 @@ fun KindBudgetTheme(
                 onShieldLavenderContainer = InkPrimary,
                 heroStart = hStart,
                 heroEnd = hEnd,
+                heroPanel = hPanel,
                 onHero = Color.White,
-                heroButtonBg = Color.White,
+                heroButtonBg = when (calmPalette) {
+                    CalmPalette.SAGE -> SageCta
+                    CalmPalette.SAND -> SandCta
+                    CalmPalette.MIST -> MistCta
+                    CalmPalette.LAVENDER -> LavenderCta
+                    CalmPalette.TERRACOTTA -> ClayCta
+                    CalmPalette.FOREST -> ForestCta
+                },
                 heroButtonText = hBtnTxt,
+                ring = when (calmPalette) {
+                    CalmPalette.SAGE -> SageRing
+                    CalmPalette.SAND -> SandRing
+                    CalmPalette.MIST -> MistRing
+                    CalmPalette.LAVENDER -> LavenderRing
+                    CalmPalette.TERRACOTTA -> ClayRing
+                    CalmPalette.FOREST -> ForestRing
+                },
                 lowStimEnabled = false,
                 isDark = false,
                 hapticsEnabled = hapticsEnabled
@@ -669,7 +705,10 @@ fun KindBudgetTheme(
         buildKindBudgetTypography(dyslexiaSpacing = dyslexiaSpacing, textScale = textScale)
     }
 
-    CompositionLocalProvider(LocalKindBudgetColors provides extendedColors) {
+    CompositionLocalProvider(
+        LocalKindBudgetColors provides extendedColors,
+        LocalKindBudgetTextScale provides textScale
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,
@@ -680,3 +719,4 @@ fun KindBudgetTheme(
 }
 
 private data class Quad(val a: Color, val b: Color, val c: Color, val d: Color)
+private data class Quint(val a: Color, val b: Color, val c: Color, val d: Color, val e: Color)

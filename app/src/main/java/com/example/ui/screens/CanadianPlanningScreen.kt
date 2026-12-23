@@ -71,7 +71,7 @@ fun CanadianPlanningScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Column(
             Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = 780.dp)
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(scroll)

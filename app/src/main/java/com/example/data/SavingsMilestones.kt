@@ -1,8 +1,7 @@
 package com.example.data
 
-import com.example.finance.BudgetMoney
 import java.util.Locale
-import kotlin.math.floor
+import kotlin.math.ceil
 
 /**
  * Finely spaced micro-milestones tailored for ADHD and neurodivergent brains,
@@ -98,31 +97,37 @@ object SavingsMilestones {
         )
     )
 
-    val dailyGentleAffirmations: List<String>
-        get() = ShameFreeEncouragementCatalog.forTrigger(EncouragementTrigger.DAILY_CHECK_IN).map { it.body }
+    val dailyGentleAffirmations: List<String> = listOf(
+        text("Even $5 tucked away today is a real act of care for Future You.", "Même 5 $ mis de côté aujourd’hui sont un vrai geste de soin pour votre futur vous."),
+        text("Slow, uneven progress is still real progress — your brain doesn't need perfection to succeed.", "Un progrès lent et irrégulier reste un vrai progrès — votre cerveau n’a pas besoin de perfection pour réussir."),
+        text("Every micro-deposit builds a softer landing for days when energy is low.", "Chaque micro-dépôt adoucit les journées où l’énergie est basse."),
+        text("You don't have to save it all at once. One small step today is plenty.", "Vous n’avez pas à tout épargner d’un coup. Un petit pas aujourd’hui suffit."),
+        text("Pausing to notice what you've already saved counts as a win.", "Prendre une pause pour remarquer ce que vous avez déjà épargné compte comme une victoire."),
+        text("Your pace is valid. Growing a cushion gently beats burning out every single time.", "Votre rythme est valide. Faire grandir un coussin doucement vaut toujours mieux que s’épuiser.")
+    )
+
+    private val depositAffirmations: List<String> = listOf(
+        text("Every drop fills the jar — thank you for looking out for Future You.", "Chaque goutte remplit la jarre — merci de veiller sur votre futur vous."),
+        text("Small, kind deposits add up faster than you think.", "Les petits dépôts gentils s’additionnent plus vite qu’on le pense."),
+        text("No pressure, no perfection — just steady care in action.", "Sans pression ni perfection — seulement un soin constant en action."),
+        text("That deposit is proof you can build calm security at your own pace.", "Ce dépôt prouve que vous pouvez bâtir une sécurité calme à votre rythme.")
+    )
 
     fun depositAffirmationFor(seed: Int): String =
-        ShameFreeEncouragementCatalog.pick(EncouragementTrigger.SAVINGS_DEPOSIT, seed = seed).body
-
-    private fun fractionToPercentInt(progressFraction: Float): Int {
-        if (!progressFraction.isFinite() || progressFraction <= 0f) return 0
-        return floor(progressFraction.coerceIn(0f, 1f).toDouble() * 100.0 + 1e-6)
-            .toInt()
-            .coerceIn(0, 100)
-    }
+        depositAffirmations[kotlin.math.abs(seed) % depositAffirmations.size]
 
     fun highestReached(progressFraction: Float): SavingsMicroMilestone? {
-        val pct = fractionToPercentInt(progressFraction)
+        val pct = (progressFraction.coerceIn(0f, 1f) * 100f).toInt()
         return all.lastOrNull { pct >= it.percent }
     }
 
     fun nextUpcoming(progressFraction: Float): SavingsMicroMilestone? {
-        val pct = fractionToPercentInt(progressFraction)
+        val pct = (progressFraction.coerceIn(0f, 1f) * 100f).toInt()
         return all.firstOrNull { pct < it.percent }
     }
 
     fun reachedCount(progressFraction: Float): Int {
-        val pct = fractionToPercentInt(progressFraction)
+        val pct = (progressFraction.coerceIn(0f, 1f) * 100f).toInt()
         return all.count { pct >= it.percent }
     }
 
@@ -131,26 +136,19 @@ object SavingsMilestones {
      * or null if no micro-milestone boundary was crossed.
      */
     fun newlyCrossed(previousFraction: Float, newFraction: Float): SavingsMicroMilestone? {
-        val oldPct = fractionToPercentInt(previousFraction)
-        val newPct = fractionToPercentInt(newFraction)
+        val oldPct = (previousFraction.coerceIn(0f, 1f) * 100f).toInt()
+        val newPct = (newFraction.coerceIn(0f, 1f) * 100f).toInt()
         if (newPct <= oldPct) return null
         return all.lastOrNull { it.percent in (oldPct + 1)..newPct }
     }
 
     /**
-     * Returns the clean whole-dollar (rounded up) amount needed to reach [milestone] for [goal],
-     * calculated in exact integer cents to avoid floating-point rounding drift.
+     * Returns the clean whole-dollar (rounded up) amount needed to reach [milestone] for [goal].
      */
     fun amountNeededFor(goal: SavingsGoal, milestone: SavingsMicroMilestone): Double {
-        if (goal.targetAmount <= 0.0 || !goal.targetAmount.isFinite()) return 0.0
-        val targetCents = BudgetMoney.cents(goal.targetAmount)
-        val currentCents = if (goal.currentAmount.isFinite() && goal.currentAmount > 0.0) {
-            BudgetMoney.cents(goal.currentAmount)
-        } else 0L
-        val milestoneTargetCents = (targetCents * milestone.percent.toLong() + 99L) / 100L
-        val diffCents = (milestoneTargetCents - currentCents).coerceAtLeast(0L)
-        if (diffCents <= 0L) return 0.0
-        val wholeDollars = ((diffCents + 99L) / 100L).coerceAtLeast(1L)
-        return wholeDollars.toDouble()
+        if (goal.targetAmount <= 0.0) return 0.0
+        val milestoneTarget = goal.targetAmount * (milestone.percent / 100.0)
+        val rawDiff = (milestoneTarget - goal.currentAmount).coerceAtLeast(0.0)
+        return if (rawDiff <= 0.0) 0.0 else ceil(rawDiff).coerceAtLeast(1.0)
     }
 }

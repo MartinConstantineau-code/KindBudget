@@ -37,22 +37,6 @@ object BudgetMoney {
         Math.addExact(total, cents(amount))
     }
 
-    /** Sums valid finite non-negative amounts in exact cents, skipping any malformed legacy values. */
-    fun sumSafe(amounts: Iterable<Double>): Long = amounts.fold(0L) { total, amount ->
-        if (!amount.isFinite() || amount <= 0.0) total
-        else Math.addExact(total, cents(amount))
-    }
-
-    /** Integer-exact floor percentage (0..Int.MAX_VALUE) free from IEEE-754 float truncation bugs. */
-    fun percentFloor(numeratorCents: Long, denominatorCents: Long): Int {
-        if (denominatorCents <= 0L || numeratorCents <= 0L) return 0
-        val pct = BigDecimal.valueOf(numeratorCents)
-            .multiply(BigDecimal.valueOf(100L))
-            .divideToIntegralValue(BigDecimal.valueOf(denominatorCents))
-            .longValueExact()
-        return pct.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    }
-
     fun reserve(cents: Long, percent: Double): Long {
         require(percent.isFinite() && percent in 0.0..100.0) { "Invalid tax reserve percentage." }
         return BigDecimal.valueOf(cents).multiply(BigDecimal.valueOf(percent)).movePointLeft(2)

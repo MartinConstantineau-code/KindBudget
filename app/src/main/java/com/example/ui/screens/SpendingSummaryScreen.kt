@@ -92,14 +92,12 @@ import com.example.R
 import androidx.compose.ui.res.stringResource
 import com.example.ai.AdhdPatternKind
 import com.example.ai.AdhdSpendingPattern
-import com.example.data.BudgetCategory
 import com.example.data.CsvExportUtils
 import com.example.data.MoodTag
 import com.example.data.SpendTransaction
 import com.example.data.TransactionEntryType
 import com.example.data.localDayDifference
 import com.example.data.startOfLocalDayMillis
-import com.example.finance.BudgetMoney
 import com.example.ui.AiTextState
 import com.example.ui.KindBudgetUiState
 import com.example.ui.components.EmptyCalmCard
@@ -114,124 +112,10 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
-internal enum class SummaryWindow(val label: String) {
+private enum class SummaryWindow(val label: String) {
     WEEK("7 Days"),
     MONTH("This Month"),
     ALL("All Time")
-}
-
-internal data class InsightsCategoryBreakdownRow(
-    val displayName: String,
-    val netCents: Long,
-    val monthlyLimit: Double?
-)
-
-internal fun filterInsightsWindowTransactions(
-    allTransactions: List<SpendTransaction>,
-    thisMonthTransactions: List<SpendTransaction>,
-    selectedWindow: SummaryWindow,
-    asOfMillis: Long,
-    selectedMonthTransactions: List<SpendTransaction>? = null
-): List<SpendTransaction> = when (selectedWindow) {
-    SummaryWindow.WEEK -> {
-        val cal = Calendar.getInstance().apply {
-            timeInMillis = asOfMillis
-            add(Calendar.DAY_OF_YEAR, -6)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        allTransactions.filter { it.occurredAtMillis in cal.timeInMillis..asOfMillis }
-    }
-    SummaryWindow.MONTH -> (selectedMonthTransactions ?: thisMonthTransactions)
-        .filter { it.occurredAtMillis in 1L..asOfMillis }
-    SummaryWindow.ALL -> allTransactions.filter { it.occurredAtMillis in 1L..asOfMillis }
-}
-
-internal fun computeInsightsDayDivisor(
-    selectedWindow: SummaryWindow,
-    windowTransactions: List<SpendTransaction>,
-    asOfMillis: Long,
-    activeCycleStartMillis: Long,
-    selectedMonthStartMillis: Long? = null,
-    selectedMonthOffset: Int = 0
-): Int = when (selectedWindow) {
-    SummaryWindow.WEEK -> 7
-    SummaryWindow.MONTH -> {
-        if (selectedMonthOffset < 0 && selectedMonthStartMillis != null) {
-            Calendar.getInstance().apply { timeInMillis = selectedMonthStartMillis }
-                .getActualMaximum(Calendar.DAY_OF_MONTH)
-                .coerceAtLeast(1)
-        } else {
-            val startDay = startOfLocalDayMillis(activeCycleStartMillis.coerceAtMost(asOfMillis))
-            val todayStart = startOfLocalDayMillis(asOfMillis)
-            (localDayDifference(startDay, todayStart) + 1).coerceAtLeast(1)
-        }
-    }
-    SummaryWindow.ALL -> {
-        val oldest = windowTransactions.minOfOrNull { it.occurredAtMillis } ?: asOfMillis
-        val diffDays = localDayDifference(startOfLocalDayMillis(oldest), startOfLocalDayMillis(asOfMillis)) + 1
-        diffDays.coerceAtLeast(1)
-    }
-}
-
-internal fun computeNetSpentCents(transactions: List<SpendTransaction>): Long {
-    val expCents = BudgetMoney.sumSafe(
-        transactions.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.map { it.amount }
-    )
-    val refCents = BudgetMoney.sumSafe(
-        transactions.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.map { it.amount }
-    )
-    return (expCents - refCents).coerceAtLeast(0L)
-}
-
-internal fun computeCategorySpendBreakdown(
-    transactions: List<SpendTransaction>,
-    budgets: List<BudgetCategory>
-): List<InsightsCategoryBreakdownRow> {
-    val budgetsById = budgets.associateBy { it.id }
-    val uniqueBudgetByLowerName = budgets
-        .groupBy { it.name.trim().lowercase(Locale.ROOT) }
-        .filterValues { it.size == 1 }
-        .mapValues { it.value.single() }
-
-    data class BucketAccumulator(
-        val displayName: String,
-        val limit: Double?,
-        val list: MutableList<SpendTransaction> = mutableListOf()
-    )
-
-    val accumulators = linkedMapOf<String, BucketAccumulator>()
-    transactions
-        .filter {
-            val type = it.parsedEntryType()
-            type == TransactionEntryType.EXPENSE || type == TransactionEntryType.REFUND
-        }
-        .forEach { tx ->
-            val matchedBudget = budgetsById[tx.categoryId]
-                ?: uniqueBudgetByLowerName[tx.categoryName.trim().lowercase(Locale.ROOT)]
-            val key = if (matchedBudget != null) {
-                "budget:${matchedBudget.id}"
-            } else {
-                val rawName = tx.categoryName.trim().ifBlank { "General" }
-                "name:${rawName.lowercase(Locale.ROOT)}"
-            }
-            val displayName = matchedBudget?.name ?: tx.categoryName.trim().ifBlank { "General" }
-            val limit = matchedBudget?.monthlyLimit
-            accumulators.getOrPut(key) { BucketAccumulator(displayName, limit) }.list.add(tx)
-        }
-
-    return accumulators.values
-        .map { acc ->
-            InsightsCategoryBreakdownRow(
-                displayName = acc.displayName,
-                netCents = computeNetSpentCents(acc.list),
-                monthlyLimit = acc.limit
-            )
-        }
-        .filter { it.netCents > 0L }
-        .sortedByDescending { it.netCents }
 }
 
 private data class CategorySlice(
@@ -264,9 +148,7 @@ fun InsightsSectionColumn(
     onOpenForecast: (() -> Unit)? = null,
     onFilterCategoryInLog: ((String) -> Unit)? = null,
     selectedMonthShortLabel: String? = null,
-    selectedMonthTransactions: List<SpendTransaction>? = null,
-    selectedMonthStartMillis: Long? = null,
-    selectedMonthOffset: Int = 0
+    selectedMonthTransactions: List<SpendTransaction>? = null
 ) {
     val context = LocalContext.current
     val extended = LocalKindBudgetColors.current
@@ -296,52 +178,80 @@ fun InsightsSectionColumn(
         extended.shieldLavender.copy(alpha = 0.65f)
     )
 
-    val windowTransactions = remember(state.transactions, state.thisMonthTransactions, state.asOfMillis, selectedWindow, selectedMonthTransactions) {
-        filterInsightsWindowTransactions(
-            allTransactions = state.transactions,
-            thisMonthTransactions = state.thisMonthTransactions,
-            selectedWindow = selectedWindow,
-            asOfMillis = state.asOfMillis,
-            selectedMonthTransactions = selectedMonthTransactions
-        )
+    val windowTransactions = remember(state.transactions, state.thisMonthTransactions, selectedWindow, selectedMonthTransactions) {
+        val now = System.currentTimeMillis()
+        when (selectedWindow) {
+            SummaryWindow.WEEK -> {
+                val cal = Calendar.getInstance().apply {
+                    timeInMillis = now
+                    add(Calendar.DAY_OF_YEAR, -6)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                state.transactions.filter { it.occurredAtMillis >= cal.timeInMillis }
+            }
+            SummaryWindow.MONTH -> selectedMonthTransactions ?: state.thisMonthTransactions
+            SummaryWindow.ALL -> state.transactions
+        }
     }
 
     val windowExpenses = remember(windowTransactions) {
         windowTransactions.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
     }
-    val windowTotalCents = remember(windowTransactions) {
-        computeNetSpentCents(windowTransactions)
+    val windowRefunds = remember(windowTransactions) {
+        windowTransactions.filter { it.parsedEntryType() == TransactionEntryType.REFUND }
     }
-    val windowTotal = BudgetMoney.dollars(windowTotalCents)
-    val dayDivisor = remember(selectedWindow, windowTransactions, state.asOfMillis, state.activeCycleStartMillis, selectedMonthStartMillis, selectedMonthOffset) {
-        computeInsightsDayDivisor(
-            selectedWindow = selectedWindow,
-            windowTransactions = windowTransactions,
-            asOfMillis = state.asOfMillis,
-            activeCycleStartMillis = state.activeCycleStartMillis,
-            selectedMonthStartMillis = selectedMonthStartMillis,
-            selectedMonthOffset = selectedMonthOffset
-        )
+    val windowTotal = remember(windowExpenses, windowRefunds) {
+        (windowExpenses.sumOf { it.amount } - windowRefunds.sumOf { it.amount }).coerceAtLeast(0.0)
     }
-    val dailyAverage = BudgetMoney.dollars(windowTotalCents / dayDivisor.toLong())
+    val dayDivisor = remember(selectedWindow, windowTransactions) {
+        when (selectedWindow) {
+            SummaryWindow.WEEK -> 7
+            SummaryWindow.MONTH -> Calendar.getInstance().get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+            SummaryWindow.ALL -> {
+                val oldest = windowTransactions.minOfOrNull { it.occurredAtMillis } ?: System.currentTimeMillis()
+                val diffDays = localDayDifference(startOfLocalDayMillis(oldest), startOfLocalDayMillis(System.currentTimeMillis())) + 1
+                diffDays.coerceAtLeast(1)
+            }
+        }
+    }
+    val dailyAverage = windowTotal / dayDivisor.toDouble()
 
     val categorySlices = remember(windowTransactions, state.budgets, chartPalette) {
-        val grouped = computeCategorySpendBreakdown(windowTransactions, state.budgets)
-        val totalCents = grouped.sumOf { it.netCents }.coerceAtLeast(1L)
-        grouped.mapIndexed { idx, row ->
+        val grouped = windowTransactions
+            .filter {
+                val type = it.parsedEntryType()
+                type == TransactionEntryType.EXPENSE || type == TransactionEntryType.REFUND
+            }
+            .groupBy { it.categoryName.ifBlank { "General" } }
+            .mapValues { (_, list) ->
+                val exp = list.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
+                val ref = list.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
+                (exp - ref).coerceAtLeast(0.0)
+            }
+            .filterValues { it > 0.0 }
+            .entries
+            .sortedByDescending { it.value }
+        val total = grouped.sumOf { it.value }.coerceAtLeast(0.01)
+        grouped.mapIndexed { idx, entry ->
+            val matchingLimit = state.budgets.firstOrNull {
+                it.name.equals(entry.key, ignoreCase = true)
+            }?.monthlyLimit
             CategorySlice(
-                name = row.displayName,
-                amount = BudgetMoney.dollars(row.netCents),
-                share = (row.netCents.toDouble() / totalCents.toDouble()).toFloat().coerceIn(0f, 1f),
-                limit = row.monthlyLimit,
+                name = entry.key,
+                amount = entry.value,
+                share = (entry.value / total).toFloat().coerceIn(0f, 1f),
+                limit = matchingLimit,
                 color = chartPalette[idx % chartPalette.size]
             )
         }
     }
 
-    val dailyBars = remember(state.transactions, state.asOfMillis) {
+    val dailyBars = remember(state.transactions) {
         val dayFmt = SimpleDateFormat("EEE", Locale.getDefault())
-        val todayCal = Calendar.getInstance().apply { timeInMillis = state.asOfMillis }
+        val todayCal = Calendar.getInstance()
         (6 downTo 0).map { daysAgo ->
             val dayStart = Calendar.getInstance().apply {
                 timeInMillis = todayCal.timeInMillis
@@ -353,13 +263,12 @@ fun InsightsSectionColumn(
             }
             val startMs = dayStart.timeInMillis
             val endMs = (dayStart.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
-            val upperMs = minOf(endMs - 1L, state.asOfMillis)
-            val dayList = if (upperMs >= startMs) {
-                state.transactions.filter { it.occurredAtMillis in startMs..upperMs }
-            } else emptyList()
+            val dayList = state.transactions.filter { it.occurredAtMillis in startMs until endMs }
+            val exp = dayList.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
+            val ref = dayList.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
             DailyBarPoint(
                 shortDayLabel = dayFmt.format(Date(startMs)).take(3),
-                amount = BudgetMoney.dollars(computeNetSpentCents(dayList)),
+                amount = (exp - ref).coerceAtLeast(0.0),
                 isToday = daysAgo == 0
             )
         }
@@ -368,7 +277,7 @@ fun InsightsSectionColumn(
     val moodTotals = remember(windowExpenses) {
         MoodTag.entries.map { mood ->
             val list = windowExpenses.filter { it.parsedMoodTag() == mood }
-            Triple(mood, list.size, BudgetMoney.dollars(BudgetMoney.sumSafe(list.map { it.amount })))
+            Triple(mood, list.size, list.sumOf { it.amount })
         }
     }
 
@@ -723,51 +632,82 @@ fun SpendingSummaryScreen(
         extended.shieldLavender.copy(alpha = 0.65f)
     )
 
-    val windowTransactions = remember(state.transactions, state.thisMonthTransactions, state.asOfMillis, selectedWindow) {
-        filterInsightsWindowTransactions(
-            allTransactions = state.transactions,
-            thisMonthTransactions = state.thisMonthTransactions,
-            selectedWindow = selectedWindow,
-            asOfMillis = state.asOfMillis
-        )
+    val windowTransactions = remember(state.transactions, selectedWindow) {
+        val now = System.currentTimeMillis()
+        when (selectedWindow) {
+            SummaryWindow.WEEK -> {
+                val cal = Calendar.getInstance().apply {
+                    timeInMillis = now
+                    add(Calendar.DAY_OF_YEAR, -6)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                state.transactions.filter { it.occurredAtMillis >= cal.timeInMillis }
+            }
+            SummaryWindow.MONTH -> state.thisMonthTransactions
+            SummaryWindow.ALL -> state.transactions
+        }
     }
 
     val windowExpenses = remember(windowTransactions) {
         windowTransactions.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
     }
-    val windowTotalCents = remember(windowTransactions) {
-        computeNetSpentCents(windowTransactions)
+    val windowRefunds = remember(windowTransactions) {
+        windowTransactions.filter { it.parsedEntryType() == TransactionEntryType.REFUND }
     }
-    val windowTotal = BudgetMoney.dollars(windowTotalCents)
-    val dayDivisor = remember(selectedWindow, windowTransactions, state.asOfMillis, state.activeCycleStartMillis) {
-        computeInsightsDayDivisor(
-            selectedWindow = selectedWindow,
-            windowTransactions = windowTransactions,
-            asOfMillis = state.asOfMillis,
-            activeCycleStartMillis = state.activeCycleStartMillis
-        )
+    val windowTotal = remember(windowExpenses, windowRefunds) {
+        (windowExpenses.sumOf { it.amount } - windowRefunds.sumOf { it.amount }).coerceAtLeast(0.0)
     }
-    val dailyAverage = BudgetMoney.dollars(windowTotalCents / dayDivisor.toLong())
+    val dayDivisor = remember(selectedWindow, windowTransactions) {
+        when (selectedWindow) {
+            SummaryWindow.WEEK -> 7
+            SummaryWindow.MONTH -> Calendar.getInstance().get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+            SummaryWindow.ALL -> {
+                val oldest = windowTransactions.minOfOrNull { it.occurredAtMillis } ?: System.currentTimeMillis()
+                val diffDays = localDayDifference(startOfLocalDayMillis(oldest), startOfLocalDayMillis(System.currentTimeMillis())) + 1
+                diffDays.coerceAtLeast(1)
+            }
+        }
+    }
+    val dailyAverage = windowTotal / dayDivisor.toDouble()
 
     // Category slices for gentle donut chart (net of refunds, excluding income)
     val categorySlices = remember(windowTransactions, state.budgets, chartPalette) {
-        val grouped = computeCategorySpendBreakdown(windowTransactions, state.budgets)
-        val totalCents = grouped.sumOf { it.netCents }.coerceAtLeast(1L)
-        grouped.mapIndexed { idx, row ->
+        val grouped = windowTransactions
+            .filter {
+                val type = it.parsedEntryType()
+                type == TransactionEntryType.EXPENSE || type == TransactionEntryType.REFUND
+            }
+            .groupBy { it.categoryName.ifBlank { "General" } }
+            .mapValues { (_, list) ->
+                val exp = list.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
+                val ref = list.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
+                (exp - ref).coerceAtLeast(0.0)
+            }
+            .filterValues { it > 0.0 }
+            .entries
+            .sortedByDescending { it.value }
+        val total = grouped.sumOf { it.value }.coerceAtLeast(0.01)
+        grouped.mapIndexed { idx, entry ->
+            val matchingLimit = state.budgets.firstOrNull {
+                it.name.equals(entry.key, ignoreCase = true)
+            }?.monthlyLimit
             CategorySlice(
-                name = row.displayName,
-                amount = BudgetMoney.dollars(row.netCents),
-                share = (row.netCents.toDouble() / totalCents.toDouble()).toFloat().coerceIn(0f, 1f),
-                limit = row.monthlyLimit,
+                name = entry.key,
+                amount = entry.value,
+                share = (entry.value / total).toFloat().coerceIn(0f, 1f),
+                limit = matchingLimit,
                 color = chartPalette[idx % chartPalette.size]
             )
         }
     }
 
     // 7-day calm rhythm bars (net expenses)
-    val dailyBars = remember(state.transactions, state.asOfMillis) {
+    val dailyBars = remember(state.transactions) {
         val dayFmt = SimpleDateFormat("EEE", Locale.getDefault())
-        val todayCal = Calendar.getInstance().apply { timeInMillis = state.asOfMillis }
+        val todayCal = Calendar.getInstance()
         (6 downTo 0).map { daysAgo ->
             val dayStart = Calendar.getInstance().apply {
                 timeInMillis = todayCal.timeInMillis
@@ -779,13 +719,12 @@ fun SpendingSummaryScreen(
             }
             val startMs = dayStart.timeInMillis
             val endMs = (dayStart.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
-            val upperMs = minOf(endMs - 1L, state.asOfMillis)
-            val dayList = if (upperMs >= startMs) {
-                state.transactions.filter { it.occurredAtMillis in startMs..upperMs }
-            } else emptyList()
+            val dayList = state.transactions.filter { it.occurredAtMillis in startMs until endMs }
+            val exp = dayList.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }.sumOf { it.amount }
+            val ref = dayList.filter { it.parsedEntryType() == TransactionEntryType.REFUND }.sumOf { it.amount }
             DailyBarPoint(
                 shortDayLabel = dayFmt.format(Date(startMs)).take(3),
-                amount = BudgetMoney.dollars(computeNetSpentCents(dayList)),
+                amount = (exp - ref).coerceAtLeast(0.0),
                 isToday = daysAgo == 0
             )
         }
@@ -795,7 +734,7 @@ fun SpendingSummaryScreen(
     val moodTotals = remember(windowExpenses) {
         MoodTag.entries.map { mood ->
             val list = windowExpenses.filter { it.parsedMoodTag() == mood }
-            Triple(mood, list.size, BudgetMoney.dollars(BudgetMoney.sumSafe(list.map { it.amount })))
+            Triple(mood, list.size, list.sumOf { it.amount })
         }
     }
 
@@ -813,8 +752,8 @@ fun SpendingSummaryScreen(
         Box(modifier = contentModifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier
+                    .widthIn(max = 780.dp)
                     .fillMaxSize()
-                    .widthIn(max = 640.dp)
                     .align(Alignment.TopCenter),
                 contentPadding = PaddingValues(
                     start = 20.dp,
