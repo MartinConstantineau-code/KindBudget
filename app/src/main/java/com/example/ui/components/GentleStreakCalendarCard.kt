@@ -33,9 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.ui.theme.LocalKindBudgetColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -88,10 +89,10 @@ fun GentleStreakCalendarCard(
 
     val activeThisWeek = remember(weekSlots) { weekSlots.count { it.isActive } }
     val headline = when {
-        activeThisWeek >= 7 -> "7 of 7 gentle check-ins this week!"
-        activeThisWeek >= 4 -> "$activeThisWeek of 7 days showed up — warm momentum"
-        activeThisWeek >= 1 -> "$activeThisWeek of 7 days this week — every return counts"
-        else -> "Fresh week — start with a calm 60-second check-in"
+        activeThisWeek >= 7 -> stringResource(R.string.gentle_checkin_all_week)
+        activeThisWeek >= 4 -> stringResource(R.string.gentle_checkin_warm_momentum, activeThisWeek)
+        activeThisWeek >= 1 -> stringResource(R.string.gentle_checkin_every_return, activeThisWeek)
+        else -> stringResource(R.string.gentle_checkin_fresh_week)
     }
 
     Surface(
@@ -123,12 +124,11 @@ fun GentleStreakCalendarCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "GENTLE CHECK-IN RHYTHM",
+                        text = stringResource(R.string.gentle_checkin_rhythm_label),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                 }
                 Surface(
@@ -136,7 +136,7 @@ fun GentleStreakCalendarCard(
                     color = if (activeThisWeek >= 4) extended.sparkGoldContainer else MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
-                        text = "$activeThisWeek / 7 days",
+                        text = stringResource(R.string.gentle_checkin_days_count, activeThisWeek),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (activeThisWeek >= 4) extended.onSparkGoldContainer else MaterialTheme.colorScheme.onPrimaryContainer,
@@ -155,7 +155,7 @@ fun GentleStreakCalendarCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Missed days simply pause kindly — they never erase your progress.",
+                    text = stringResource(R.string.gentle_checkin_missed_days),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -200,7 +200,7 @@ fun GentleStreakCalendarCard(
                             if (slot.isActive) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Showed up on day ${slot.dayNumber}",
+                                    contentDescription = stringResource(R.string.gentle_checkin_showed_up_day, slot.dayNumber),
                                     tint = dotFg,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -238,10 +238,8 @@ fun GentleStreakCalendarCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (checkedInToday) "Repeat 60s Check-In" else "60s Check-In",
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        text = stringResource(if (checkedInToday) R.string.gentle_checkin_repeat else R.string.gentle_checkin_start),
+                        softWrap = true
                     )
                 }
                 if (!checkedInToday) {
@@ -261,10 +259,8 @@ fun GentleStreakCalendarCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "No-Spend Win",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            text = stringResource(R.string.gentle_checkin_no_spend_win),
+                            softWrap = true
                         )
                     }
                 } else {
@@ -288,7 +284,7 @@ fun GentleStreakCalendarCard(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Checked in!",
+                                text = stringResource(R.string.gentle_checkin_done),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = extended.onSparkGoldContainer,

@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -143,7 +141,6 @@ fun QuickSpendLogSheet(
     val valid = parsedAmount != null && parsedAmount > 0.0 && titleText.trim().isNotEmpty()
 
     AdaptiveWorkflowSheet(
-        modifier = Modifier.widthIn(max = 560.dp).imePadding(),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -686,7 +683,6 @@ fun ImpulsePauseSheet(
     val valid = itemName.trim().isNotEmpty() && parsedPrice != null && parsedPrice > 0.0 && reasonsFilled == 3
 
     AdaptiveWorkflowSheet(
-        modifier = Modifier.widthIn(max = 560.dp).imePadding(),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,

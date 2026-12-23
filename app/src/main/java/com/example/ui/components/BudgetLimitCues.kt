@@ -189,7 +189,7 @@ fun CalmBudgetCushionBar(
     val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
     val animatedFill by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = if (lowStimMode) 120 else 550, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (lowStimMode) 0 else 550, easing = FastOutSlowInEasing),
         label = "budgetCushionBarFill"
     )
 

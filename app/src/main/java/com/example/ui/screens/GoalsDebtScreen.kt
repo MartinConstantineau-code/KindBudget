@@ -76,7 +76,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -256,15 +255,13 @@ fun GoalsDebtScreen(
                                     text = stringResource(R.string.reg_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                                 Text(
                                     text = stringResource(R.string.ui_registered_account_types),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                         }
@@ -304,15 +301,13 @@ fun GoalsDebtScreen(
                                     text = stringResource(R.string.plan_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                                 Text(
                                     text = stringResource(R.string.ui_planning_shortcuts),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                         }
@@ -367,8 +362,7 @@ fun GoalsDebtScreen(
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                             Icon(
@@ -529,8 +523,7 @@ fun GoalsDebtScreen(
                                     text = stringResource(R.string.forecast_intro),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                             Icon(
@@ -585,9 +578,7 @@ fun GoalsDebtScreen(
                                         label = {
                                             Text(
                                                 text = shortLabel,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
+                                                softWrap = true
                                             )
                                         },
                                         modifier = Modifier
@@ -1012,7 +1003,7 @@ private fun AddSavingsGoalDialog(
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
-                            label = { Text(opt.label, maxLines = 1, softWrap = false) },
+                            label = { Text(stringResource(opt.labelRes), softWrap = true) },
                             modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
@@ -1375,8 +1366,7 @@ private fun DebtPaymentDialog(
                                 label = {
                                     Text(
                                         text = "${account.name} (${formatCurrency(account.balance, false)})",
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp)
@@ -1411,7 +1401,7 @@ private fun DebtPaymentDialog(
                                 FilterChip(
                                     selected = selectedBudget?.id == bucket.id,
                                     onClick = { selectedBudget = bucket },
-                                    label = { Text(bucket.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(bucket.name, softWrap = true) },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 )
                             }

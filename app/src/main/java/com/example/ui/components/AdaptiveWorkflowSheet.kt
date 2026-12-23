@@ -37,7 +37,11 @@ fun AdaptiveWorkflowSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val configuration = LocalConfiguration.current
-    val centered = configuration.screenWidthDp >= 600
+    val centered = configuration.screenWidthDp >= 760
+    val shortViewport = configuration.screenHeightDp < 500
+    val centeredProportionalMaxHeight = (configuration.screenHeightDp * if (shortViewport) 0.97f else 0.92f).dp
+    val centeredMaxHeight = if (!shortViewport) minOf(centeredProportionalMaxHeight, 860.dp) else centeredProportionalMaxHeight
+    val mobileMaxHeight = (configuration.screenHeightDp * if (shortViewport) 0.97f else 0.94f).dp
 
     if (centered) {
         Dialog(
@@ -55,7 +59,7 @@ fun AdaptiveWorkflowSheet(
                     modifier = modifier
                         .widthIn(max = 560.dp)
                         .fillMaxWidth()
-                        .heightIn(max = (configuration.screenHeightDp * 0.92f).dp),
+                        .heightIn(max = centeredMaxHeight),
                     shape = RoundedCornerShape(26.dp),
                     color = containerColor
                 ) {
@@ -67,11 +71,18 @@ fun AdaptiveWorkflowSheet(
         val effectiveSheetState = sheetState ?: rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             modifier = modifier.imePadding(),
+            sheetMaxWidth = 760.dp,
             shape = shape,
             onDismissRequest = onDismissRequest,
             sheetState = effectiveSheetState,
-            containerColor = containerColor,
-            content = content
-        )
+            containerColor = containerColor
+        ) {
+            Box(modifier = Modifier.heightIn(max = mobileMaxHeight)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    content = content
+                )
+            }
+        }
     }
 }

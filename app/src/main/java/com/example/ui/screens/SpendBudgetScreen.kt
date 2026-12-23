@@ -455,8 +455,7 @@ fun SpendBudgetScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = true
                             )
                             if (selectedMonthOffset < 0) {
                                 Text(
@@ -598,8 +597,7 @@ fun SpendBudgetScreen(
                                     text = countLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1120,7 +1118,7 @@ fun SpendBudgetScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Text(stringResource(R.string.ui_load_5_calm_starter_buckets), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(stringResource(R.string.ui_load_5_calm_starter_buckets), softWrap = true)
                                         }
                                         OutlinedButton(
                                             onClick = { showAddBucketDialog = true },
@@ -1130,7 +1128,7 @@ fun SpendBudgetScreen(
                                                 .fillMaxWidth()
                                                 .heightIn(min = 48.dp)
                                         ) {
-                                            Text(stringResource(R.string.ui_create_my_own_bucket), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(stringResource(R.string.ui_create_my_own_bucket), softWrap = true)
                                         }
                                     }
                                 }
@@ -1567,9 +1565,7 @@ private fun ActivityMonthlyPulseCard(
                             text = stringResource(R.string.personal_log_activity),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = true
                         )
                     }
 
@@ -1640,9 +1636,7 @@ private fun QuickCaptureActionPill(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                softWrap = true
             )
         }
     }
@@ -1724,8 +1718,7 @@ private fun BudgetBucketCard(
                             text = bucket.name,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = true,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (cue != null) {
@@ -1740,8 +1733,7 @@ private fun BudgetBucketCard(
                         text = cue?.shortChipLabel ?: shameFreeBudgetStatus(remaining, bucket.monthlyLimit),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (cue != null) cueChipFg else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                 }
                 Box {
@@ -1937,8 +1929,7 @@ private fun SpendTransactionCard(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                softWrap = true
             )
             Spacer(modifier = Modifier.height(3.dp))
             Row(
@@ -1949,8 +1940,7 @@ private fun SpendTransactionCard(
                     text = metaText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (largeTextMode) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = true,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (tx.isTaxDeductible) {
@@ -1976,8 +1966,7 @@ private fun SpendTransactionCard(
                     text = tx.note,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
             }
         }
@@ -1989,7 +1978,6 @@ private fun SpendTransactionCard(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = amountColor,
-            maxLines = if (largeTextMode) 3 else 2,
             softWrap = true
         )
     }
@@ -2647,7 +2635,7 @@ private fun EndOfMonthRolloverCard(
                             .heightIn(min = 48.dp)
                             .testTag("sweep_to_savings_button")
                     ) {
-                        Text(stringResource(R.string.ui_sweep_to_jar), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.ui_sweep_to_jar), softWrap = true)
                     }
                 }
                 OutlinedButton(
@@ -2659,7 +2647,7 @@ private fun EndOfMonthRolloverCard(
                         .heightIn(min = 48.dp)
                         .testTag("rollover_to_bucket_button")
                 ) {
-                    Text(stringResource(R.string.ui_roll_over_room), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.ui_roll_over_room), softWrap = true)
                 }
             }
         }

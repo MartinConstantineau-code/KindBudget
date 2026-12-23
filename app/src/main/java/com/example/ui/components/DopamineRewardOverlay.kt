@@ -58,17 +58,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.CelebrationKind
 import com.example.data.DopamineCelebration
 import com.example.data.RewardAnimation
 import com.example.ui.theme.LocalKindBudgetColors
+import com.example.ui.theme.LocalKindBudgetTextScale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -132,11 +133,13 @@ fun DopamineRewardOverlay(
                 burstDurationMs.toLong() + holdAfterBurstMs
             }
 
-            launch {
-                timerBar.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = totalVisibleMs.toInt(), easing = LinearEasing)
-                )
+            if (!lowStimMode) {
+                launch {
+                    timerBar.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = totalVisibleMs.toInt(), easing = LinearEasing)
+                    )
+                }
             }
 
             if (!lowStimMode) {
@@ -222,7 +225,7 @@ fun DopamineRewardOverlay(
         AnimatedVisibility(
             visible = celebration != null,
             enter = if (lowStimMode) {
-                fadeIn(tween(150))
+                fadeIn(tween(0))
             } else {
                 fadeIn(tween(200)) +
                     slideInVertically(
@@ -241,7 +244,7 @@ fun DopamineRewardOverlay(
                     )
             },
             exit = if (lowStimMode) {
-                fadeOut(tween(140))
+                fadeOut(tween(0))
             } else {
                 fadeOut(tween(200)) +
                     slideOutVertically(targetOffsetY = { -it / 3 }, animationSpec = tween(200)) +
@@ -303,6 +306,12 @@ fun DopamineRewardOverlay(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            val largeRewardText = LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f
+                            val pillText = when {
+                                showTokenPill && item.tokensEarned > 0L -> "+${item.tokensEarned}"
+                                !item.badgeLabel.isNullOrBlank() -> item.badgeLabel
+                                else -> null
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -353,8 +362,7 @@ fun DopamineRewardOverlay(
                                         } else {
                                             MaterialTheme.colorScheme.onSurface
                                         },
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
@@ -365,17 +373,39 @@ fun DopamineRewardOverlay(
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                 }
 
-                                val pillText = when {
-                                    showTokenPill && item.tokensEarned > 0L -> "+${item.tokensEarned}"
-                                    !item.badgeLabel.isNullOrBlank() -> item.badgeLabel
-                                    else -> null
+                                if (!largeRewardText && pillText != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (showTokenPill && item.tokensEarned > 0L) {
+                                            extended.sparkGold
+                                        } else {
+                                            accentContainer
+                                        }
+                                    ) {
+                                        Text(
+                                            text = pillText,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (showTokenPill && item.tokensEarned > 0L) {
+                                                Color.White
+                                            } else {
+                                                onAccentContainer
+                                            },
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
                                 }
-                                if (pillText != null) {
+                            }
+
+                            if (largeRewardText && pillText != null) {
+                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
                                         color = if (showTokenPill && item.tokensEarned > 0L) {
@@ -435,19 +465,20 @@ fun DopamineRewardOverlay(
                             }
                         }
 
-                        // Subtle auto-dismiss countdown shimmer strip along bottom edge
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .background(accentColor.copy(alpha = 0.12f))
-                        ) {
+                        if (!lowStimMode) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(timerBar.value.coerceIn(0f, 1f))
+                                    .fillMaxWidth()
                                     .height(3.dp)
-                                    .background(accentColor.copy(alpha = 0.65f))
-                            )
+                                    .background(accentColor.copy(alpha = 0.12f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(timerBar.value.coerceIn(0f, 1f))
+                                        .height(3.dp)
+                                        .background(accentColor.copy(alpha = 0.65f))
+                                )
+                            }
                         }
                     }
                 }

@@ -41,7 +41,7 @@
     <string name="ui_clear_filters" formatted="false">Effacer les filtres</string>
     <string name="ui_clipboard" formatted="false">Presse-papiers</string>
     <string name="ui_close" formatted="false">Fermer</string>
-    <string name="ui_complete_25_sparks" formatted="false">Terminer (+25 Sparks)</string>
+    <string name="ui_complete_25_sparks" formatted="false">Terminer (+25 étincelles)</string>
     <string name="ui_continue" formatted="false">Continuer</string>
     <string name="ui_copy_monthly_snapshot" formatted="false">Copier l’instantané mensuel</string>
     <string name="ui_create" formatted="false">Créer</string>

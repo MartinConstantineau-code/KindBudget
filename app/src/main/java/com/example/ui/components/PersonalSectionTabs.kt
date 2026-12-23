@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalKindBudgetColors
 
@@ -111,7 +110,7 @@ private fun SectionPillTab(
         } else {
             extended.heroStart
         },
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = if (extended.lowStimEnabled) 0 else 180),
         label = "tabContainer"
     )
     val contentColor by animateColorAsState(
@@ -122,7 +121,7 @@ private fun SectionPillTab(
         } else {
             extended.onHero
         },
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = if (extended.lowStimEnabled) 0 else 180),
         label = "tabContent"
     )
 
@@ -148,9 +147,7 @@ private fun SectionPillTab(
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 color = contentColor,
                 textAlign = TextAlign.Center,
-                maxLines = if (stacked) 2 else 1,
-                softWrap = stacked,
-                overflow = TextOverflow.Ellipsis
+                softWrap = true
             )
         }
     }

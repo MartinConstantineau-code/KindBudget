@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,9 +72,7 @@ fun ActionHistorySheet(
     val timeFormatter = remember(locale) { SimpleDateFormat("h:mm a", locale) }
 
     AdaptiveWorkflowSheet(
-        modifier = Modifier
-            .widthIn(max = 560.dp)
-            .testTag("action_history_sheet"),
+        modifier = Modifier.testTag("action_history_sheet"),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
