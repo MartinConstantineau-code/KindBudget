@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.ai.AdhdPatternDetector
 import com.example.ai.AdhdSpendingPattern
 import com.example.ai.AdhdTaxRadarEngine
@@ -433,7 +434,7 @@ sealed interface KindBudgetUiState {
             }
 
         val adhdPatterns: List<AdhdSpendingPattern>
-            get() = AdhdPatternDetector.analyze(transactions, profile.taxAwareEnabled, nowMillis = asOfMillis)
+            get() = AdhdPatternDetector.analyze(transactions, profile.taxAwareEnabled, asOfMillis = asOfMillis)
 
         /**
          * Top 5 frequent purchases learned automatically from logged expenses for 1-tap re-logging.
@@ -1531,24 +1532,40 @@ class KindBudgetViewModel(
                 val isUnderBudgetWin = noSpendDay || underBudget
                 triggerCelebration(
                     title = when {
-                        noSpendDay -> "No-Spend Check-In Win!"
-                        underBudget -> "Under Budget & Checked In!"
-                        else -> "60-Second Check-In Complete!"
+                        noSpendDay -> coachText(R.string.reward_no_spend_checkin_title, "No-Spend Check-In Win!")
+                        underBudget -> coachText(R.string.reward_under_budget_checkin_title, "Under Budget & Checked In!")
+                        else -> coachText(R.string.reward_checkin_complete_title, "60-Second Check-In Complete!")
                     },
                     subtitle = when {
-                        noSpendDay -> "Showing up on a $0 spend day is a huge consistency win."
-                        underBudget -> "$${"%.2f".format(ready.remainingThisMonth)} still open in your monthly plan."
-                        else -> "You checked in calmly and stayed in sync with your money."
+                        noSpendDay -> coachText(
+                            R.string.reward_no_spend_checkin_subtitle,
+                            "Showing up on a $0 spend day is a huge consistency win."
+                        )
+                        underBudget -> {
+                            val remaining = "$${"%.2f".format(ready.remainingThisMonth)}"
+                            coachText(
+                                R.string.reward_under_budget_checkin_subtitle,
+                                "$remaining still open in your monthly plan.",
+                                remaining
+                            )
+                        }
+                        else -> coachText(
+                            R.string.reward_checkin_complete_subtitle,
+                            "You checked in calmly and stayed in sync with your money."
+                        )
                     },
                     tokens = reward,
                     milestoneHighlight = !alreadyDone,
-                    affirmation = "Consistency is about coming back kindly, never about being perfect.",
+                    affirmation = coachText(
+                        R.string.reward_checkin_affirmation,
+                        "Consistency is about coming back kindly, never about being perfect."
+                    ),
                     animationOverride = if (isUnderBudgetWin) RewardAnimation.CONFETTI_BLOOM else null,
                     kind = if (isUnderBudgetWin) CelebrationKind.UNDER_BUDGET else CelebrationKind.GENERAL,
                     microReward = isUnderBudgetWin,
                     badgeLabel = when {
-                        noSpendDay -> "$0 spend"
-                        underBudget -> "Under budget"
+                        noSpendDay -> coachText(R.string.reward_badge_zero_spend, "$0 spend")
+                        underBudget -> coachText(R.string.reward_badge_under_budget, "Under budget")
                         else -> null
                     }
                 )

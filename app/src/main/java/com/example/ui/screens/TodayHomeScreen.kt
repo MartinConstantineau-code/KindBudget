@@ -85,7 +85,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.CashAccount
@@ -313,8 +312,7 @@ fun TodayHomeScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = heroInk.copy(alpha = 0.88f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                softWrap = true,
                                 modifier = Modifier.semantics { heading() }
                             )
                             Surface(
@@ -439,8 +437,7 @@ fun TodayHomeScreen(
                                     text = stringResource(primaryActionTitle),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                         }
@@ -614,15 +611,13 @@ fun TodayHomeScreen(
                                     text = stringResource(R.string.ui_track_real_balances),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                                 Text(
                                     text = stringResource(R.string.ui_track_real_balances_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                             Icon(
@@ -661,8 +656,7 @@ fun TodayHomeScreen(
                                     text = stringResource(R.string.ui_net_spendable_amount, formatCurrency(accountSummary.netSpendableCash)),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                                 Text(
                                     text = if (accountSummary.hasCreditCardBalance) {
@@ -680,8 +674,7 @@ fun TodayHomeScreen(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                             Surface(
@@ -1461,8 +1454,7 @@ private fun TodayGreetingHeader(
                         Text(
                             text = personalGreeting,
                             style = MaterialTheme.typography.headlineSmall,
-                            maxLines = if (stackActions) 4 else 2,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = true,
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
@@ -1473,8 +1465,7 @@ private fun TodayGreetingHeader(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = if (stackActions) 2 else 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = true
                         )
                     }
     }
@@ -1642,8 +1633,7 @@ private fun QuickActionTile(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f) 3 else 2,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = true,
                     modifier = Modifier.weight(1f)
                 )
                 if (badge != null) {
@@ -1708,8 +1698,7 @@ private fun QuickActionTile(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (LocalDensity.current.fontScale * LocalKindBudgetTextScale.current >= 1.18f) 3 else 2,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
             }
         }
@@ -1890,15 +1879,13 @@ private fun RecentActivityRow(
                 text = tx.title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = if (largeTextMode) 4 else 2,
-                overflow = TextOverflow.Ellipsis
+                softWrap = true
             )
             Text(
                 text = "${tx.categoryName} · ${formatShortDate(tx.occurredAtMillis)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (largeTextMode) 3 else 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = true
             )
         }
     }

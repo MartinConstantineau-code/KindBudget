@@ -1172,8 +1172,7 @@ private fun KindBudgetAuthenticatedShell(
                                                                 style = MaterialTheme.typography.labelMedium,
                                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                                                 color = contentColor,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
+                                                                softWrap = true
                                                             )
                                                         }
                                                     }

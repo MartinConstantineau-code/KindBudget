@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -13,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,17 +74,17 @@ import java.util.concurrent.TimeUnit
 
 data class SavingsGoalIconOption(
     val key: String,
-    val label: String,
+    val labelRes: Int,
     val icon: ImageVector
 )
 
 val SavingsGoalIconOptions: List<SavingsGoalIconOption> = listOf(
-    SavingsGoalIconOption("savings", "Jar", Icons.Rounded.Savings),
-    SavingsGoalIconOption("spa", "Peace", Icons.Rounded.Spa),
-    SavingsGoalIconOption("umbrella", "Getaway", Icons.Rounded.BeachAccess),
-    SavingsGoalIconOption("heart", "Care", Icons.Rounded.Favorite),
-    SavingsGoalIconOption("sparkles", "Treat", Icons.Rounded.AutoAwesome),
-    SavingsGoalIconOption("home", "Home", Icons.Rounded.Home)
+    SavingsGoalIconOption("savings", R.string.savings_icon_jar, Icons.Rounded.Savings),
+    SavingsGoalIconOption("spa", R.string.savings_icon_peace, Icons.Rounded.Spa),
+    SavingsGoalIconOption("umbrella", R.string.savings_icon_getaway, Icons.Rounded.BeachAccess),
+    SavingsGoalIconOption("heart", R.string.savings_icon_care, Icons.Rounded.Favorite),
+    SavingsGoalIconOption("sparkles", R.string.savings_icon_treat, Icons.Rounded.AutoAwesome),
+    SavingsGoalIconOption("home", R.string.savings_icon_home, Icons.Rounded.Home)
 )
 
 fun savingsGoalIcon(iconKey: String): ImageVector =
@@ -171,13 +174,13 @@ fun OverviewSavingsVisualReminderCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        text = "Keep Savings Visible",
+                        text = stringResource(R.string.savings_visual_empty_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Plant a visual jar with 8 gentle micro-milestones so future goals stay in sight.",
+                        text = stringResource(R.string.savings_visual_empty_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -213,20 +216,21 @@ fun OverviewSavingsVisualReminderCard(
     val quickBoostAmount = remember(amountToNext, isAllComplete) {
         if (!isAllComplete && amountToNext in 1.0..25.0) amountToNext else 5.0
     }
-    val quickBoostLabel = remember(nextMilestone, amountToNext, isAllComplete) {
-        when {
-            isAllComplete -> "All Complete"
-            amountToNext in 1.0..25.0 ->
-                "Hit ${nextMilestone.percent}% (+${formatCurrency(amountToNext, false)})"
-            else -> "+$5 Spark Boost"
-        }
+    val quickBoostLabel = when {
+        isAllComplete -> stringResource(R.string.savings_visual_all_complete)
+        amountToNext in 1.0..25.0 -> stringResource(
+            R.string.savings_visual_hit_percent,
+            nextMilestone?.percent ?: 0,
+            formatCurrency(amountToNext, false)
+        )
+        else -> stringResource(R.string.savings_visual_spark_boost)
     }
 
     val gentleCueText = when {
-        isAllComplete -> "Full harvest bloom!"
-        quietDays != null && quietDays >= 3 -> "Gentle wave • ${quietDays}d quiet"
-        quietDays == 0 -> "Tended today"
-        else -> "In sight • steady pace"
+        isAllComplete -> stringResource(R.string.savings_visual_full_harvest)
+        quietDays != null && quietDays >= 3 -> stringResource(R.string.savings_visual_quiet_days, quietDays)
+        quietDays == 0 -> stringResource(R.string.savings_visual_tended_today)
+        else -> stringResource(R.string.savings_visual_steady_pace)
     }
     val gentleCueBg = when {
         isAllComplete -> extended.sparkGoldContainer
@@ -252,15 +256,14 @@ fun OverviewSavingsVisualReminderCard(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Top micro-header: Object-permanence reminder tag + gentle recency chip
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.WbSunny,
@@ -269,15 +272,13 @@ fun OverviewSavingsVisualReminderCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "VISUAL SAVINGS REMINDER",
+                        text = stringResource(R.string.savings_visual_reminder_label),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = gentleCueBg
@@ -287,8 +288,7 @@ fun OverviewSavingsVisualReminderCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = gentleCueFg,
-                        maxLines = 1,
-                        softWrap = false,
+                        softWrap = true,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
@@ -325,29 +325,33 @@ fun OverviewSavingsVisualReminderCard(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         Text(
-                            text = "$pct%",
+                            text = "$pct\u2060%",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = if (pct >= 100) extended.sparkGold else MaterialTheme.colorScheme.primary
                         )
                     }
                     Text(
-                        text = "${formatCurrency(featuredGoal.currentAmount, false)} of ${formatCurrency(featuredGoal.targetAmount, false)}",
+                        text = stringResource(R.string.savings_visual_amount_of_target, formatCurrency(featuredGoal.currentAmount, false), formatCurrency(featuredGoal.targetAmount, false)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     val milestoneLine = if (nextMilestone != null) {
-                        "Next win: ${nextMilestone.title} (${nextMilestone.percent}%) • ${formatCurrency(amountToNext, false)} away"
+                        stringResource(
+                            R.string.savings_visual_next_win,
+                            nextMilestone.title,
+                            nextMilestone.percent,
+                            formatCurrency(amountToNext, false)
+                        )
                     } else {
-                        "Every milestone unlocked — tap All Jars to celebrate!"
+                        stringResource(R.string.savings_visual_all_unlocked)
                     }
                     Text(
                         text = milestoneLine,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isAllComplete) extended.sparkGold else MaterialTheme.colorScheme.primary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                 }
             }
@@ -375,9 +379,7 @@ fun OverviewSavingsVisualReminderCard(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = quickBoostLabel,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = true
                         )
                     }
                 }
@@ -391,10 +393,8 @@ fun OverviewSavingsVisualReminderCard(
                         .testTag("overview_savings_all_jars_button")
                 ) {
                     Text(
-                        text = if (goals.size == 1) "Open Jar" else "All Jars (${goals.size})",
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        text = if (goals.size == 1) stringResource(R.string.savings_visual_open_jar) else stringResource(R.string.savings_visual_all_jars, goals.size),
+                        softWrap = true
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
@@ -606,7 +606,7 @@ private fun MiniSavingsProgressRing(
 
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = if (lowStimMode) 150 else 700, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (lowStimMode) 0 else 700, easing = FastOutSlowInEasing),
         label = "miniSavingsRing"
     )
 

@@ -48,8 +48,19 @@ fun WorkflowSheetDialog(
     scrollContent: Boolean = true
 ) {
     val configuration = LocalConfiguration.current
-    val centered = configuration.screenWidthDp >= 600
-    val maxHeight = (configuration.screenHeightDp * if (centered) 0.92f else 0.94f).dp
+    val centered = configuration.screenWidthDp >= 760
+    val shortViewport = configuration.screenHeightDp < 500
+    val heightFraction = when {
+        shortViewport -> 0.97f
+        centered -> 0.92f
+        else -> 0.94f
+    }
+    val proportionalMaxHeight = (configuration.screenHeightDp * heightFraction).dp
+    val maxHeight = if (centered && !shortViewport) {
+        minOf(proportionalMaxHeight, 860.dp)
+    } else {
+        proportionalMaxHeight
+    }
 
     if (centered) {
         Dialog(
@@ -84,7 +95,8 @@ fun WorkflowSheetDialog(
         }
     } else {
         ModalBottomSheet(
-            modifier = Modifier.widthIn(max = 560.dp).imePadding(),
+            modifier = Modifier.imePadding(),
+            sheetMaxWidth = 760.dp,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
             onDismissRequest = onDismissRequest,

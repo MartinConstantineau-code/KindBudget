@@ -306,14 +306,13 @@ fun VisualSavingsJarCard(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = true,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (pct >= 100) {
                             Icon(
                                 imageVector = Icons.Rounded.EmojiEvents,
-                                contentDescription = "Goal Complete",
+                                contentDescription = stringResource(R.string.savings_visual_goal_complete),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -326,7 +325,7 @@ fun VisualSavingsJarCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "of ${formatCurrency(goal.targetAmount)} · $pct%",
+                        text = stringResource(R.string.savings_visual_of_target, formatCurrency(goal.targetAmount)) + " · $pct%",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -339,15 +338,15 @@ fun VisualSavingsJarCard(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            val stageLabel = highestReached?.let { "${it.title} • $reachedCount/${SavingsMilestones.all.size} wins" }
-                                ?: "Ready to sprout • 0/${SavingsMilestones.all.size} wins"
+                            val stageLabel = highestReached?.let {
+                                stringResource(R.string.savings_visual_stage_wins, it.title, reachedCount, SavingsMilestones.all.size)
+                            } ?: stringResource(R.string.savings_visual_ready_to_sprout, SavingsMilestones.all.size)
                             Text(
                                 text = stageLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                softWrap = true,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -357,12 +356,11 @@ fun VisualSavingsJarCard(
                                 color = MaterialTheme.colorScheme.surfaceVariant
                             ) {
                                 Text(
-                                    text = "Wave • ${daysQuiet}d quiet",
+                                    text = stringResource(R.string.savings_visual_quiet_days, daysQuiet),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
+                                    softWrap = true,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
@@ -372,7 +370,7 @@ fun VisualSavingsJarCard(
                                 color = MaterialTheme.colorScheme.secondaryContainer
                             ) {
                                 Text(
-                                    text = "Tended today",
+                                    text = stringResource(R.string.savings_visual_tended_today),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -389,10 +387,10 @@ fun VisualSavingsJarCard(
                     val daysLeft = remember(goal.targetDateMillis) { goal.daysUntilTarget() }
                     if (pct < 100 && perPayday != null && perPayday > 0.0 && daysLeft != null) {
                         val cadenceUnit = when (paydayCadence) {
-                            PaydayCadence.WEEKLY -> "wk"
-                            PaydayCadence.BIWEEKLY -> "paycheck"
-                            PaydayCadence.MONTHLY -> "mo"
-                            PaydayCadence.VARIABLE -> "payday"
+                            PaydayCadence.WEEKLY -> stringResource(R.string.savings_visual_cadence_week)
+                            PaydayCadence.BIWEEKLY -> stringResource(R.string.savings_visual_cadence_paycheck)
+                            PaydayCadence.MONTHLY -> stringResource(R.string.savings_visual_cadence_month)
+                            PaydayCadence.VARIABLE -> stringResource(R.string.savings_visual_cadence_payday)
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Surface(
@@ -411,12 +409,11 @@ fun VisualSavingsJarCard(
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Text(
-                                    text = "Goal: ${formatCurrency(perPayday, false)}/$cadenceUnit • ${daysLeft}d left",
+                                    text = stringResource(R.string.savings_visual_goal_per_cadence, formatCurrency(perPayday, false), cadenceUnit, daysLeft),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                         }
@@ -425,7 +422,7 @@ fun VisualSavingsJarCard(
                 IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete ${goal.name}",
+                        contentDescription = stringResource(R.string.savings_visual_delete_goal, goal.name),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
@@ -472,22 +469,26 @@ fun VisualSavingsJarCard(
                             modifier = Modifier.size(16.dp)
                         )
                         val drawerSummary = if (nextMilestone != null) {
-                            "Milestones ($reachedCount/${SavingsMilestones.all.size}) • Next: ${nextMilestone.percent}%"
+                            stringResource(
+                                R.string.savings_visual_milestones_next,
+                                reachedCount,
+                                SavingsMilestones.all.size,
+                                nextMilestone.percent
+                            )
                         } else {
-                            "All ${SavingsMilestones.all.size} Milestones Unlocked • Replay"
+                            stringResource(R.string.savings_visual_milestones_replay, SavingsMilestones.all.size)
                         }
                         Text(
                             text = drawerSummary,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = true
                         )
                     }
                     Icon(
                         imageVector = if (showMilestones) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (showMilestones) "Hide milestones" else "Show milestones",
+                        contentDescription = stringResource(if (showMilestones) R.string.savings_visual_hide_milestones else R.string.savings_visual_show_milestones),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -566,7 +567,10 @@ fun VisualSavingsJarCard(
                     // Celebratory Gentle Affirmation Panel (Interactive per selected micro-milestone)
                     AnimatedContent(
                         targetState = inspectedMilestone to inspectedIsReached,
-                        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+                        transitionSpec = {
+                            fadeIn(tween(if (lowStimMode) 0 else 220)) togetherWith
+                                fadeOut(tween(if (lowStimMode) 0 else 150))
+                        },
                         label = "milestoneAffirmationPanel"
                     ) { (milestone, reached) ->
                         val panelBg = if (reached) {
@@ -607,12 +611,11 @@ fun VisualSavingsJarCard(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = "${milestone.title} (${milestone.percent}% • ${formatCurrency(milestoneDollarTarget, false)})",
+                                            text = stringResource(R.string.savings_visual_milestone_summary, milestone.title, milestone.percent, formatCurrency(milestoneDollarTarget, false)),
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = panelTitleColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = true
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -621,7 +624,7 @@ fun VisualSavingsJarCard(
                                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
                                     ) {
                                         Text(
-                                            text = if (reached) "Unlocked" else "+${milestone.bonusTokens} Sparks",
+                                            text = if (reached) stringResource(R.string.savings_visual_unlocked) else stringResource(R.string.savings_visual_sparks_count, milestone.bonusTokens),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -652,9 +655,8 @@ fun VisualSavingsJarCard(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Celebrate This Win",
-                                            maxLines = 1,
-                                            softWrap = false
+                                            text = stringResource(R.string.savings_visual_celebrate_win),
+                                            softWrap = true
                                         )
                                     }
                                 }
@@ -680,10 +682,8 @@ fun VisualSavingsJarCard(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Unlock ${nextMilestone.title} (${nextMilestone.percent}%) • +${formatCurrency(amountToNext, false)}",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                text = stringResource(R.string.savings_visual_unlock_action, nextMilestone.title, nextMilestone.percent, formatCurrency(amountToNext, false)),
+                                softWrap = true
                             )
                         }
                     }
@@ -708,10 +708,8 @@ fun VisualSavingsJarCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Hit ${nextMilestone.title} (${nextMilestone.percent}%) • +${formatCurrency(amountToNext, false)}",
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        text = stringResource(R.string.savings_visual_hit_action, nextMilestone.title, nextMilestone.percent, formatCurrency(amountToNext, false)),
+                        softWrap = true
                     )
                 }
             }
@@ -772,7 +770,7 @@ private fun AnimatedBotanicalJarCanvas(
 
     val animatedFill by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = if (lowStimMode) 150 else 450, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (lowStimMode) 0 else 450, easing = FastOutSlowInEasing),
         label = "jarLiquidFill"
     )
 

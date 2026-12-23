@@ -52,7 +52,8 @@ fun FreshStartPaydaySheet(
         } else null
     }
 
-    ModalBottomSheet(
+    AdaptiveWorkflowSheet(
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface

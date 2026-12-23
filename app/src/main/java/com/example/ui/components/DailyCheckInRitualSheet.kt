@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,7 +63,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.SavingsGoal
 import com.example.data.SavingsMilestones
@@ -97,7 +96,7 @@ fun DailyCheckInRitualSheet(
     val extended = LocalKindBudgetColors.current
 
     var step by remember { mutableIntStateOf(0) } // 0..3
-    var selectedEnergy by remember { mutableStateOf("Steady") }
+    var selectedEnergy by remember { mutableStateOf("steady") }
     var loggedAnyInRitual by remember { mutableStateOf(false) }
     var billToReview by remember { mutableStateOf<SubscriptionReminder?>(null) }
 
@@ -113,7 +112,6 @@ fun DailyCheckInRitualSheet(
     }
 
     AdaptiveWorkflowSheet(
-        modifier = Modifier.widthIn(max = 560.dp),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -129,10 +127,10 @@ fun DailyCheckInRitualSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Header + Step indicator
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -154,12 +152,12 @@ fun DailyCheckInRitualSheet(
                     }
                     Column {
                         Text(
-                            text = "60-Second Calm Check-In",
+                            text = stringResource(R.string.checkin_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Step ${step + 1} of $totalSteps • zero judgment",
+                            text = stringResource(R.string.checkin_step_progress, step + 1, totalSteps),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -170,7 +168,7 @@ fun DailyCheckInRitualSheet(
                     color = extended.sparkGoldContainer
                 ) {
                     Text(
-                        text = "+25 Sparks",
+                        text = stringResource(R.string.savings_visual_sparks_count, 25),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = extended.onSparkGoldContainer,
@@ -187,7 +185,10 @@ fun DailyCheckInRitualSheet(
 
             AnimatedContent(
                 targetState = step,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = {
+                    fadeIn(tween(if (extended.lowStimEnabled) 0 else 220)) togetherWith
+                        fadeOut(tween(if (extended.lowStimEnabled) 0 else 160))
+                },
                 label = "checkInStepTransition"
             ) { currentStep ->
                 when (currentStep) {
@@ -219,9 +220,13 @@ fun DailyCheckInRitualSheet(
                                         text = if (!state.confirmedEstimate) {
                                             androidx.compose.ui.res.stringResource(com.example.R.string.reliability_unavailable)
                                         } else if (state.reservedUpcomingBills > 0.0) {
-                                            "${state.daysLeftInMonth} days left • ${formatCurrency(state.reservedUpcomingBills, false)} safely set aside for upcoming bills."
+                                            stringResource(
+                                                R.string.checkin_days_left_bills,
+                                                state.daysLeftInMonth,
+                                                formatCurrency(state.reservedUpcomingBills, false)
+                                            )
                                         } else {
-                                            "${state.daysLeftInMonth} days left in this cycle — take one easy breath."
+                                            stringResource(R.string.checkin_days_left_breath, state.daysLeftInMonth)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
@@ -229,7 +234,7 @@ fun DailyCheckInRitualSheet(
                                 }
                             }
                             Text(
-                                text = "How's your brain battery right now?",
+                                text = stringResource(R.string.checkin_brain_battery),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -237,20 +242,26 @@ fun DailyCheckInRitualSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                listOf("Calm", "Steady", "Busy", "Low Battery").forEach { mood ->
+                                val moodLabels = mapOf(
+                                    "calm" to stringResource(R.string.checkin_mood_calm),
+                                    "steady" to stringResource(R.string.checkin_mood_steady),
+                                    "busy" to stringResource(R.string.checkin_mood_busy),
+                                    "low" to stringResource(R.string.checkin_mood_low)
+                                )
+                                listOf("calm", "steady", "busy", "low").forEach { mood ->
                                     FilterChip(
                                         selected = selectedEnergy == mood,
                                         onClick = { selectedEnergy = mood },
-                                        label = { Text(mood, maxLines = 1, softWrap = false) },
+                                        label = { Text(moodLabels.getValue(mood), softWrap = true) },
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     )
                                 }
                             }
                             val gentleTip = when (selectedEnergy) {
-                                "Low Battery" -> "Low-energy days deserve tiny steps. Just tapping through this check-in is already a full win."
-                                "Busy" -> "Keep it snappy — use 1-tap favorites or skip straight to the finish."
-                                "Calm" -> "Lovely headspace! Great moment to glance at upcoming bills or toss $5 into a savings jar."
-                                else -> "Steady rhythm wins. One quick glance keeps money stress quiet all day."
+                                "low" -> stringResource(R.string.checkin_tip_low)
+                                "busy" -> stringResource(R.string.checkin_tip_busy)
+                                "calm" -> stringResource(R.string.checkin_tip_calm)
+                                else -> stringResource(R.string.checkin_tip_steady)
                             }
                             Text(
                                 text = gentleTip,
@@ -281,12 +292,12 @@ fun DailyCheckInRitualSheet(
                         // Step 2: Quick Spend Sweep (1-Tap Favorites + VoiceDump)
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                text = "Anything to drop in quickly?",
+                                text = stringResource(R.string.checkin_quick_drop_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Tap a frequent purchase to log it in 1 second, speak a quick VoiceDump, or skip if today is a $0 day.",
+                                text = stringResource(R.string.checkin_quick_drop_body),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -308,9 +319,7 @@ fun DailyCheckInRitualSheet(
                                         ) {
                                             Text(
                                                 text = "${fav.title} • ${formatCurrency(fav.amount, false)}",
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
+                                                softWrap = true
                                             )
                                         }
                                     }
@@ -329,7 +338,7 @@ fun DailyCheckInRitualSheet(
                             ) {
                                 Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.ui_speak_quick_voicedump), maxLines = 1, softWrap = false)
+                                Text(stringResource(R.string.ui_speak_quick_voicedump), softWrap = true)
                             }
                         }
                     }
@@ -338,7 +347,7 @@ fun DailyCheckInRitualSheet(
                         // Step 3: Upcoming Bills & Flexible Bucket Check
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                text = "Bills & Flexible Buckets",
+                                text = stringResource(R.string.checkin_bills_buckets_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -359,7 +368,7 @@ fun DailyCheckInRitualSheet(
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
-                                            text = "All clear! No unhandled bills remaining this month and every bucket has breathing room.",
+                                            text = stringResource(R.string.checkin_all_clear),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
@@ -389,11 +398,10 @@ fun DailyCheckInRitualSheet(
                                                         text = bill.name,
                                                         style = MaterialTheme.typography.labelLarge,
                                                         fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        softWrap = true
                                                     )
                                                     Text(
-                                                        text = "${formatCurrency(bill.amount, false)} • due on the ${ordinalDay(bill.dueDayOfMonth)}",
+                                                        text = stringResource(R.string.checkin_bill_due, formatCurrency(bill.amount, false), bill.dueDayOfMonth),
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -432,13 +440,13 @@ fun DailyCheckInRitualSheet(
                                             )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "${firstOver.name} shifted by ${formatCurrency(diff, false)}",
+                                                    text = stringResource(R.string.checkin_bucket_shifted, firstOver.name, formatCurrency(diff, false)),
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = FontWeight.Bold,
                                                     color = extended.onGentleAlertContainer
                                                 )
                                                 Text(
-                                                    text = "Zero guilt — you can move spare room from another bucket in 1 tap.",
+                                                    text = stringResource(R.string.checkin_bucket_zero_guilt),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = extended.onGentleAlertContainer.copy(alpha = 0.85f)
                                                 )
@@ -451,7 +459,7 @@ fun DailyCheckInRitualSheet(
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier.heightIn(min = 48.dp)
                                             ) {
-                                                Text(stringResource(R.string.ui_move), maxLines = 1, softWrap = false)
+                                                Text(stringResource(R.string.ui_move), softWrap = true)
                                             }
                                         }
                                     }
@@ -464,7 +472,7 @@ fun DailyCheckInRitualSheet(
                         // Step 4: Tiny Savings Spark & Celebrate
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                text = "Optional Tiny Spark for Future You",
+                                text = stringResource(R.string.checkin_tiny_spark_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -497,7 +505,7 @@ fun DailyCheckInRitualSheet(
                                                     color = extended.onSparkGoldContainer
                                                 )
                                                 Text(
-                                                    text = "${formatCurrency(needed, false)} away from ${next.title} (${next.percent}%)",
+                                                    text = stringResource(R.string.checkin_amount_before_milestone, formatCurrency(needed, false), next.title, next.percent),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = extended.onSparkGoldContainer.copy(alpha = 0.88f)
                                                 )
@@ -511,7 +519,7 @@ fun DailyCheckInRitualSheet(
                                                     .weight(1f)
                                                     .heightIn(min = 48.dp)
                                             ) {
-                                                Text(stringResource(R.string.ui_5_boost), maxLines = 1, softWrap = false)
+                                                Text(stringResource(R.string.ui_5_boost), softWrap = true)
                                             }
                                             if (needed in 1.0..25.0) {
                                                 Button(
@@ -522,10 +530,8 @@ fun DailyCheckInRitualSheet(
                                                         .heightIn(min = 48.dp)
                                                 ) {
                                                     Text(
-                                                        text = "Hit ${next.percent}% (+${formatCurrency(needed, false)})",
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        text = stringResource(R.string.savings_visual_hit_percent, next.percent, formatCurrency(needed, false)),
+                                                        softWrap = true
                                                     )
                                                 }
                                             }
@@ -534,7 +540,7 @@ fun DailyCheckInRitualSheet(
                                 }
                             } else {
                                 Text(
-                                    text = "You're already completely in sync — tap below to lock in today's check-in streak and claim your Spark Tokens!",
+                                    text = stringResource(R.string.checkin_in_sync),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -555,23 +561,25 @@ fun DailyCheckInRitualSheet(
                     OutlinedButton(
                         onClick = { step -= 1 },
                         shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 50.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.ui_back), maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_back), softWrap = true)
                     }
                 } else {
                     OutlinedButton(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 50.dp)
                     ) {
-                        Text(stringResource(R.string.ui_later), maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_later), softWrap = true)
                     }
                 }
 
@@ -579,12 +587,13 @@ fun DailyCheckInRitualSheet(
                     Button(
                         onClick = { step += 1 },
                         shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                         modifier = Modifier
                             .weight(1.4f)
                             .heightIn(min = 50.dp)
                             .testTag("checkin_next_step_button")
                     ) {
-                        Text(stringResource(R.string.ui_next), maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.ui_next), softWrap = true)
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
@@ -595,6 +604,7 @@ fun DailyCheckInRitualSheet(
                             onDismiss()
                         },
                         shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                         modifier = Modifier
                             .weight(1.6f)
                             .heightIn(min = 50.dp)
@@ -602,7 +612,7 @@ fun DailyCheckInRitualSheet(
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.ui_complete_25_sparks), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.ui_complete_25_sparks), softWrap = true)
                     }
                 }
             }
