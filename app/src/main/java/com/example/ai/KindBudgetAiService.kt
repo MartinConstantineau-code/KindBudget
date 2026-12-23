@@ -10,7 +10,6 @@ import com.example.finance.BudgetMoney
 import com.example.data.MoodTag
 import com.example.data.RecurringRule
 import com.example.data.SavingsGoal
-import com.example.data.TransactionEntryType
 import com.example.data.computeAccountSummary
 import com.example.data.findNextPayday
 import com.example.finance.CanadianAccountType
@@ -477,11 +476,8 @@ class KindBudgetAiService {
         preferOnDevice: Boolean = true,
         onPartialText: (String) -> Unit
     ): String {
-        val jarContext = if (topSavingsGoal != null && BudgetMoney.cents(topSavingsGoal.targetAmount) > 0L) {
-            val pctGain = BudgetMoney.percentFloor(
-                BudgetMoney.cents(price),
-                BudgetMoney.cents(topSavingsGoal.targetAmount)
-            ).coerceAtLeast(1)
+        val jarContext = if (topSavingsGoal != null && topSavingsGoal.targetAmount > 0.0) {
+            val pctGain = ((price / topSavingsGoal.targetAmount) * 100.0).toInt().coerceAtLeast(1)
             "Their favorite savings jar is '${topSavingsGoal.name}' ($${"%.0f".format(topSavingsGoal.currentAmount)} / $${"%.0f".format(topSavingsGoal.targetAmount)}); skipping this would boost it by ~$pctGain%."
         } else {
             "They don't have an active savings jar yet."
@@ -523,25 +519,19 @@ class KindBudgetAiService {
         preferOnDevice: Boolean = true,
         onPartialText: (String) -> Unit
     ): String {
-        val nowMillis = state.asOfMillis
-        val sevenDaysAgo = nowMillis - TimeUnit.DAYS.toMillis(7)
-        val weekTx = state.transactions.filter { it.occurredAtMillis in sevenDaysAgo..nowMillis }
-        val weekExpenses = weekTx.filter { it.parsedEntryType() == TransactionEntryType.EXPENSE }
-        val weekRefunds = weekTx.filter { it.parsedEntryType() == TransactionEntryType.REFUND }
-        val weekTotal = BudgetMoney.dollars(
-            (BudgetMoney.sumSafe(weekExpenses.map { it.amount }) - BudgetMoney.sumSafe(weekRefunds.map { it.amount }))
-                .coerceAtLeast(0L)
-        )
-        val topBuckets = weekExpenses
+        val sevenDaysAgo = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)
+        val weekTx = state.transactions.filter { it.occurredAtMillis >= sevenDaysAgo }
+        val weekTotal = weekTx.sumOf { it.amount }
+        val topBuckets = weekTx
             .groupBy { it.categoryName.ifBlank { "General" } }
-            .mapValues { (_, list) -> BudgetMoney.dollars(BudgetMoney.sumSafe(list.map { it.amount })) }
+            .mapValues { (_, list) -> list.sumOf { it.amount } }
             .entries
             .sortedByDescending { it.value }
             .take(3)
             .joinToString(", ") { "${it.key} ($${"%.0f".format(it.value)})" }
             .ifBlank { "None logged yet" }
 
-        val moodSummary = weekExpenses
+        val moodSummary = weekTx
             .groupBy { it.parsedMoodTag().label }
             .entries
             .joinToString(", ") { "${it.key}: ${it.value.size}" }
@@ -803,27 +793,19 @@ class KindBudgetAiService {
         val namesAccount = cashAccounts.any { it.name.length >= 3 && query.contains(it.name.lowercase(java.util.Locale.ROOT)) }
         val hasVisualOrDoc = !screenContextNote.isNullOrBlank() || hasAttachments
 
-        val overviewRelevant = mentions(
-            "how am i doing", "how's my money", "how’s my money", "how's my week", "how’s my week",
-            "how's my month", "how’s my month", "how are my finances", "where do i stand",
-            "overview", "summary", "check-in", "check in", "focus on", "this week", "this month",
-            "money win", "comment ça va", "comment ca va", "résumé", "resume", "bilan",
-            "cette semaine", "ce mois"
-        )
-
-        val budgetRelevant = hasVisualOrDoc || overviewRelevant || namesBucket ||
+        val budgetRelevant = hasVisualOrDoc || namesBucket ||
             mentions("budget", "afford", "spend", "spent", "purchase", "buy", "bought", "cost", "pay", "paid", "plan", "income", "takeout", "dépens", "achat", "acheter", "coût", "revenu", "payer", "argent", "safe-to-spend", "safe to spend")
-        val bucketRelevant = hasVisualOrDoc || overviewRelevant || namesBucket ||
+        val bucketRelevant = hasVisualOrDoc || namesBucket ||
             mentions("bucket", "categor", "limit", "log", "record", "track", "expense", "spent", "épicer", "catégor", "limite", "enregistr", "dépense")
-        val savingsRelevant = overviewRelevant || namesGoal ||
+        val savingsRelevant = namesGoal ||
             mentions("saving", "save ", "goal", "deposit", "jar", "cushion", "emergency", "épargn", "objectif", "dépôt", "verser")
-        val debtRelevant = overviewRelevant || namesDebt ||
+        val debtRelevant = namesDebt ||
             mentions("debt", "credit card", "loan", "apr", "dette", "crédit", "prêt")
         val accountRelevant = namesAccount ||
             mentions("bank", "account", "cash balance", "cash available", "chequing", "checking", "banque", "compte", "solde")
         val entriesRelevant = mentions("transaction", "recent entries", "spending history", "historique", "opération")
         val pauseRelevant = mentions("impulse", "pause", "cooling", "cool off", "impulsion", "attendre")
-        val radarRelevant = overviewRelevant || mentions("bill", "subscription", "trial", "radar", "facture", "abonnement", "essai")
+        val radarRelevant = mentions("bill", "subscription", "trial", "radar", "facture", "abonnement", "essai")
         val patternRelevant = mentions("pattern", "habit", "adhd", "habitude", "tdah")
         val taxRelevant = mentions("tax", "receipt", "invoice", "cra", "rrsp", "tfsa", "fhsa", "impôt", "reçu", "facture", "céli", "reer", "celiapp")
         val paydayRelevant = mentions("payday", "paycheck", "paycheque", "salary", "paie", "salaire")
@@ -834,11 +816,7 @@ class KindBudgetAiService {
         } else {
             state.budgets.take(10).joinToString("; ") { bucket ->
                 val spent = state.spentForCategory(bucket)
-                val left = if (spent.isFinite()) {
-                    BudgetMoney.dollars(BudgetMoney.signedCents(bucket.monthlyLimit) - BudgetMoney.signedCents(spent))
-                } else {
-                    0.0
-                }
+                val left = bucket.monthlyLimit - spent
                 "${bucket.name}: $${"%.2f".format(java.util.Locale.US, spent)}/$${"%.2f".format(java.util.Locale.US, bucket.monthlyLimit)} ($${"%.2f".format(java.util.Locale.US, left)} left)"
             }
         } }
@@ -849,16 +827,9 @@ class KindBudgetAiService {
                 "${cue.bucket.name} (${cue.percent}%, ${cue.shortChipLabel})"
             }
         } }
-        val recentSpends by lazy {
-            state.transactions
-                .filter { it.occurredAtMillis in 1L..state.asOfMillis }
-                .sortedByDescending { it.occurredAtMillis }
-                .take(8)
-                .joinToString("; ") { tx ->
-                    "${tx.title} (${tx.parsedEntryType().label} $${"%.2f".format(java.util.Locale.US, tx.amount)}, ${tx.categoryName}, ${tx.parsedMoodTag().label})"
-                }
-                .ifBlank { "No entries logged yet" }
-        }
+        val recentSpends by lazy { state.transactions.take(8).joinToString("; ") { tx ->
+            "${tx.title} (${tx.parsedEntryType().label} $${"%.2f".format(java.util.Locale.US, tx.amount)}, ${tx.categoryName}, ${tx.parsedMoodTag().label})"
+        }.ifBlank { "No entries logged yet" } }
         val coolingSnapshot by lazy { if (state.activeCoolingItems.isEmpty()) {
             "None active"
         } else {
@@ -868,7 +839,7 @@ class KindBudgetAiService {
             "None yet"
         } else {
             state.savingsGoals.take(5).joinToString("; ") { g ->
-                val pct = g.progressPercentInt()
+                val pct = (g.progressFraction() * 100f).toInt()
                 "${g.name}: $${"%.2f".format(java.util.Locale.US, g.currentAmount)}/$${"%.2f".format(java.util.Locale.US, g.targetAmount)} ($pct%)"
             }
         } }

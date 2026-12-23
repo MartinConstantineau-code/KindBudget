@@ -1598,8 +1598,7 @@ private fun KindBudgetAuthenticatedShell(
                             onSkipAndSave = { goal, amt ->
                                 viewModel.contributeToSavings(goal, amt)
                                 showAffordabilitySheet = false
-                            },
-                            cashAccounts = cashAccounts
+                            }
                         )
                     }
 

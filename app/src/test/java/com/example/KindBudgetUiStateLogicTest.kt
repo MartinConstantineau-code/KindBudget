@@ -16,10 +16,6 @@ import com.example.data.currentCalendarMonthKey
 import com.example.ui.CoachActionExecutionGuard
 import com.example.ui.KindBudgetUiState
 import com.example.ui.components.BudgetLimitTier
-import com.example.ui.screens.SummaryWindow
-import com.example.ui.screens.computeCategorySpendBreakdown
-import com.example.ui.screens.computeInsightsDayDivisor
-import com.example.ui.screens.filterInsightsWindowTransactions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -390,85 +386,5 @@ class KindBudgetUiStateLogicTest {
         assertTrue(guard.inFlightIds.value.isEmpty())
         assertTrue(guard.completedIds.value.isEmpty())
         assertTrue(guard.tryStart("msg_1", alreadyExecuted = false))
-    }
-
-    @Test
-    fun favoriteSpends_breaksFrequencyTiesByActualLatestGroupTimestamp() {
-        val now = System.currentTimeMillis()
-        // Both "Latte" and "Bagel" appear twice.
-        // Put the OLDER "Latte" first in the input list so a naive firstOrNull tie-breaker would rank Bagel above Latte.
-        val txs = listOf(
-            SpendTransaction(id = "l_old", title = "Latte", amount = 5.0, categoryName = "Treats", occurredAtMillis = now - 50_000),
-            SpendTransaction(id = "b_new", title = "Bagel", amount = 4.0, categoryName = "Food", occurredAtMillis = now - 20_000),
-            SpendTransaction(id = "b_old", title = "Bagel", amount = 4.0, categoryName = "Food", occurredAtMillis = now - 30_000),
-            SpendTransaction(id = "l_newest", title = "Latte", amount = 5.5, categoryName = "Treats", occurredAtMillis = now - 1_000)
-        )
-
-        val favorites = baseReadyState(transactions = txs).copy(asOfMillis = now).favoriteSpends
-        assertEquals(2, favorites.size)
-        assertEquals("Latte", favorites[0].title)
-        assertEquals(5.5, favorites[0].amount, 0.001)
-        assertEquals("Bagel", favorites[1].title)
-    }
-
-    @Test
-    fun insightsHelpers_excludeFutureEntriesRespectFreshStartPastMonthsAndMergeCategories() {
-        val cal = Calendar.getInstance().apply {
-            set(2026, Calendar.FEBRUARY, 15, 12, 0, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val feb15 = cal.timeInMillis
-        val feb10 = Calendar.getInstance().apply {
-            set(2026, Calendar.FEBRUARY, 10, 12, 0, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val jan1 = Calendar.getInstance().apply {
-            set(2026, Calendar.JANUARY, 1, 0, 0, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-
-        // Past month (Jan 2026) has 31 days; current month with Fresh Start on Feb 10 has 6 days (Feb 10..15 inclusive)
-        assertEquals(
-            31,
-            computeInsightsDayDivisor(
-                selectedWindow = SummaryWindow.MONTH,
-                windowTransactions = emptyList(),
-                asOfMillis = feb15,
-                activeCycleStartMillis = feb10,
-                selectedMonthStartMillis = jan1,
-                selectedMonthOffset = -1
-            )
-        )
-        assertEquals(
-            6,
-            computeInsightsDayDivisor(
-                selectedWindow = SummaryWindow.MONTH,
-                windowTransactions = emptyList(),
-                asOfMillis = feb15,
-                activeCycleStartMillis = feb10,
-                selectedMonthStartMillis = feb10,
-                selectedMonthOffset = 0
-            )
-        )
-
-        val dining = BudgetCategory(id = "b_dine", name = "Dining", monthlyLimit = 200.0)
-        val txs = listOf(
-            SpendTransaction(id = "1", title = "Lunch", amount = 12.10, categoryId = "b_dine", categoryName = "Dining", occurredAtMillis = feb15 - 1000),
-            SpendTransaction(id = "2", title = "Dinner", amount = 18.20, categoryId = "", categoryName = "dining", occurredAtMillis = feb15 - 500),
-            SpendTransaction(id = "3", title = "Future Rent", amount = 900.0, categoryId = "", categoryName = "Rent", occurredAtMillis = feb15 + 86_400_000L)
-        )
-        val filtered = filterInsightsWindowTransactions(
-            allTransactions = txs,
-            thisMonthTransactions = txs,
-            selectedWindow = SummaryWindow.ALL,
-            asOfMillis = feb15
-        )
-        assertEquals(2, filtered.size)
-        assertFalse(filtered.any { it.id == "3" })
-
-        val breakdown = computeCategorySpendBreakdown(filtered, listOf(dining))
-        assertEquals(1, breakdown.size)
-        assertEquals("Dining", breakdown[0].displayName)
-        assertEquals(3030L, breakdown[0].netCents)
     }
 }

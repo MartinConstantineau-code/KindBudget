@@ -102,7 +102,8 @@ sealed interface UndoAction {
 
     data class SavingsContributed(
         val goal: SavingsGoal,
-        val amount: Double
+        val amount: Double,
+        val requiresCashCheck: Boolean = false
     ) : UndoAction
 
     data class DebtCreated(
@@ -121,7 +122,16 @@ sealed interface UndoAction {
         val budgetCategoryId: String? = null,
         val budgetCategoryName: String? = null,
         val createdTransactionId: String? = null,
-        val previousLastPaidMonthKey: String = ""
+        val balanceReductionAmount: Double = paymentAmount,
+        val operationId: String? = null
+    ) : UndoAction
+
+    data class CardPaymentLogged(
+        val transactionId: String,
+        val fromAccountId: String,
+        val toCreditCardId: String,
+        val paymentAmount: Double,
+        val operationId: String
     ) : UndoAction
 
     data class ReminderHandledToggled(
