@@ -24,8 +24,10 @@ monthly budget. The preview is only as complete as the entered assumptions.
 Voice capture requests Android's offline recognizer when available. Simple spending notes and
 receipts with an explicit final-total line are parsed on-device first; Firebase AI remains the
 fallback for ambiguous language, complex receipts, document scanning and coach replies. The
-current account/data layer still uses Google sign-in and Firestore sync, so it is not yet a
-fully local account architecture.
+current production account/data layer still uses Google sign-in and Firestore sync. A
+Room-backed local document store, mutation outbox, device-local identity foundation and
+migration contract have been added (see `docs/local-first-architecture.md`), but the
+production UI is not yet switched to local accounts.
 
 ## Developer documentation
 
@@ -38,6 +40,7 @@ fully local account architecture.
 | 5 | [Payday and bill workflows](docs/personal-workflows-phase-5.md) |
 | 6 | [Daily-use reliability and recovery](docs/personal-reliability-phase-6.md) |
 | 7 | [Forecasts, dated plans and goal pacing](docs/personal-forecast-phase-7.md) |
+| Local-first architecture | [Local-first account/data architecture](docs/local-first-architecture.md) |
 | UI | [Calm design and accessibility guide](docs/design-guide.md) |
 
 ## Project structure
