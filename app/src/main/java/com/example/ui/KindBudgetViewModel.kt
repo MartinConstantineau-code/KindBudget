@@ -59,7 +59,7 @@ import com.example.data.HomeQuickPin
 import com.example.data.HomeQuickPinStore
 import com.example.data.ImpulseItem
 import com.example.data.ImpulseStatus
-import com.example.data.KindBudgetRepository
+import com.example.data.KindBudgetCoreRepository
 import com.example.data.MoodTag
 import com.example.data.ParsedInteracEntry
 import com.example.data.PaydayCadence
@@ -553,7 +553,7 @@ sealed interface KindBudgetUiState {
 }
 
 class KindBudgetViewModel(
-    private val repository: KindBudgetRepository,
+    private val repository: KindBudgetCoreRepository,
     private val currentUserId: String,
     initialDisplayName: String,
     private val aiService: KindBudgetAiService = KindBudgetAiService(),

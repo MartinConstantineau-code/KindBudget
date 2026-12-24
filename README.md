@@ -81,7 +81,13 @@ python scripts/check-forecast.py
 node --check firestore.test.js
 npm install
 npm run test:firestore
+npm run test:shared-repository
 ```
+
+`test:shared-repository` runs the Firestore/local core-behavior suite against the Auth and
+Firestore emulators. firebase-tools currently requires a JDK 25 runtime for the emulator
+process (`EMULATOR_JAVA_HOME` or `JAVA25_HOME`); the Gradle child process uses
+`GRADLE_JAVA_HOME`/`JAVA21_HOME` or `~/tools/jdk21`.
 
 Validate with a synthetic account, then test on an Android device; do not publish Phase 7 to a
 production backend before the new rules and tests have been verified.
