@@ -1,11 +1,13 @@
 package com.example.data.local
 
 import com.example.data.BudgetCategory
+import com.example.data.CashAccount
 import com.example.data.CoachChatEntry
 import com.example.data.DebtItem
 import com.example.data.ImpulseItem
 import com.example.data.SavingsGoal
 import com.example.data.SpendTransaction
+import com.example.data.RecurringRule
 import com.example.data.SubscriptionReminder
 import com.example.data.UserProfile
 import com.google.firebase.Timestamp
@@ -301,6 +303,66 @@ internal object LocalFinanceSerialization {
             actionCategory = json.optNullableString("actionCategory"),
             actionExecuted = json.optBoolean("actionExecuted"),
             sentAtMillis = json.optLong("sentAtMillis"),
+            createdAt = timestamp(json, "createdAtMillis"),
+            updatedAt = timestamp(json, "updatedAtMillis"),
+        )
+    }
+
+    fun encodeCashAccount(value: CashAccount): JSONObject = base(value.id, value.userId, value.createdAt, value.updatedAt)
+        .put("name", value.name)
+        .put("accountType", value.accountType)
+        .put("balance", value.balance)
+        .put("creditLimit", value.creditLimit)
+        .put("defaultAccount", value.defaultAccount)
+        .put("lastReconciledAtMillis", value.lastReconciledAtMillis)
+
+    fun decodeCashAccount(json: JSONObject): CashAccount {
+        requirePayloadVersion(json)
+        return CashAccount(
+            id = json.getString("id"),
+            userId = json.getString("userId"),
+            name = json.optString("name"),
+            accountType = json.optString("accountType"),
+            balance = json.optDouble("balance"),
+            creditLimit = json.optDouble("creditLimit"),
+            defaultAccount = json.optBoolean("defaultAccount"),
+            lastReconciledAtMillis = json.optLong("lastReconciledAtMillis"),
+            createdAt = timestamp(json, "createdAtMillis"),
+            updatedAt = timestamp(json, "updatedAtMillis"),
+        )
+    }
+
+    fun encodeRecurringRule(value: RecurringRule): JSONObject = base(value.id, value.userId, value.createdAt, value.updatedAt)
+        .put("title", value.title)
+        .put("amount", value.amount)
+        .put("entryType", value.entryType)
+        .put("categoryId", value.categoryId)
+        .put("categoryName", value.categoryName)
+        .put("accountId", value.accountId)
+        .put("cadence", value.cadence)
+        .put("nextDueAtMillis", value.nextDueAtMillis)
+        .put("autoLogEnabled", value.autoLogEnabled)
+        .put("active", value.active)
+        .put("lastLoggedPeriodKey", value.lastLoggedPeriodKey)
+        .put("anchorDayOfMonth", value.anchorDayOfMonth)
+
+    fun decodeRecurringRule(json: JSONObject): RecurringRule {
+        requirePayloadVersion(json)
+        return RecurringRule(
+            id = json.getString("id"),
+            userId = json.getString("userId"),
+            title = json.optString("title"),
+            amount = json.optDouble("amount"),
+            entryType = json.optString("entryType"),
+            categoryId = json.optString("categoryId"),
+            categoryName = json.optString("categoryName", "General"),
+            accountId = json.optString("accountId"),
+            cadence = json.optString("cadence"),
+            nextDueAtMillis = json.optLong("nextDueAtMillis"),
+            autoLogEnabled = json.optBoolean("autoLogEnabled"),
+            active = json.optBoolean("active", true),
+            lastLoggedPeriodKey = json.optString("lastLoggedPeriodKey"),
+            anchorDayOfMonth = json.optInt("anchorDayOfMonth"),
             createdAt = timestamp(json, "createdAtMillis"),
             updatedAt = timestamp(json, "updatedAtMillis"),
         )

@@ -25,9 +25,10 @@ Voice capture requests Android's offline recognizer when available. Simple spend
 receipts with an explicit final-total line are parsed on-device first; Firebase AI remains the
 fallback for ambiguous language, complex receipts, document scanning and coach replies. The
 current production account/data layer still uses Google sign-in and Firestore sync. A
-Room-backed local document store, mutation outbox, device-local identity foundation and
-migration contract have been added (see `docs/local-first-architecture.md`), but the
-production UI is not yet switched to local accounts.
+Room-backed local document store, mutation outbox, device-local identity foundation,
+migration contract and core local repository backend have been added (see
+`docs/local-first-architecture.md`), but the production UI is not yet switched to local
+accounts.
 
 ## Developer documentation
 
@@ -46,7 +47,8 @@ production UI is not yet switched to local accounts.
 ## Project structure
 
 - `app/src/main/java/com/example/finance/`: pure financial domain calculations.
-- `app/src/main/java/com/example/data/`: owner-scoped Firebase repositories and records.
+- `app/src/main/java/com/example/data/`: owner-scoped Firebase repositories, local-first core
+  repository contract and records.
 - `app/src/main/java/com/example/ui/`: Compose screens, interaction policy and theme.
 - `app/src/main/res/values*/`: English and Canadian French strings and resources.
 - `firestore.rules` / `firebase-blueprint.json`: access rules and data schema.
