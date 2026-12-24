@@ -19,6 +19,14 @@ Enter a starting cash amount and dated assumptions to explore the next 7, 30 or 
 A plan is not a transaction: nothing is transferred, paid, invested or added to the recorded
 monthly budget. The preview is only as complete as the entered assumptions.
 
+## Local-first AI and speech
+
+Voice capture requests Android's offline recognizer when available. Simple spending notes and
+receipts with an explicit final-total line are parsed on-device first; Firebase AI remains the
+fallback for ambiguous language, complex receipts, document scanning and coach replies. The
+current account/data layer still uses Google sign-in and Firestore sync, so it is not yet a
+fully local account architecture.
+
 ## Developer documentation
 
 | Phase | Documentation |
