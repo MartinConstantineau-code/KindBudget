@@ -1133,13 +1133,6 @@ class KindBudgetRepository(
         }
     }
 
-    data class DebtPaymentOutcome(
-        val paidOff: Boolean,
-        val createdTransactionId: String? = null,
-        val previousLastPaidMonthKey: String = "",
-        val balanceReductionAmount: Double = 0.0
-    )
-
     /**
      * Logs a debt payment atomically with optional source account balance debit, optional
      * budget category tracking, and explicit balance-reduction separation (cash paid vs
@@ -1546,8 +1539,6 @@ class KindBudgetRepository(
             Result.failure(e)
         }
     }
-
-    data class BillHandlingResult(val changed: Boolean, val expense: SpendTransaction? = null)
 
     /** Mark a reminder handled and optionally record an actual payment in one transaction.
      * The current-month handled check prevents repeated taps/retries from logging a second entry. */

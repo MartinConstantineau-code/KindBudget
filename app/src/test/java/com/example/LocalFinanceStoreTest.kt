@@ -4,9 +4,13 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.BudgetCategory
+import com.example.data.CashAccount
+import com.example.data.CashAccountType
 import com.example.data.CoachChatEntry
 import com.example.data.DebtItem
 import com.example.data.ImpulseItem
+import com.example.data.RecurringCadence
+import com.example.data.RecurringRule
 import com.example.data.SavingsGoal
 import com.example.data.SpendTransaction
 import com.example.data.SubscriptionReminder
@@ -83,6 +87,24 @@ class LocalFinanceStoreTest {
   }
 
   @Test
+  fun `failed mixed transaction rolls back documents and outbox rows`() = runTest {
+    val first = LocalFinanceSerialization.encodeBudget(BudgetCategory(id = "budget1", userId = OWNER, name = "One"))
+    val second = LocalFinanceSerialization.encodeBudget(BudgetCategory(id = "budget2", userId = OWNER, name = "Two"))
+
+    val result = runCatching {
+      store.transact(OWNER) { tx ->
+        tx.upsertDocument(LocalFinanceCollections.BUDGETS, "budget1", first)
+        tx.upsertDocument(LocalFinanceCollections.BUDGETS, "budget2", second)
+        throw IllegalStateException("simulated crash before commit")
+      }
+    }
+
+    assertTrue(result.isFailure)
+    assertTrue(store.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().isEmpty())
+    assertEquals(0L, store.observePendingMutationCount(OWNER).first())
+  }
+
+  @Test
   fun `second upsert increments revision and deletion leaves tombstone plus delete outbox`() = runTest {
     val payload = LocalFinanceSerialization.encodeBudget(BudgetCategory(id = "budget1", userId = OWNER, name = "Groceries"))
     store.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload)), nowMillis = 1_000L)
@@ -145,12 +167,16 @@ class LocalFinanceStoreTest {
     val impulse = ImpulseItem(id = "impulse", userId = OWNER, itemName = "Game", estimatedPrice = 89.99, startedAtMillis = 4L, unlockAtMillis = 5L, createdAt = created, updatedAt = created)
     val reminder = SubscriptionReminder(id = "reminder", userId = OWNER, name = "Streaming", amount = 12.99, dueDayOfMonth = 9L, isFreeTrial = true, createdAt = created, updatedAt = created)
     val coach = CoachChatEntry(id = "coach", userId = OWNER, isUser = true, text = "Log lunch", actionAmount = 14.5, sentAtMillis = 6L, createdAt = created, updatedAt = created)
+    val account = CashAccount(id = "acct", userId = OWNER, name = "Chequing", accountType = CashAccountType.CHEQUING.name, balance = 250.75, defaultAccount = true, lastReconciledAtMillis = 7L, createdAt = created, updatedAt = created)
+    val recurring = RecurringRule(id = "rule", userId = OWNER, title = "Rent", amount = 1200.0, categoryId = "home", categoryName = "Housing", accountId = "acct", cadence = RecurringCadence.MONTHLY.name, nextDueAtMillis = 8L, lastLoggedPeriodKey = "2026-11-01", anchorDayOfMonth = 1, createdAt = created, updatedAt = created)
 
     assertEquals(goal, LocalFinanceSerialization.decodeSavingsGoal(LocalFinanceSerialization.encodeSavingsGoal(goal)))
     assertEquals(debt, LocalFinanceSerialization.decodeDebt(LocalFinanceSerialization.encodeDebt(debt)))
     assertEquals(impulse, LocalFinanceSerialization.decodeImpulse(LocalFinanceSerialization.encodeImpulse(impulse)))
     assertEquals(reminder, LocalFinanceSerialization.decodeReminder(LocalFinanceSerialization.encodeReminder(reminder)))
     assertEquals(coach, LocalFinanceSerialization.decodeCoachMessage(LocalFinanceSerialization.encodeCoachMessage(coach)))
+    assertEquals(account, LocalFinanceSerialization.decodeCashAccount(LocalFinanceSerialization.encodeCashAccount(account)))
+    assertEquals(recurring, LocalFinanceSerialization.decodeRecurringRule(LocalFinanceSerialization.encodeRecurringRule(recurring)))
   }
 
   @Test

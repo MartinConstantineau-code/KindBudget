@@ -37,6 +37,8 @@ object LocalFinanceCollections {
     const val IMPULSE_ITEMS = "impulseItems"
     const val REMINDERS = "reminders"
     const val COACH_MESSAGES = "coachMessages"
+    const val CASH_ACCOUNTS = "cashAccounts"
+    const val RECURRING_RULES = "recurringRules"
 }
 
 @Entity(
@@ -75,6 +77,9 @@ data class LocalMutationEntity(
 interface LocalFinanceDao {
     @Query("SELECT * FROM local_documents WHERE ownerId = :ownerId AND collection = :collection AND deleted = 0")
     fun observeDocuments(ownerId: String, collection: String): Flow<List<LocalDocumentEntity>>
+
+    @Query("SELECT * FROM local_documents WHERE ownerId = :ownerId AND collection = :collection AND deleted = 0")
+    suspend fun listDocuments(ownerId: String, collection: String): List<LocalDocumentEntity>
 
     @Query("SELECT * FROM local_documents WHERE ownerId = :ownerId AND collection = :collection AND documentId = :documentId LIMIT 1")
     suspend fun getDocument(ownerId: String, collection: String, documentId: String): LocalDocumentEntity?
@@ -131,6 +136,104 @@ data class LocalDocumentDelete(
 )
 
 /**
+ * Read/write handle bound to one owner inside one Room transaction. Repository code uses this
+ * for multi-document financial invariants; callers must not retain it after the transaction ends.
+ */
+class LocalFinanceTransaction internal constructor(
+    private val dao: LocalFinanceDao,
+    private val ownerId: String,
+    private val nowMillis: Long,
+) {
+    suspend fun listDocuments(collection: String): List<LocalDocumentEntity> {
+        requireValidCollection(collection)
+        return dao.listDocuments(ownerId, collection)
+    }
+
+    suspend fun getDocument(collection: String, documentId: String): LocalDocumentEntity? {
+        requireValidCollection(collection)
+        requireValidDocumentId(documentId)
+        return dao.getDocument(ownerId, collection, documentId)?.takeUnless { it.deleted }
+    }
+
+    suspend fun upsertDocument(collection: String, documentId: String, payload: JSONObject): LocalDocumentEntity {
+        requireValidCollection(collection)
+        requireValidDocumentId(documentId)
+        requireValidPayload(payload)
+        val existing = dao.getDocument(ownerId, collection, documentId)
+        val revision = (existing?.revision ?: 0L) + 1L
+        val document = LocalDocumentEntity(
+            ownerId = ownerId,
+            collection = collection,
+            documentId = documentId,
+            payloadJson = payload.toString(),
+            createdAtMillis = existing?.createdAtMillis ?: nowMillis,
+            updatedAtMillis = nowMillis,
+            revision = revision,
+            syncState = LocalSyncStates.PENDING_SYNC,
+            deleted = false,
+        )
+        dao.upsertDocument(document)
+        dao.insertMutation(
+            LocalMutationEntity(
+                mutationId = randomMutationId(),
+                ownerId = ownerId,
+                collection = collection,
+                documentId = documentId,
+                operation = LocalMutationOperations.UPSERT,
+                payloadJson = document.payloadJson,
+                baseRevision = existing?.revision ?: 0L,
+                createdAtMillis = nowMillis,
+            )
+        )
+        return document
+    }
+
+    suspend fun deleteDocument(collection: String, documentId: String): Boolean {
+        requireValidCollection(collection)
+        requireValidDocumentId(documentId)
+        val existing = dao.getDocument(ownerId, collection, documentId) ?: return false
+        if (existing.deleted) return false
+        val tombstone = existing.copy(
+            payloadJson = "{}",
+            updatedAtMillis = nowMillis,
+            revision = existing.revision + 1L,
+            syncState = LocalSyncStates.PENDING_SYNC,
+            deleted = true,
+        )
+        dao.upsertDocument(tombstone)
+        dao.insertMutation(
+            LocalMutationEntity(
+                mutationId = randomMutationId(),
+                ownerId = ownerId,
+                collection = collection,
+                documentId = documentId,
+                operation = LocalMutationOperations.DELETE,
+                payloadJson = null,
+                baseRevision = existing.revision,
+                createdAtMillis = nowMillis,
+            )
+        )
+        return true
+    }
+}
+
+private fun requireValidCollection(collection: String) {
+    require(collection.matches(Regex("[a-zA-Z][a-zA-Z0-9_]{1,63}"))) { "Invalid local collection" }
+}
+
+private fun requireValidDocumentId(id: String) {
+    require(id.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) { "Invalid local document id" }
+}
+
+private fun requireValidPayload(payload: JSONObject) {
+    require(payload.toString().toByteArray(Charsets.UTF_8).size <= LocalFinanceStore.MAX_DOCUMENT_BYTES) {
+        "Local document is too large"
+    }
+}
+
+private fun randomMutationId(): String = UUID.randomUUID().toString()
+
+/**
  * Room-backed local system of record for owner-scoped financial documents.
  *
  * Documents are stored as bounded JSON payloads so the local schema can evolve without
@@ -143,7 +246,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
 
     fun observeDocuments(ownerId: String, collection: String): Flow<List<LocalDocumentEntity>> {
         validateOwner(ownerId)
-        validateCollection(collection)
+        requireValidCollection(collection)
         return dao.observeDocuments(ownerId, collection)
     }
 
@@ -163,43 +266,20 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         writes: List<LocalDocumentWrite>,
         nowMillis: Long = System.currentTimeMillis(),
     ): List<LocalDocumentEntity> {
-        validateOwner(ownerId)
         require(writes.size <= MAX_TRANSACTION_WRITES) { "Too many documents in one local transaction" }
-        writes.forEach {
-            validateCollection(it.collection)
-            validateDocumentId(it.documentId)
-            validatePayload(it.payload)
+        return transact(ownerId, nowMillis) { tx ->
+            writes.map { write -> tx.upsertDocument(write.collection, write.documentId, write.payload) }
         }
+    }
+
+    suspend fun <T> transact(
+        ownerId: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        block: suspend (LocalFinanceTransaction) -> T,
+    ): T {
+        validateOwner(ownerId)
         return database.withTransaction {
-            writes.map { write ->
-                val existing = dao.getDocument(ownerId, write.collection, write.documentId)
-                val revision = (existing?.revision ?: 0L) + 1L
-                val document = LocalDocumentEntity(
-                    ownerId = ownerId,
-                    collection = write.collection,
-                    documentId = write.documentId,
-                    payloadJson = canonicalPayload(write.payload),
-                    createdAtMillis = existing?.createdAtMillis ?: nowMillis,
-                    updatedAtMillis = nowMillis,
-                    revision = revision,
-                    syncState = LocalSyncStates.PENDING_SYNC,
-                    deleted = false,
-                )
-                dao.upsertDocument(document)
-                dao.insertMutation(
-                    LocalMutationEntity(
-                        mutationId = newMutationId(),
-                        ownerId = ownerId,
-                        collection = write.collection,
-                        documentId = write.documentId,
-                        operation = LocalMutationOperations.UPSERT,
-                        payloadJson = document.payloadJson,
-                        baseRevision = existing?.revision ?: 0L,
-                        createdAtMillis = nowMillis,
-                    )
-                )
-                document
-            }
+            block(LocalFinanceTransaction(dao, ownerId, nowMillis))
         }
     }
 
@@ -208,36 +288,9 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         deletes: List<LocalDocumentDelete>,
         nowMillis: Long = System.currentTimeMillis(),
     ) {
-        validateOwner(ownerId)
         require(deletes.size <= MAX_TRANSACTION_WRITES) { "Too many documents in one local transaction" }
-        deletes.forEach {
-            validateCollection(it.collection)
-            validateDocumentId(it.documentId)
-        }
-        database.withTransaction {
-            deletes.forEach { delete ->
-                val existing = dao.getDocument(ownerId, delete.collection, delete.documentId) ?: return@forEach
-                val tombstone = existing.copy(
-                    payloadJson = "{}",
-                    updatedAtMillis = nowMillis,
-                    revision = existing.revision + 1L,
-                    syncState = LocalSyncStates.PENDING_SYNC,
-                    deleted = true,
-                )
-                dao.upsertDocument(tombstone)
-                dao.insertMutation(
-                    LocalMutationEntity(
-                        mutationId = newMutationId(),
-                        ownerId = ownerId,
-                        collection = delete.collection,
-                        documentId = delete.documentId,
-                        operation = LocalMutationOperations.DELETE,
-                        payloadJson = null,
-                        baseRevision = existing.revision,
-                        createdAtMillis = nowMillis,
-                    )
-                )
-            }
+        transact(ownerId, nowMillis) { tx ->
+            deletes.forEach { delete -> tx.deleteDocument(delete.collection, delete.documentId) }
         }
     }
 
@@ -259,26 +312,13 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
 
         fun newDocumentId(): String = UUID.randomUUID().toString().replace("-", "")
 
-        private fun newMutationId(): String = UUID.randomUUID().toString()
-
         private fun validateOwner(ownerId: String) {
             require(ownerId.matches(Regex("[a-zA-Z0-9_-]{3,128}"))) { "Invalid local owner id" }
-        }
-
-        private fun validateCollection(collection: String) {
-            require(collection.matches(Regex("[a-zA-Z][a-zA-Z0-9_]{1,63}"))) { "Invalid local collection" }
         }
 
         private fun validateDocumentId(id: String) {
             require(id.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) { "Invalid local document id" }
         }
 
-        private fun validatePayload(payload: JSONObject) {
-            require(canonicalPayload(payload).toByteArray(Charsets.UTF_8).size <= MAX_DOCUMENT_BYTES) {
-                "Local document is too large"
-            }
-        }
-
-        private fun canonicalPayload(payload: JSONObject): String = payload.toString()
     }
 }

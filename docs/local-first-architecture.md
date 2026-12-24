@@ -55,7 +55,7 @@ the existing no-silent-retry rule remains binding.
 
 ## Migration phases
 
-### Phase 1 — foundation (this change)
+### Phase 1 — foundation
 
 - Add the Room document store, mutation outbox, local identity store, payload codecs, and
   regression tests.
@@ -64,11 +64,25 @@ the existing no-silent-retry rule remains binding.
 
 ### Phase 2 — core ledger backend
 
-- Implement the `KindBudgetRepository` interface against the local store for profile,
+- Implement the core repository contract against the local store for profile,
   budgets, transactions, savings, debts, impulses, reminders, and coach history.
 - Preserve transaction invariants for savings reversals, debt payments, account balance
   deltas, and coach action receipts.
 - Run Firestore and local implementations through shared behavioral tests.
+
+Current implementation status: `LocalKindBudgetRepository` implements the shared
+`KindBudgetCoreRepository` contract against `LocalFinanceStore`, while the production
+Firestore implementation remains the source of the contract's user-visible behavior.
+Mixed upsert/delete financial operations use Room transactions, and committed writes carry
+outbox rows. `FinancialSnapshot.pendingWrites` remains false for locally committed data
+because it confirms local persistence rather than cloud upload; `observePendingSyncCount`
+is the local-only signal future sync UI can use. Cash-account and recurring-rule payloads
+exist only so those core invariants can be preserved; their user-facing module repositories
+still belong to phase 3. The production UI remains on Firestore until the account-entry
+and migration phases. Before that migration, production call sites still need to depend
+on the contract through an adapter boundary, and the Firestore and local implementations
+need the shared Firestore-emulator behavioral suite; neither gap makes the local backend
+user-visible yet.
 
 ### Phase 3 — personal finance modules
 
