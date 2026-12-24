@@ -548,7 +548,7 @@ sealed interface KindBudgetUiState {
         }
 
         val budgetLimitCues: List<BudgetLimitCue>
-            get() = computeBudgetLimitCues(budgets, monthProgressFraction) { spentForCategory(it) }
+            get() = computeBudgetLimitCues(budgets) { spentForCategory(it) }
     }
 }
 
