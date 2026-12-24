@@ -301,6 +301,63 @@ class KindBudgetAiLogicTest {
     }
 
     @Test
+    fun localBrainDumpParser_extractsSimpleEntriesOnDevice() {
+        val parsed = KindBudgetAiService.parseBrainDumpLocally(
+            "coffee $6.50 and bagel $1.50",
+            listOf("Dining", "Groceries")
+        )
+
+        assertNotNull(parsed)
+        assertEquals(2, parsed!!.items.size)
+        assertEquals("Coffee", parsed.items[0].title)
+        assertEquals(6.50, parsed.items[0].amount, 0.001)
+        assertEquals("Dining", parsed.items[0].categoryName)
+        assertEquals("Bagel", parsed.items[1].title)
+        assertEquals(1.50, parsed.items[1].amount, 0.001)
+        assertTrue(parsed.items.all { it.note == "Parsed on-device" })
+    }
+
+    @Test
+    fun localBrainDumpParser_extractsSpokenCleanupShapeOnDevice() {
+        val cleaned = KindBudgetAiService.cleanSpokenSpendTranscript("um spent 6 50 on iced matcha")
+        val parsed = KindBudgetAiService.parseBrainDumpLocally(cleaned, listOf("Dining"))
+
+        assertNotNull(parsed)
+        assertEquals(1, parsed!!.items.size)
+        assertEquals("Iced Matcha", parsed.items[0].title)
+        assertEquals(6.50, parsed.items[0].amount, 0.001)
+        assertEquals(MoodTag.TREAT, parsed.items[0].moodTag)
+    }
+
+    @Test
+    fun localReceiptParser_usesExplicitFinalTotalOnly() {
+        val parsed = KindBudgetAiService.parseReceiptTextLocally(
+            """
+            LOBLAWS #123
+            1x Milk 4.29
+            SUBTOTAL 20.00
+            TAX 2.60
+            TOTAL $22.60
+            THANK YOU
+            """.trimIndent(),
+            listOf("Groceries")
+        )
+
+        assertNotNull(parsed)
+        assertEquals("Loblaws #123", parsed!!.merchant)
+        assertEquals(22.60, parsed.totalAmount, 0.001)
+        assertEquals("Groceries", parsed.categoryName)
+        assertTrue(parsed.itemSummary.contains("on-device"))
+
+        assertNull(
+            KindBudgetAiService.parseReceiptTextLocally(
+                "LOBLAWS\nMilk 4.29\nAmount due soon",
+                listOf("Groceries")
+            )
+        )
+    }
+
+    @Test
     fun pickBestSpokenHypothesis_prefersFormattedPriceInTopFourCandidates() {
         assertEquals("", KindBudgetAiService.pickBestSpokenHypothesis(null))
         assertEquals("", KindBudgetAiService.pickBestSpokenHypothesis(listOf("  ", "")))

@@ -1072,6 +1072,7 @@ fun CalmCoachChatScreen(
                                                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                                             )
                                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                                            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                                             putExtra(
                                                 RecognizerIntent.EXTRA_PROMPT,
                                                 dictatePromptText

@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 sealed interface LocalAiStatus {
@@ -336,6 +337,7 @@ class KindBudgetAiService {
         val rawInput = transcript.trim()
         val normalized = cleanSpokenSpendTranscript(rawInput)
         require(normalized.isNotEmpty()) { "Say or type a quick spend note first." }
+        parseBrainDumpLocally(normalized, bucketNames)?.let { return it }
         val bucketsText = if (bucketNames.isEmpty()) "General" else bucketNames.joinToString(", ")
         val cleanedAlts = speechAlternatives
             .map { cleanSpokenSpendTranscript(it) }
@@ -424,6 +426,7 @@ class KindBudgetAiService {
         bucketNames: List<String>
     ): ParsedReceiptDraft {
         require(CanadianDocumentRecognition.detect(onDeviceOcrText).isEmpty()) { "Sensitive Canadian document: use the local document check." }
+        parseReceiptTextLocally(onDeviceOcrText, bucketNames)?.let { return it }
         val bucketsText = if (bucketNames.isEmpty()) "General" else bucketNames.joinToString(", ")
         val needsImageFallback = onDeviceOcrText.trim().length < 24
 
@@ -1114,6 +1117,137 @@ class KindBudgetAiService {
             "\\b(?:set|adjust|change|raise|lower|increase|decrease|rebalance|update)\\b|ajust|modifi|rééquilibr|augment|réduire",
             RegexOption.IGNORE_CASE
         )
+        private val LOCAL_ITEM_SPLIT_REGEX = Regex(
+            "[,;\\n]+|\\s+\\band\\b\\s+(?=[^,;\\n]{0,30}(?:\\$|\\d+\\.\\d{1,2}))",
+            RegexOption.IGNORE_CASE
+        )
+        private val LOCAL_MONEY_REGEX = Regex(
+            "(?i)(?:\\$|cad\\s*\\$?|ca\\$)\\s*([0-9]+(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?)|\\b([0-9]+\\.[0-9]{1,2})\\b"
+        )
+        private val LABELED_RECEIPT_TOTAL_REGEX = Regex(
+            "(?im)^\\s*(?:grand\\s+total|total(?:\\s+(?:paid|purchase|amount))?|amount\\s+due|balance\\s+due)\\D{0,24}(?:\\$\\s*)?(\\d+\\.\\d{2})\\s*$"
+        )
+
+        private fun cleanLocalItemTitle(raw: String): String {
+            var title = raw
+                .replace(LOCAL_MONEY_REGEX, " ")
+                .replace(Regex("[()\\[\\]{}]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim(' ', ',', '.', '-', ':')
+            title = Regex(
+                "^(?:i\\s+)?(?:spent|spend|paid|pay|bought|buy|got|purchased|purchase)\\s+",
+                RegexOption.IGNORE_CASE
+            ).replace(title, "")
+            title = Regex(
+                "^(?:on|for|at|to|the|a|an|my|some|of)\\s+",
+                RegexOption.IGNORE_CASE
+            ).replace(title, "")
+            title = title.trim(' ', ',', '.', '-', ':')
+            if (title.length < 2 || !title.any { it.isLetter() }) return ""
+            return title.split(' ').joinToString(" ") { word ->
+                val normalized = if (word.length > 2 && word.any { it.isLetter() } && word.none { it.isLowerCase() }) {
+                    word.lowercase(Locale.ROOT)
+                } else {
+                    word
+                }
+                normalized.replaceFirstChar { ch ->
+                    if (ch.isLowerCase()) ch.titlecase(Locale.ROOT) else ch.toString()
+                }
+            }.take(60)
+        }
+
+        private fun guessLocalBudgetCategory(title: String, bucketNames: List<String>): String {
+            val combined = title.lowercase(Locale.ROOT)
+            val keywordPairs = listOf(
+                listOf("coffee", "matcha", "latte", "restaurant", "pizza", "burrito", "taco", "burger", "tim hortons", "starbucks", "uber eats", "doordash") to listOf("dining", "coffee", "restaurant", "eat", "food"),
+                listOf("grocery", "groceries", "loblaws", "metro", "sobeys", "walmart", "costco", "no frills", "superstore") to listOf("grocer", "food", "essential"),
+                listOf("rent", "hydro", "internet", "phone", "rogers", "bell", "telus", "insurance", "utility") to listOf("bill", "utilit", "hous", "rent", "essential"),
+                listOf("gas", "uber", "lyft", "transit", "subway", "bus", "ttc", "presto", "parking") to listOf("transit", "transport", "gas", "commut", "car"),
+                listOf("pharmacy", "shoppers", "rexall", "clinic", "dental", "health") to listOf("health", "medical", "care"),
+                listOf("netflix", "spotify", "steam", "cinema", "amazon", "book", "game") to listOf("fun", "dopamine", "treat", "shop", "entertain")
+            )
+            for ((signals, bucketHints) in keywordPairs) {
+                if (signals.any { it in combined }) {
+                    val match = bucketNames.firstOrNull { bucket ->
+                        val normalizedBucket = bucket.lowercase(Locale.ROOT)
+                        bucketHints.any { hint -> hint in normalizedBucket }
+                    }
+                    if (match != null) return match
+                }
+            }
+            return bucketNames.firstOrNull() ?: "General"
+        }
+
+        private fun localMoodForTitle(title: String): MoodTag {
+            val lower = title.lowercase(Locale.ROOT)
+            return when {
+                listOf("coffee", "matcha", "latte", "treat", "snack", "game", "netflix", "spotify").any { it in lower } -> MoodTag.TREAT
+                listOf("grocery", "groceries", "rent", "hydro", "bill", "pharmacy", "transit", "gas").any { it in lower } -> MoodTag.ESSENTIAL
+                else -> MoodTag.PLANNED
+            }
+        }
+
+        /** Conservative deterministic parser for simple brain-dump entries. Returns null for
+         * ambiguous input so the cloud model remains the fallback rather than guessing. */
+        internal fun parseBrainDumpLocally(
+            transcript: String,
+            bucketNames: List<String>
+        ): BrainDumpParseResult? {
+            val text = transcript.trim()
+            if (text.isEmpty()) return null
+            val items = mutableListOf<ParsedSpendDraft>()
+            val segments = text.split(LOCAL_ITEM_SPLIT_REGEX).map { it.trim() }.filter { it.isNotEmpty() }
+            for (segment in segments) {
+                val match = LOCAL_MONEY_REGEX.find(segment) ?: continue
+                val amountText = match.groupValues[1].ifBlank { match.groupValues[2] }.replace(",", "")
+                val amount = amountText.toDoubleOrNull()?.takeIf { it in 0.01..100_000.0 } ?: continue
+                val before = segment.substring(0, match.range.first)
+                val after = segment.substring(match.range.last + 1)
+                val title = cleanLocalItemTitle(after).ifBlank { cleanLocalItemTitle(before) }
+                if (title.isBlank()) continue
+                items += ParsedSpendDraft(
+                    title = title,
+                    amount = amount,
+                    categoryName = guessLocalBudgetCategory(title, bucketNames),
+                    moodTag = localMoodForTitle(title),
+                    note = "Parsed on-device"
+                )
+            }
+            if (items.isEmpty()) return null
+            val moneyMentions = LOCAL_MONEY_REGEX.findAll(text).count()
+            if (items.size < moneyMentions) return null
+            return BrainDumpParseResult(
+                cleanedTranscript = items.joinToString(", ") { "$${"%.2f".format(it.amount)} ${it.title}" },
+                items = items
+            )
+        }
+
+        /** Extracts a receipt only when an explicit final-total label is present. Ambiguous
+         * receipts continue through the cloud vision/parser fallback. */
+        internal fun parseReceiptTextLocally(
+            onDeviceOcrText: String,
+            bucketNames: List<String>
+        ): ParsedReceiptDraft? {
+            val totalMatch = LABELED_RECEIPT_TOTAL_REGEX.findAll(onDeviceOcrText).lastOrNull() ?: return null
+            val total = totalMatch.groupValues[1].toDoubleOrNull()?.takeIf { it in 0.01..10_000.0 } ?: return null
+            val ignoredLine = Regex(
+                "(?i)total|subtotal|tax|gst|hst|pst|qst|receipt|invoice|date|time|cashier|card|visa|master|debit|credit|change|tender|thank|welcome|store\\s*#|\\b\\d{2}[/-]\\d{2}[/-]\\d{2,4}\\b"
+            )
+            val merchant = onDeviceOcrText.lines()
+                .map { it.trim() }
+                .filter { it.length in 2..42 && it.any { ch -> ch.isLetter() } }
+                .firstOrNull { !ignoredLine.containsMatchIn(it) }
+                ?.let { cleanLocalItemTitle(it) }
+                ?.ifBlank { null }
+                ?: "Receipt Purchase"
+            return ParsedReceiptDraft(
+                merchant = merchant,
+                totalAmount = total,
+                categoryName = guessLocalBudgetCategory(merchant, bucketNames),
+                moodTag = localMoodForTitle(merchant),
+                itemSummary = "Parsed on-device from receipt OCR"
+            )
+        }
 
         /**
          * Cleans common Android speech-to-text artifacts before showing or sending to Gemini:
