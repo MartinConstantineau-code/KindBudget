@@ -8,8 +8,19 @@ import com.example.data.ImpulseItem
 import com.example.data.SavingsGoal
 import com.example.data.SpendTransaction
 import com.example.data.RecurringRule
+import com.example.data.SavedForecastEvent
+import com.example.data.SavedPaydayPlan
 import com.example.data.SubscriptionReminder
 import com.example.data.UserProfile
+import com.example.finance.CanadianAccountType
+import com.example.finance.ForecastEvent
+import com.example.finance.ForecastKind
+import com.example.finance.PaydayAllocation
+import com.example.finance.PaydayPlan
+import com.example.finance.RegisteredAccount
+import com.example.finance.RegisteredEntry
+import com.example.finance.RegisteredEntryKind
+import com.example.finance.RoomSnapshot
 import com.google.firebase.Timestamp
 import java.util.Date
 import org.json.JSONArray
@@ -367,6 +378,115 @@ internal object LocalFinanceSerialization {
             updatedAt = timestamp(json, "updatedAtMillis"),
         )
     }
+
+
+    fun encodePaydayPlan(value: PaydayPlan, revision: Long, editToken: String): JSONObject =
+        base("current", "", null, null)
+            .put("startDay", value.start.toEpochDay())
+            .put("throughDay", value.through.toEpochDay())
+            .put("cashCents", value.cashCents)
+            .put("revision", revision)
+            .put("editToken", editToken)
+            .apply {
+                PaydayAllocation.entries.forEach { allocation -> put(allocation.field, value.amount(allocation)) }
+            }
+
+    fun decodePaydayPlan(json: JSONObject): SavedPaydayPlan {
+        requirePayloadVersion(json)
+        return SavedPaydayPlan(
+            PaydayPlan(
+                start = java.time.LocalDate.ofEpochDay(json.getLong("startDay")),
+                through = java.time.LocalDate.ofEpochDay(json.getLong("throughDay")),
+                cashCents = json.getLong("cashCents"),
+                allocations = PaydayAllocation.entries.associateWith { json.getLong(it.field) },
+            ),
+            json.getLong("revision"),
+            json.getString("editToken"),
+        )
+    }
+
+    fun encodeForecastEvent(value: ForecastEvent, revision: Long, editToken: String): JSONObject =
+        base(value.id, "", null, null)
+            .put("title", value.title)
+            .put("dateDay", value.date.toEpochDay())
+            .put("kind", value.kind.name)
+            .put("amountCents", value.amountCents)
+            .put("reviewed", value.reviewed)
+            .put("revision", revision)
+            .put("editToken", editToken)
+
+    fun decodeForecastEvent(json: JSONObject): SavedForecastEvent {
+        requirePayloadVersion(json)
+        return SavedForecastEvent(
+            ForecastEvent(
+                json.getString("id"),
+                json.getString("title"),
+                java.time.LocalDate.ofEpochDay(json.getLong("dateDay")),
+                ForecastKind.valueOf(json.getString("kind")),
+                json.getLong("amountCents"),
+                json.getBoolean("reviewed"),
+            ),
+            json.getLong("revision"),
+            json.getString("editToken"),
+        )
+    }
+
+    fun encodeRegisteredAccount(value: RegisteredAccount): JSONObject =
+        base(value.id, "", null, null)
+            .put("recordType", "account")
+            .put("name", value.name)
+            .put("type", value.type.name)
+
+    fun decodeRegisteredAccount(json: JSONObject): RegisteredAccount {
+        requirePayloadVersion(json)
+        require(json.getString("recordType") == "account") { "Not a registered account payload" }
+        return RegisteredAccount(
+            json.getString("id"),
+            json.getString("name"),
+            CanadianAccountType.valueOf(json.getString("type")),
+        )
+    }
+
+    fun encodeRegisteredEntry(value: RegisteredEntry): JSONObject =
+        base(value.id, "", null, null)
+            .put("recordType", "entry")
+            .put("accountId", value.accountId)
+            .put("type", value.type.name)
+            .put("kind", value.kind.name)
+            .put("amountCents", value.amountCents)
+            .put("date", value.date.toString())
+
+    fun decodeRegisteredEntry(json: JSONObject): RegisteredEntry {
+        requirePayloadVersion(json)
+        require(json.getString("recordType") == "entry") { "Not a registered entry payload" }
+        return RegisteredEntry(
+            json.getString("id"),
+            json.getString("accountId"),
+            CanadianAccountType.valueOf(json.getString("type")),
+            RegisteredEntryKind.valueOf(json.getString("kind")),
+            json.getLong("amountCents"),
+            java.time.LocalDate.parse(json.getString("date")),
+        )
+    }
+
+    fun encodeRegisteredRoom(value: RoomSnapshot): JSONObject =
+        base(registeredRoomId(value.type), "", null, null)
+            .put("recordType", "room")
+            .put("type", value.type.name)
+            .put("amountCents", value.amountCents)
+            .put("asOf", value.asOf.toString())
+
+    fun decodeRegisteredRoom(json: JSONObject): RoomSnapshot {
+        requirePayloadVersion(json)
+        require(json.getString("recordType") == "room") { "Not a registered room payload" }
+        return RoomSnapshot(
+            CanadianAccountType.valueOf(json.getString("type")),
+            json.getLong("amountCents"),
+            java.time.LocalDate.parse(json.getString("asOf")),
+        )
+    }
+
+    fun registeredRoomId(type: CanadianAccountType): String = "room_${type.name}"
 
     private fun base(id: String, userId: String, createdAt: Timestamp?, updatedAt: Timestamp?): JSONObject =
         JSONObject()

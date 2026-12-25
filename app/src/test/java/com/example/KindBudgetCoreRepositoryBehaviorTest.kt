@@ -4,6 +4,7 @@ import com.example.data.CashAccount
 import com.example.data.CoachActionType
 import com.example.data.CoachConfirmation
 import com.example.data.CoachTarget
+import com.example.data.ImpulseStatus
 import com.example.data.KindBudgetCoreRepository
 import com.example.data.MoodTag
 import com.example.data.RecurringRule
@@ -399,6 +400,82 @@ abstract class KindBudgetCoreRepositoryBehaviorTest {
     repository.reverseCoachAction(ownerId, confirmation, receipt, undo = false).requireSuccess()
     withTimeout(10_000) {
       repository.observeTransactions(ownerId).first { snapshot -> snapshot.value.any { it.id == receipt.id } }
+    }
+  }
+
+
+  @Test
+  fun `impulse pause lifecycle preserves exact price extension terminal status and delete`() = behaviorTest {
+    val (repository, ownerId) = newSubject()
+    val start = 1_800_000_000_000L
+    val unlock = start + 24L * 3_600_000L
+
+    val impulseId = repository.createImpulsePause(
+      userId = ownerId,
+      itemName = "Noise-cancelling headphones",
+      estimatedPrice = 129.99,
+      categoryName = "Tech",
+      reasonOne = "Want",
+      reasonTwo = "Noise",
+      reasonThree = "Focus",
+      coolingHours = 24,
+      startedAtMillis = start,
+      unlockAtMillis = unlock,
+    ).requireSuccess()
+
+    val cooling = withTimeout(10_000) {
+      repository.observeImpulseItems(ownerId).first { snapshot -> snapshot.value.any { it.id == impulseId } }
+    }.value.single { it.id == impulseId }
+    assertEquals(129.99, cooling.estimatedPrice, 0.000001)
+    assertEquals(ImpulseStatus.COOLING, cooling.parsedStatus())
+    assertEquals(unlock, cooling.unlockAtMillis)
+
+    repository.extendImpulseCooling(ownerId, cooling, 12).requireSuccess()
+    val extended = withTimeout(10_000) {
+      repository.observeImpulseItems(ownerId).first { snapshot ->
+        snapshot.value.singleOrNull { it.id == impulseId }?.coolingHours == 36L
+      }
+    }.value.single { it.id == impulseId }
+    assertEquals(unlock + 12L * 3_600_000L, extended.unlockAtMillis)
+
+    repository.resolveImpulseItem(ownerId, impulseId, ImpulseStatus.RESISTED).requireSuccess()
+    withTimeout(10_000) {
+      repository.observeImpulseItems(ownerId).first { snapshot ->
+        snapshot.value.singleOrNull { it.id == impulseId }?.parsedStatus() == ImpulseStatus.RESISTED
+      }
+    }
+
+    repository.deleteImpulseItem(ownerId, impulseId).requireSuccess()
+    withTimeout(10_000) {
+      repository.observeImpulseItems(ownerId).first { snapshot -> snapshot.value.none { it.id == impulseId } }
+    }
+  }
+
+  @Test
+  fun `clearing coach history removes messages without touching ledger records`() = behaviorTest {
+    val (repository, ownerId) = newSubject()
+    repository.addCoachMessage(ownerId, isUser = true, text = "First", sentAtMillis = 1_000L).requireSuccess()
+    repository.addCoachMessage(ownerId, isUser = false, text = "Second", sentAtMillis = 2_000L).requireSuccess()
+    val transactionId = repository.addTransaction(
+      userId = ownerId,
+      title = "Groceries",
+      amount = 20.0,
+      categoryId = "food",
+      categoryName = "Food",
+      moodTag = MoodTag.ESSENTIAL,
+      note = null,
+    ).requireSuccess()
+    withTimeout(10_000) {
+      repository.observeCoachMessages(ownerId).first { snapshot -> snapshot.entries.size == 2 }
+    }
+
+    repository.clearCoachMessages(ownerId).requireSuccess()
+
+    withTimeout(10_000) {
+      repository.observeCoachMessages(ownerId).first { snapshot -> snapshot.entries.isEmpty() }
+    }
+    withTimeout(10_000) {
+      repository.observeTransactions(ownerId).first { snapshot -> snapshot.value.any { it.id == transactionId } }
     }
   }
 

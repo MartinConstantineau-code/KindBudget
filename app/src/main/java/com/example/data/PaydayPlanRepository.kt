@@ -20,14 +20,24 @@ import java.util.UUID
 data class SavedPaydayPlan(val plan: PaydayPlan, val revision: Long, val editToken: String)
 data class PaydayPlanState(val saved: SavedPaydayPlan?, val serverConfirmed: Boolean)
 
+interface PaydayPlanStore {
+    fun observe(): Flow<PaydayPlanState>
+    suspend fun save(plan: PaydayPlan, expectedToken: String?)
+    suspend fun delete(expectedToken: String)
+}
+
 /** One private, owner-scoped planning document. It never writes financial activity or profile data. */
-class PaydayPlanRepository(context: Context, private val userId: String) {
-    private val db = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
+class PaydayPlanRepository(
+    context: Context,
+    private val userId: String,
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id)),
+) : PaydayPlanStore {
     private fun doc() = db.collection("users").document(
-        userId.also { check(FirebaseAuth.getInstance().currentUser?.uid == it) }
+        userId.also { check(auth.currentUser?.uid == it) }
     ).collection("paydayPlans").document("current")
 
-    fun observe(): Flow<PaydayPlanState> = flow {
+    override fun observe(): Flow<PaydayPlanState> = flow {
         emitAll(doc().snapshots(MetadataChanges.INCLUDE).map { snapshot ->
             val saved = if (!snapshot.exists()) null else SavedPaydayPlan(
                 PaydayPlan(
@@ -43,7 +53,7 @@ class PaydayPlanRepository(context: Context, private val userId: String) {
         })
     }
 
-    suspend fun save(plan: PaydayPlan, expectedToken: String?) {
+    override suspend fun save(plan: PaydayPlan, expectedToken: String?) {
         val ref = doc()
         val newToken = UUID.randomUUID().toString().replace("-", "")
         withTimeout(15_000) {
@@ -66,7 +76,7 @@ class PaydayPlanRepository(context: Context, private val userId: String) {
         }
     }
 
-    suspend fun delete(expectedToken: String) {
+    override suspend fun delete(expectedToken: String) {
         val ref = doc()
         withTimeout(15_000) {
             db.runTransaction { tx ->

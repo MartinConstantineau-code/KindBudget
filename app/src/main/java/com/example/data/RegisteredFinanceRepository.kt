@@ -22,12 +22,26 @@ data class RegisteredFinanceState(
     val serverConfirmed: Boolean
 )
 
+interface RegisteredFinanceStore {
+    fun observe(): Flow<RegisteredFinanceState>
+    suspend fun addAccount(name: String, type: CanadianAccountType)
+    suspend fun addEntry(account: RegisteredAccount, kind: RegisteredEntryKind, cents: Long, date: LocalDate)
+    suspend fun saveRoom(type: CanadianAccountType, cents: Long, asOf: LocalDate)
+    suspend fun clearRoom(type: CanadianAccountType)
+    suspend fun deleteEntry(entry: RegisteredEntry)
+    suspend fun deleteAccount(id: String)
+}
+
 /** A single owner-scoped stream keeps entries and their room checks in the same snapshot.
  * These records are not included in AI requests or everyday cash-flow totals. */
-class RegisteredFinanceRepository(context: Context, private val userId: String) {
-    private val db = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
+class RegisteredFinanceRepository(
+    context: Context,
+    private val userId: String,
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id)),
+) : RegisteredFinanceStore {
     private fun collection() = db.collection("users").document(
-        userId.also { check(FirebaseAuth.getInstance().currentUser?.uid == it) }
+        userId.also { check(auth.currentUser?.uid == it) }
     ).collection("registeredFinance")
 
     private fun type(value: String?) = CanadianAccountType.valueOf(requireNotNull(value)).also {
@@ -36,7 +50,7 @@ class RegisteredFinanceRepository(context: Context, private val userId: String) 
     private fun date(value: String?) = LocalDate.parse(requireNotNull(value))
     private fun roomId(type: CanadianAccountType) = "room_${type.name}"
 
-    fun observe(): Flow<RegisteredFinanceState> = flow {
+    override fun observe(): Flow<RegisteredFinanceState> = flow {
         emitAll(collection().snapshots(MetadataChanges.INCLUDE).map { snapshot ->
             val accounts = mutableListOf<RegisteredAccount>()
             val entries = mutableListOf<RegisteredEntry>()
@@ -57,13 +71,13 @@ class RegisteredFinanceRepository(context: Context, private val userId: String) 
         })
     }
 
-    suspend fun addAccount(name: String, type: CanadianAccountType) {
+    override suspend fun addAccount(name: String, type: CanadianAccountType) {
         require(name.isNotBlank() && name.length <= 60 && type in trackedRegisteredTypes)
         val ref = collection().document()
         withTimeout(15_000) { ref.set(mapOf("recordType" to "account", "name" to name.trim(), "type" to type.name)).await() }
     }
 
-    suspend fun addEntry(account: RegisteredAccount, kind: RegisteredEntryKind, cents: Long, date: LocalDate) {
+    override suspend fun addEntry(account: RegisteredAccount, kind: RegisteredEntryKind, cents: Long, date: LocalDate) {
         require(kind.validFor(account.type) && cents in 1..MAX_REGISTERED_CENTS && date <= LocalDate.now() && date.year in 1957..9999)
         val records = collection()
         val ref = records.document()
@@ -81,18 +95,18 @@ class RegisteredFinanceRepository(context: Context, private val userId: String) 
         }
     }
 
-    suspend fun saveRoom(type: CanadianAccountType, cents: Long, asOf: LocalDate) {
+    override suspend fun saveRoom(type: CanadianAccountType, cents: Long, asOf: LocalDate) {
         require(type in trackedRegisteredTypes && cents in 0..MAX_REGISTERED_CENTS && asOf.year == LocalDate.now().year && asOf <= LocalDate.now())
         withTimeout(15_000) {
             collection().document(roomId(type)).set(mapOf("recordType" to "room", "type" to type.name, "amountCents" to cents, "asOf" to asOf.toString())).await()
         }
     }
 
-    suspend fun clearRoom(type: CanadianAccountType) {
+    override suspend fun clearRoom(type: CanadianAccountType) {
         withTimeout(15_000) { collection().document(roomId(type)).delete().await() }
     }
 
-    suspend fun deleteEntry(entry: RegisteredEntry) {
+    override suspend fun deleteEntry(entry: RegisteredEntry) {
         val records = collection()
         val roomRef = records.document(roomId(entry.type))
         // Any deletion can invalidate a user's previously confirmed amount.
@@ -104,7 +118,7 @@ class RegisteredFinanceRepository(context: Context, private val userId: String) 
         }
     }
 
-    suspend fun deleteAccount(id: String) {
+    override suspend fun deleteAccount(id: String) {
         withTimeout(15_000) { collection().document(id).delete().await() }
     }
 }

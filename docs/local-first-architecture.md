@@ -83,10 +83,17 @@ and migration phases. `KindBudgetCoreRepositoryBehaviorTest` now runs the same d
 behavior suite against both backends: profile/preferences, exact budget transfer and
 failure atomicity, transaction lifecycle, cash-account balance updates, recurring-rule
 occurrence idempotency, savings reversal, debt-payment reversal, coach confirmation
-undo/redo, bill-handling idempotency, and clean-slate reset behavior. The Firestore half
-is emulator-backed through `npm run test:shared-repository`. Broader impulse-history,
-coach clear-history, payday-plan, forecast-event, and registered-finance behavior still
-need shared coverage before the remaining personal-finance modules migrate.
+undo/redo, bill-handling idempotency, impulse-pause lifecycle and deletion, coach-history
+clearing without ledger loss, and clean-slate reset behavior. The Firestore half is
+emulator-backed through `npm run test:shared-repository`.
+`PersonalFinanceRepositoryBehaviorTest` also runs payday-plan compare-write token/deletion
+semantics, forecast-event compare-write/review/ordering/deletion semantics, and atomic
+registered-finance room invalidation against both backends. Production module repositories
+now expose injectable store interfaces so those emulator tests use the production
+Firestore path, and matching Room implementations exist. Those local module repositories
+are not yet wired into production account selection or UI. Smart Drop, cash-account UI,
+recurring-rule UI, and the remaining phase-3 surfaces still need migration or explicit
+local degradation.
 
 ### Phase 3 — personal finance modules
 
