@@ -1,7 +1,13 @@
 package com.example
 
+import com.example.data.CashAccount
+import com.example.data.CoachActionType
+import com.example.data.CoachConfirmation
+import com.example.data.CoachTarget
 import com.example.data.KindBudgetCoreRepository
 import com.example.data.MoodTag
+import com.example.data.RecurringRule
+import com.example.data.TransactionEntryType
 import com.example.finance.BudgetMoney
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -24,6 +30,11 @@ abstract class KindBudgetCoreRepositoryBehaviorTest {
   )
 
   protected abstract suspend fun newSubject(): RepositorySubject
+
+  protected abstract suspend fun seedCashAccount(ownerId: String, accountId: String, balance: Double)
+  protected abstract suspend fun cashAccount(ownerId: String, accountId: String): CashAccount?
+  protected abstract suspend fun seedRecurringRule(ownerId: String, ruleId: String, accountId: String)
+  protected abstract suspend fun recurringRule(ownerId: String, ruleId: String): RecurringRule?
 
   protected fun behaviorTest(block: suspend () -> Unit): Unit = runBlocking { block() }
 
@@ -246,6 +257,195 @@ abstract class KindBudgetCoreRepositoryBehaviorTest {
     }.value.filter { it.title == "Internet" }
     assertEquals(1, transactions.size)
     assertEquals(65.49, transactions.single().amount, 0.000001)
+  }
+
+
+  @Test
+  fun `transaction add update and delete preserve exact cash account balance`() = behaviorTest {
+    val (repository, ownerId) = newSubject()
+    seedCashAccount(ownerId, "acct", 200.0)
+
+    val transactionId = repository.addTransaction(
+      userId = ownerId,
+      title = "Groceries",
+      amount = 25.25,
+      categoryId = "food",
+      categoryName = "Food",
+      moodTag = MoodTag.ESSENTIAL,
+      note = null,
+      occurredAtMillis = 1_700_000_000_000L,
+      accountId = "acct",
+    ).requireSuccess()
+    assertEquals(174.75, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+
+    repository.updateTransaction(
+      userId = ownerId,
+      transactionId = transactionId,
+      title = "Groceries",
+      amount = 30.25,
+      categoryId = "food",
+      categoryName = "Food",
+      moodTag = MoodTag.ESSENTIAL,
+      note = null,
+    ).requireSuccess()
+    assertEquals(169.75, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+
+    repository.deleteTransaction(ownerId, transactionId).requireSuccess()
+    assertEquals(200.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+    withTimeout(10_000) {
+      repository.observeTransactions(ownerId).first { snapshot -> snapshot.value.none { it.id == transactionId } }
+    }
+  }
+
+  @Test
+  fun `recurring transaction marks exact schedule once and repeat period fails atomically`() = behaviorTest {
+    val (repository, ownerId) = newSubject()
+    seedCashAccount(ownerId, "acct", 500.0)
+    seedRecurringRule(ownerId, "rule", "acct")
+
+    val transactionId = repository.addTransaction(
+      userId = ownerId,
+      title = "Paycheque",
+      amount = 1000.0,
+      categoryId = "income",
+      categoryName = "Income",
+      moodTag = MoodTag.PLANNED,
+      note = null,
+      occurredAtMillis = 1_700_000_000_000L,
+      entryType = TransactionEntryType.INCOME,
+      accountId = "acct",
+      recurringRuleId = "rule",
+      recurringPeriodKey = "2026-12-15",
+      recurringNextDueAtMillis = 1_800_000_000_000L,
+      recurringExpectedDueAtMillis = 1_700_000_000_000L,
+    ).requireSuccess()
+
+    assertEquals(1500.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+    val updatedRule = recurringRule(ownerId, "rule")!!
+    assertEquals("2026-12-15", updatedRule.lastLoggedPeriodKey)
+    assertEquals(1_800_000_000_000L, updatedRule.nextDueAtMillis)
+
+    val repeat = repository.addTransaction(
+      userId = ownerId,
+      title = "Paycheque",
+      amount = 1000.0,
+      categoryId = "income",
+      categoryName = "Income",
+      moodTag = MoodTag.PLANNED,
+      note = null,
+      occurredAtMillis = 1_700_000_100_000L,
+      entryType = TransactionEntryType.INCOME,
+      accountId = "acct",
+      recurringRuleId = "rule",
+      recurringPeriodKey = "2026-12-15",
+      recurringNextDueAtMillis = 1_800_000_000_000L,
+      recurringExpectedDueAtMillis = 1_800_000_000_000L,
+    )
+    assertTrue(repeat.isFailure)
+    assertEquals(1500.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+    withTimeout(10_000) {
+      repository.observeTransactions(ownerId).first { snapshot ->
+        snapshot.value.count { it.id == transactionId } == 1
+      }
+    }
+    val unchangedRule = recurringRule(ownerId, "rule")!!
+    assertEquals("2026-12-15", unchangedRule.lastLoggedPeriodKey)
+    assertEquals(1_800_000_000_000L, unchangedRule.nextDueAtMillis)
+  }
+
+  @Test
+  fun `coach spend confirmation consumes card once and undo restores exact ledger state`() = behaviorTest {
+    val (repository, ownerId) = newSubject()
+    repository.ensureUserProfile(ownerId, "Martin").requireSuccess()
+    val budgetId = repository.addBudgetCategory(ownerId, "Food", "groceries", "sage", 300.0).requireSuccess()
+    val messageId = repository.addCoachMessage(
+      userId = ownerId,
+      isUser = false,
+      text = "I can log lunch",
+      actionType = CoachActionType.LOG_SPEND,
+      actionTitle = "Lunch",
+      actionAmount = 14.50,
+      actionCategory = "Food",
+      sentAtMillis = 10_000L,
+      messageId = "msg1",
+    ).requireSuccess()
+    val confirmation = CoachConfirmation(
+      messageId = messageId,
+      type = CoachActionType.LOG_SPEND,
+      title = "Lunch",
+      amountCents = 1450L,
+      proposedCategory = "Food",
+      target = CoachTarget(budgetId, "Food"),
+    )
+
+    val receipt = repository.confirmCoachAction(ownerId, confirmation).requireSuccess()
+    assertTrue(repository.confirmCoachAction(ownerId, confirmation).isFailure)
+    withTimeout(10_000) {
+      repository.observeTransactions(ownerId).first { snapshot ->
+        snapshot.value.any { it.id == receipt.id && it.amountCents() == 1450L }
+      }
+    }
+    withTimeout(10_000) {
+      repository.observeCoachMessages(ownerId).first { snapshot -> snapshot.entries.singleOrNull()?.actionExecuted == true }
+    }
+    withTimeout(10_000) {
+      repository.observeUserProfile(ownerId).first { snapshot -> snapshot.value?.sparkTokens == 40L }
+    }
+
+    repository.reverseCoachAction(ownerId, confirmation, receipt, undo = true).requireSuccess()
+    withTimeout(10_000) {
+      repository.observeTransactions(ownerId).first { snapshot -> snapshot.value.none { it.id == receipt.id } }
+    }
+    repository.reverseCoachAction(ownerId, confirmation, receipt, undo = false).requireSuccess()
+    withTimeout(10_000) {
+      repository.observeTransactions(ownerId).first { snapshot -> snapshot.value.any { it.id == receipt.id } }
+    }
+  }
+
+  @Test
+  fun `reset clears financial records but preserves budgets profile and account shells`() = behaviorTest {
+    val (repository, ownerId) = newSubject()
+    repository.ensureUserProfile(ownerId, "Martin").requireSuccess()
+    seedCashAccount(ownerId, "acct", 200.0)
+    seedRecurringRule(ownerId, "rule", "acct")
+    repository.addBudgetCategory(ownerId, "Food", "groceries", "sage", 300.0).requireSuccess()
+    repository.addSavingsGoal(ownerId, "Emergency", "savings", 1000.0, 200.0).requireSuccess()
+    val transactionId = repository.addTransaction(
+      userId = ownerId,
+      title = "Groceries",
+      amount = 25.0,
+      categoryId = "food",
+      categoryName = "Food",
+      moodTag = MoodTag.ESSENTIAL,
+      note = null,
+      accountId = "acct",
+    ).requireSuccess()
+    withTimeout(10_000) {
+      repository.observeTransactions(ownerId).first { snapshot -> snapshot.value.any { it.id == transactionId } }
+    }
+
+    repository.resetAllFinancialNumbers(ownerId, 123_000L, newBaselineBudget = 2500.0).requireSuccess()
+
+    withTimeout(10_000) {
+      repository.observeTransactions(ownerId).first { snapshot -> snapshot.value.none { it.id == transactionId } }
+    }
+    withTimeout(10_000) {
+      repository.observeBudgets(ownerId).first { snapshot -> snapshot.value.isNotEmpty() }
+    }
+    withTimeout(10_000) {
+      repository.observeSavingsGoals(ownerId).first { snapshot ->
+        snapshot.value.singleOrNull()?.currentAmountCents() == 0L
+      }
+    }
+    val account = cashAccount(ownerId, "acct")!!
+    assertEquals(0.0, account.balance, 0.000001)
+    assertEquals(123_000L, account.lastReconciledAtMillis)
+    assertTrue(recurringRule(ownerId, "rule") == null)
+    withTimeout(10_000) {
+      repository.observeUserProfile(ownerId).first { snapshot ->
+        snapshot.value?.monthlyIncome == 2500.0 && snapshot.value.freshStartMillis == 123_000L
+      }
+    }
   }
 
 }
