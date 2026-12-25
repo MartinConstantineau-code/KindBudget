@@ -30,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,7 +62,9 @@ import com.example.ui.theme.LocalKindBudgetColors
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
-    modifier: Modifier = Modifier
+    onUseDevice: () -> Unit,
+    modifier: Modifier = Modifier,
+    autoSignInEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -70,7 +74,11 @@ fun AuthScreen(
     var isCheckingAutoSignIn by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(autoSignInEnabled) {
+        if (!autoSignInEnabled) {
+            isCheckingAutoSignIn = false
+            return@LaunchedEffect
+        }
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -212,6 +220,36 @@ fun AuthScreen(
             }
 
             Button(
+                onClick = onUseDevice,
+                enabled = !isLoading,
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .testTag("use_on_device_button")
+            ) {
+                Text(
+                    text = stringResource(R.string.auth_use_on_device),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = stringResource(R.string.auth_use_on_device_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            OutlinedButton(
                 onClick = {
                     errorMessage = null
                     isLoading = true
@@ -234,10 +272,6 @@ fun AuthScreen(
                 },
                 enabled = !isLoading && !isCheckingAutoSignIn,
                 shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
@@ -246,7 +280,7 @@ fun AuthScreen(
                 if (isLoading || isCheckingAutoSignIn) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         strokeWidth = 2.5.dp
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -271,7 +305,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Your budgets, goals, and impulse wins stay safely synced to your private account.",
+                text = stringResource(R.string.auth_google_sync_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

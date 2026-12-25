@@ -154,7 +154,9 @@ fun RewardsVaultScreen(
     onToggleRewardFeedback: (Boolean) -> Unit = {},
     initialSection: String = "appearance",
     onResetMonthlyEstimate: () -> Unit = {},
-    onOpenFinanceBackup: () -> Unit = {}
+    onOpenFinanceBackup: () -> Unit = {},
+    financeBackupAvailable: Boolean = true,
+    localAccountMode: Boolean = false
 ) {
     BackHandler(onBack = onBack)
 
@@ -1083,10 +1085,12 @@ fun RewardsVaultScreen(
                     }
                 }
 
-                item {
-                    OutlinedButton(onClick = onOpenFinanceBackup,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Text(stringResource(R.string.backup_title))
+                if (financeBackupAvailable) {
+                    item {
+                        OutlinedButton(onClick = onOpenFinanceBackup,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            Text(stringResource(R.string.backup_title))
+                        }
                     }
                 }
 
@@ -1107,7 +1111,7 @@ fun RewardsVaultScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.ui_sign_out))
+                        Text(stringResource(if (localAccountMode) R.string.account_choose else R.string.ui_sign_out))
                     }
                 }
             }

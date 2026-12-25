@@ -16,11 +16,31 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+interface RecurringRuleStore {
+    fun observeRules(userId: String): Flow<List<RecurringRule>>
+    fun observeRulesSnapshot(userId: String): Flow<FinancialSnapshot<List<RecurringRule>>>
+    suspend fun getRulesOnce(userId: String): List<RecurringRule>
+    suspend fun addRule(
+        title: String,
+        amount: Double,
+        entryType: TransactionEntryType,
+        categoryId: String,
+        categoryName: String,
+        accountId: String,
+        cadence: RecurringCadence,
+        nextDueAtMillis: Long,
+        autoLogEnabled: Boolean = false
+    ): String
+    suspend fun skipNextOccurrence(ruleId: String, nextDueAtMillis: Long)
+    suspend fun setAutoLogEnabled(ruleId: String, enabled: Boolean)
+    suspend fun deleteRule(ruleId: String)
+}
+
 /**
  * Standalone Firestore repository for scheduled auto-logging recurring bills and paychecks
  * under `/users/{userId}/recurringRules/{ruleId}`.
  */
-class RecurringRuleRepository(private val db: FirebaseFirestore) {
+class RecurringRuleRepository(private val db: FirebaseFirestore) : RecurringRuleStore {
 
     private fun requireUserId(): String =
         Firebase.auth.currentUser?.uid
@@ -29,9 +49,9 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
     private fun rulesCollection(userId: String) =
         db.collection("users").document(userId).collection("recurringRules")
 
-    fun observeRules(userId: String): Flow<List<RecurringRule>> = observeRulesSnapshot(userId).map { it.value }
+    override fun observeRules(userId: String): Flow<List<RecurringRule>> = observeRulesSnapshot(userId).map { it.value }
 
-    fun observeRulesSnapshot(userId: String): Flow<FinancialSnapshot<List<RecurringRule>>> =
+    override fun observeRulesSnapshot(userId: String): Flow<FinancialSnapshot<List<RecurringRule>>> =
         rulesCollection(userId)
             .orderBy("nextDueAtMillis", Query.Direction.ASCENDING)
             .snapshots(MetadataChanges.INCLUDE)
@@ -48,7 +68,7 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
 
 
     /** One-shot rules read for background auto-log workers; unlike the UI stream, errors are not hidden. */
-    suspend fun getRulesOnce(userId: String): List<RecurringRule> {
+    override suspend fun getRulesOnce(userId: String): List<RecurringRule> {
         requireUserId()
         require(requireUserId() == userId)
         return rulesCollection(userId).get(com.google.firebase.firestore.Source.SERVER).await().documents.mapNotNull { doc ->
@@ -56,7 +76,7 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun addRule(
+    override suspend fun addRule(
         title: String,
         amount: Double,
         entryType: TransactionEntryType,
@@ -65,7 +85,7 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
         accountId: String,
         cadence: RecurringCadence,
         nextDueAtMillis: Long,
-        autoLogEnabled: Boolean = false
+        autoLogEnabled: Boolean
     ): String {
         val uid = requireUserId()
         val cleanTitle = title.trim().take(80)
@@ -100,7 +120,7 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun skipNextOccurrence(ruleId: String, nextDueAtMillis: Long) {
+    override suspend fun skipNextOccurrence(ruleId: String, nextDueAtMillis: Long) {
         val uid = requireUserId()
         try {
             rulesCollection(uid).document(ruleId).update(
@@ -114,7 +134,7 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun setAutoLogEnabled(ruleId: String, enabled: Boolean) {
+    override suspend fun setAutoLogEnabled(ruleId: String, enabled: Boolean) {
         val uid = requireUserId()
         try {
             rulesCollection(uid).document(ruleId).update(
@@ -128,7 +148,7 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun deleteRule(ruleId: String) {
+    override suspend fun deleteRule(ruleId: String) {
         val uid = requireUserId()
         try {
             rulesCollection(uid).document(ruleId).delete().await()

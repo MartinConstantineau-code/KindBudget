@@ -106,6 +106,10 @@
     <string name="personal_tab_log">Journal</string>
     <string name="personal_tab_budgets">Budgets</string>
     <string name="personal_tab_insights">Analyses</string>
+  <string name="auth_use_on_device">Utiliser sur cet appareil</string>
+  <string name="auth_use_on_device_body">Commencez sans compte. Votre registre reste privé sur cet appareil.</string>
+  <string name="auth_google_sync_body">La connexion Google conserve une copie infonuagique synchronisée dans votre compte privé.</string>
+  <string name="account_choose">Choisir le compte</string>
   <string name="firebase_setup_missing_title">Configuration Firebase requise</string>
   <string name="firebase_setup_missing_body">KindBudget a besoin d’une configuration Firebase d’essai avant la connexion. Copiez app/google-services.json.example, remplissez-le avec votre projet d’essai, puis recompilez.</string>
   <string name="home_payday_today">Jour de paie</string>

@@ -15,6 +15,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDate
 
+// `serverConfirmed` means the authoritative backend confirmed the write; for a local owner, Room is that backend.
 data class RegisteredFinanceState(
     val accounts: List<RegisteredAccount>,
     val entries: List<RegisteredEntry>,

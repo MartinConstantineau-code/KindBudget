@@ -32,8 +32,8 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.CurrentAccountOwner
 import com.example.ai.OnDeviceReceiptOcr
-import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,7 +76,7 @@ class ScreenGlanceService : Service() {
     private var sessionUserId: String? = null
 
     private fun currentSession(): Boolean = sessionUserId != null &&
-        FirebaseAuth.getInstance().currentUser?.uid == sessionUserId &&
+        CurrentAccountOwner.currentOwnerId(this) == sessionUserId &&
         ScreenGlanceStateHolder.isLiveSession(liveToken)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -93,7 +93,7 @@ class ScreenGlanceService : Service() {
                 }
                 val requestedUser = intent.getStringExtra(EXTRA_OWNER_UID)
                 if (resultCode == Activity.RESULT_OK && resultData != null && requestedUser != null &&
-                    requestedUser == FirebaseAuth.getInstance().currentUser?.uid) {
+                    requestedUser == CurrentAccountOwner.currentOwnerId(this)) {
                     startProjectionSession(resultCode, resultData, requestedUser)
                 } else {
                     ScreenGlanceStateHolder.setStatusNotice(getString(R.string.coach_screen_start_failed))
@@ -539,7 +539,7 @@ class ScreenGlanceService : Service() {
 
         fun start(context: Context, resultCode: Int, resultData: Intent) {
             check(notificationsAvailable(context)) { "Screen sharing requires notifications." }
-            val owner = checkNotNull(FirebaseAuth.getInstance().currentUser?.uid) { "Sign in before starting Screen Glance." }
+            val owner = checkNotNull(CurrentAccountOwner.currentOwnerId(context)) { "Choose an account before starting Screen Glance." }
             val intent = Intent(context, ScreenGlanceService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_OWNER_UID, owner)

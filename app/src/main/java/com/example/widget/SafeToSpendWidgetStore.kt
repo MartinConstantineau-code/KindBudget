@@ -7,7 +7,7 @@ import android.os.Build
 import androidx.core.content.edit
 import com.example.R
 import com.example.finance.CanadianLocale
-import com.google.firebase.auth.FirebaseAuth
+import com.example.data.local.CurrentAccountOwner
 import java.time.Instant
 import java.time.ZoneId
 
@@ -21,7 +21,7 @@ object SafeToSpendWidgetStore {
                remainingThisMonth: Double, daysLeftInMonth: Int,
                nowMillis: Long = System.currentTimeMillis()) {
         if (!safeToSpendToday.isFinite() || !remainingThisMonth.isFinite() ||
-            userId != signedInUid()) {
+            userId != currentOwner(context)) {
             clear(context)
             return
         }
@@ -39,7 +39,7 @@ object SafeToSpendWidgetStore {
         SafeToSpendWidgetProvider.refreshAll(context)
     }
 
-    private fun signedInUid(): String? = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+    private fun currentOwner(context: Context): String? = CurrentAccountOwner.currentOwnerId(context)
 
     internal fun isFresh(owner: String?, current: String?, at: Long, now: Long): Boolean {
         if (owner.isNullOrBlank() || owner != current || at <= 0 || at > now || now - at >= MAX_AGE_MILLIS) return false
@@ -50,7 +50,7 @@ object SafeToSpendWidgetStore {
     fun read(context: Context): SafeToSpendWidgetSnapshot {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val at = prefs.getLong("confirmedAt", 0L)
-        if (!isFresh(prefs.getString("owner", null), signedInUid(), at, System.currentTimeMillis())) {
+        if (!isFresh(prefs.getString("owner", null), currentOwner(context), at, System.currentTimeMillis())) {
             return SafeToSpendWidgetSnapshot("—", context.getString(R.string.widget_default_subtitle))
         }
         val amount = prefs.getString("safe_amount", null)

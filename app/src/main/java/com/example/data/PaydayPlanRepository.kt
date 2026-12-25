@@ -18,6 +18,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 data class SavedPaydayPlan(val plan: PaydayPlan, val revision: Long, val editToken: String)
+// `serverConfirmed` means the authoritative backend confirmed the write; for a local owner, Room is that backend.
 data class PaydayPlanState(val saved: SavedPaydayPlan?, val serverConfirmed: Boolean)
 
 interface PaydayPlanStore {

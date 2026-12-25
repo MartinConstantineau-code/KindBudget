@@ -29,9 +29,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.FinancialSyncStatus
-import com.example.data.PaydayPlanRepository
+import com.example.data.PersonalFinanceStoreFactory
 import com.example.data.PaydayPlanState
-import com.example.data.RegisteredFinanceRepository
 import com.example.data.RegisteredFinanceState
 import com.example.finance.*
 import com.example.ui.KindBudgetUiState
@@ -57,8 +56,8 @@ fun PaydayPlanScreen(state: KindBudgetUiState.Ready, onBack: () -> Unit, modifie
     val userId = state.profile.userId
     val today = com.example.finance.PersonalCashPlan.date(state.asOfMillis)
     val context = LocalContext.current
-    val repository = remember(context, userId) { PaydayPlanRepository(context, userId) }
-    val registeredRepository = remember(context, userId) { RegisteredFinanceRepository(context, userId) }
+    val repository = remember(context, userId) { PersonalFinanceStoreFactory.payday(context, userId) }
+    val registeredRepository = remember(context, userId) { PersonalFinanceStoreFactory.registered(context, userId) }
     val scope = rememberCoroutineScope()
     var remote by remember(userId) { mutableStateOf<PaydayPlanState?>(null) }
     var registered by remember(userId) { mutableStateOf<RegisteredFinanceState?>(null) }

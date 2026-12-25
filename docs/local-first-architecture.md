@@ -76,12 +76,9 @@ and production call sites depend on that contract. Mixed upsert/delete financial
 use Room transactions locally, and committed writes carry outbox rows.
 `FinancialSnapshot.pendingWrites` remains false for locally committed data because it
 confirms local persistence rather than cloud upload; `observePendingSyncCount` is the
-local-only signal future sync UI can use. Cash-account and recurring-rule payloads exist
-only so those core invariants can be preserved; their user-facing module repositories
-still belong to phase 3. The production UI remains on Firestore until the account-entry
-and migration phases. `KindBudgetCoreRepositoryBehaviorTest` now runs the same domain
-behavior suite against both backends: profile/preferences, exact budget transfer and
-failure atomicity, transaction lifecycle, cash-account balance updates, recurring-rule
+local-only signal future sync UI can use. `KindBudgetCoreRepositoryBehaviorTest` runs the
+same domain behavior suite against both backends: profile/preferences, exact budget transfer
+and failure atomicity, transaction lifecycle, cash-account balance updates, recurring-rule
 occurrence idempotency, savings reversal, debt-payment reversal, coach confirmation
 undo/redo, bill-handling idempotency, impulse-pause lifecycle and deletion, coach-history
 clearing without ledger loss, and clean-slate reset behavior. The Firestore half is
@@ -89,11 +86,25 @@ emulator-backed through `npm run test:shared-repository`.
 `PersonalFinanceRepositoryBehaviorTest` also runs payday-plan compare-write token/deletion
 semantics, forecast-event compare-write/review/ordering/deletion semantics, and atomic
 registered-finance room invalidation against both backends. Production module repositories
-now expose injectable store interfaces so those emulator tests use the production
-Firestore path, and matching Room implementations exist. Those local module repositories
-are not yet wired into production account selection or UI. Smart Drop, cash-account UI,
-recurring-rule UI, and the remaining phase-3 surfaces still need migration or explicit
-local degradation.
+expose injectable store interfaces so those emulator tests use the production Firestore
+path, and matching Room implementations exist.
+
+Signed-out users can now choose “Use on this device.” That path creates/reuses the stable
+local owner and wires the production UI to the Room-backed core ledger, cash accounts,
+recurring rules, payday plans, forecast events, and registered finance. The same owner is
+accepted by home-screen widget freshness checks, gentle reminders, recurring auto-log
+restore/processing, and Screen Glance session validation. If Firebase configuration is
+missing, the app enters the local owner path instead of blocking startup. Google sign-in
+remains a separate cloud owner; linking, counted import, and cross-device migration are
+still future phase-4/5 work and must never merge the two owners silently. When a local
+owner opens the explicit account chooser, automatic Google restoration is disabled there
+so that simply opening the chooser cannot silently switch owners.
+
+The encrypted backup/restore screen is deliberately hidden in local-owner mode because the
+existing implementation is Firestore-first. Smart Drop's individual core writes use the
+local repository, but a single atomic cross-record Smart Drop batch receipt is still not
+implemented on either backend. Those are explicit degradation boundaries, not silent
+cloud fallbacks.
 
 ### Phase 3 — personal finance modules
 

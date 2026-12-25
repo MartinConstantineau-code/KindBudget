@@ -46,8 +46,7 @@ import org.json.JSONObject
  * Local system-of-record implementation of KindBudget's core repository behavior.
  *
  * This mirrors the Firestore repository's validation and multi-record invariants while keeping
- * every committed write in [LocalFinanceStore]'s same-transaction document+outbox format. It is
- * intentionally not wired into the production UI until the account-entry/migration phases land.
+ * every committed write in [LocalFinanceStore]'s same-transaction document+outbox format.
  */
 class LocalKindBudgetRepository(
     private val store: LocalFinanceStore,

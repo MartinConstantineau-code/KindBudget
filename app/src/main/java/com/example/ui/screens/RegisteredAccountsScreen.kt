@@ -32,7 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.WorkflowSheetDialog
 import com.example.R
-import com.example.data.RegisteredFinanceRepository
+import com.example.data.PersonalFinanceStoreFactory
 import com.example.data.RegisteredFinanceState
 import com.example.finance.*
 import kotlinx.coroutines.CancellationException
@@ -43,7 +43,7 @@ import java.time.LocalDate
 @Composable
 fun RegisteredAccountsScreen(userId: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val repository = remember(userId, context) { RegisteredFinanceRepository(context, userId) }
+    val repository = remember(userId, context) { PersonalFinanceStoreFactory.registered(context, userId) }
     var data by remember(userId) { mutableStateOf<RegisteredFinanceState?>(null) }
     var error by remember(userId) { mutableStateOf(false) }
     var retry by remember(userId) { mutableIntStateOf(0) }

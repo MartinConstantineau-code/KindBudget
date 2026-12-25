@@ -117,14 +117,18 @@ import com.example.data.CashAccountRepository
 import com.example.data.HomeQuickPinStore
 import com.example.data.InteracTextParser
 import com.example.data.KindBudgetRepository
-import com.example.data.PaydayPlanRepository
-import com.example.data.ForecastEventRepository
+import com.example.data.PersonalFinanceStoreFactory
 import com.example.data.ForecastEventsState
 import com.example.finance.PersonalForecast
 import com.example.ui.screens.PersonalForecastScreen
 import com.example.data.MoodTag
 import com.example.data.RecurringRuleRepository
 import com.example.data.ThemeMode
+import com.example.data.local.LocalCashAccountRepository
+import com.example.data.local.LocalFinanceStore
+import com.example.data.local.LocalIdentityStore
+import com.example.data.local.LocalKindBudgetRepository
+import com.example.data.local.LocalRecurringRuleRepository
 import com.example.data.TransactionEntryType
 import com.example.data.computeAccountSummary
 import com.example.ui.KindBudgetUiState
@@ -287,11 +291,18 @@ private fun KindBudgetRoot(
     val rootContext = androidx.compose.ui.platform.LocalContext.current
     val firebaseReady = remember(rootContext) { FirebaseApp.getApps(rootContext).isNotEmpty() }
     var currentUser by remember { mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null) }
+    val localIdentityStore = remember(rootContext) { LocalIdentityStore(rootContext) }
+    var localAccount by remember { mutableStateOf(localIdentityStore.getOrCreateAccount()) }
+    var localEntryEnabled by remember {
+        mutableStateOf(localIdentityStore.isEntryEnabled() || !firebaseReady)
+    }
+    var localEntrySuppressed by remember { mutableStateOf(false) }
 
     DisposableEffect(firebaseReady) {
         if (!firebaseReady) return@DisposableEffect onDispose {}
         val listener = FirebaseAuth.AuthStateListener { auth ->
-            if (auth.currentUser == null || auth.currentUser?.uid != currentUser?.uid) {
+            val previousUid = currentUser?.uid
+            if (previousUid != null && auth.currentUser?.uid != previousUid) {
                 SafeToSpendWidgetStore.clear(rootContext)
                 GentleReminderManager.cancelAll(rootContext)
                 RecurringAutoLogScheduler.cancel(rootContext)
@@ -305,13 +316,10 @@ private fun KindBudgetRoot(
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    if (!firebaseReady) {
-        MissingFirebaseConfigurationScreen()
-        return
-    }
-
     val user = currentUser
-    if (user == null) {
+    val localIdentity = localAccount
+    val localMode = user == null && localEntryEnabled && !localEntrySuppressed
+    if (user == null && !localMode) {
         val lastAppearance = remember(rootContext) { AppearancePreferencesStore(rootContext).loadLastUsed() }
         val systemDark = isSystemInDarkTheme()
         val authDark = when (lastAppearance.themeMode ?: ThemeMode.SYSTEM) {
@@ -332,12 +340,19 @@ private fun KindBudgetRoot(
             hapticsEnabled = lastAppearance.hapticsEnabled ?: true
         ) {
             AuthScreen(
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onUseDevice = {
+                    localIdentityStore.markEntryEnabled()
+                    localEntryEnabled = true
+                    localEntrySuppressed = false
+                    localAccount = localIdentityStore.getOrCreateAccount()
+                },
+                autoSignInEnabled = !localEntrySuppressed
             )
         }
     } else {
-        val uid = user.uid
-        val displayName = user.displayName ?: "Friend"
+        val uid = user?.uid ?: requireNotNull(localIdentity).ownerId
+        val displayName = user?.displayName ?: localIdentity.displayName
         key(uid) {
             KindBudgetAuthenticatedShell(
                 currentUserId = uid,
@@ -347,7 +362,9 @@ private fun KindBudgetRoot(
                 smartDropLaunchTick = smartDropLaunchTick,
                 coachScreenLaunchTick = coachScreenLaunchTick,
                 pendingSharedDrop = pendingSharedDrop,
-                onConsumeSharedDrop = onConsumeSharedDrop
+                onConsumeSharedDrop = onConsumeSharedDrop,
+                isLocalAccount = localMode,
+                onChooseAccount = { localEntrySuppressed = true }
             )
         }
     }
@@ -392,11 +409,18 @@ private fun KindBudgetAuthenticatedShell(
     smartDropLaunchTick: Int,
     coachScreenLaunchTick: Int,
     pendingSharedDrop: PendingSharedDrop?,
-    onConsumeSharedDrop: () -> Unit
+    onConsumeSharedDrop: () -> Unit,
+    isLocalAccount: Boolean,
+    onChooseAccount: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    fun signOutOrChooseAccount() {
+        ScreenGlanceService.stop(context)
+        ScreenGlanceStateHolder.resetAll()
+        if (isLocalAccount) onChooseAccount() else signOutFromGoogle(credentialManager, scope)
+    }
 
     val viewModel: KindBudgetViewModel = viewModel(
         key = currentUserId,
@@ -406,15 +430,27 @@ private fun KindBudgetAuthenticatedShell(
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = if (isLocalAccount) null else FirebaseFirestore.getInstance(databaseId)
                 KindBudgetViewModel(
-                    repository = KindBudgetRepository(db),
+                    repository = if (isLocalAccount) {
+                        LocalKindBudgetRepository(app.applicationContext)
+                    } else {
+                        KindBudgetRepository(checkNotNull(db))
+                    },
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName,
                     smartDropHistoryStore = SmartDropHistoryStore(app.applicationContext),
                     appearanceStore = AppearancePreferencesStore(app.applicationContext),
-                    cashAccountRepository = CashAccountRepository(db),
-                    recurringRuleRepository = RecurringRuleRepository(db),
+                    cashAccountRepository = if (isLocalAccount) {
+                        LocalCashAccountRepository(LocalFinanceStore.get(app.applicationContext), currentUserId)
+                    } else {
+                        db?.let(::CashAccountRepository)
+                    },
+                    recurringRuleRepository = if (isLocalAccount) {
+                        LocalRecurringRuleRepository(LocalFinanceStore.get(app.applicationContext), currentUserId)
+                    } else {
+                        db?.let(::RecurringRuleRepository)
+                    },
                     homeQuickPinStore = HomeQuickPinStore(app.applicationContext),
                     coachContext = app.applicationContext
                 )
@@ -425,7 +461,7 @@ private fun KindBudgetAuthenticatedShell(
     DisposableEffect(currentUserId) {
         onDispose {
             viewModel.invalidateCoachOnUserChange()
-            if (Firebase.auth.currentUser?.uid != currentUserId) {
+            if (!isLocalAccount && Firebase.auth.currentUser?.uid != currentUserId) {
                 ScreenGlanceService.stop(context)
                 ScreenGlanceStateHolder.resetAll()
             }
@@ -468,7 +504,7 @@ private fun KindBudgetAuthenticatedShell(
         confirmedPaydayThrough = null
         if (readyState != null) {
             try {
-                PaydayPlanRepository(context, currentUserId).observe().collect {
+                PersonalFinanceStoreFactory.payday(context, currentUserId).observe().collect {
                     confirmedPaydayThrough = it.saved?.plan?.through?.takeIf { _ -> it.serverConfirmed }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -481,7 +517,7 @@ private fun KindBudgetAuthenticatedShell(
     }
 
     // Forecast writes are isolated from the financial ledger and the home estimate.
-    val forecastRepository = remember(context, currentUserId) { ForecastEventRepository(context, currentUserId) }
+    val forecastRepository = remember(context, currentUserId) { PersonalFinanceStoreFactory.forecast(context, currentUserId) }
     var forecastState by remember(currentUserId) { mutableStateOf<ForecastEventsState?>(null) }
     var forecastError by remember(currentUserId) { mutableStateOf(false) }
     var forecastRetry by remember(currentUserId) { mutableIntStateOf(0) }
@@ -781,10 +817,10 @@ private fun KindBudgetAuthenticatedShell(
                                         Text("Retry Sync", maxLines = 1, softWrap = false)
                                     }
                                     OutlinedButton(
-                                        onClick = { signOutFromGoogle(credentialManager, scope) },
+                                        onClick = { signOutOrChooseAccount() },
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Text("Sign Out", maxLines = 1, softWrap = false)
+                                        Text(stringResource(if (isLocalAccount) R.string.account_choose else R.string.ui_sign_out), maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -828,10 +864,10 @@ private fun KindBudgetAuthenticatedShell(
                                     Text("Retry Sync", maxLines = 1, softWrap = false)
                                 }
                                 OutlinedButton(
-                                    onClick = { signOutFromGoogle(credentialManager, scope) },
+                                    onClick = { signOutOrChooseAccount() },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
-                                    Text("Sign Out", maxLines = 1, softWrap = false)
+                                    Text(stringResource(if (isLocalAccount) R.string.account_choose else R.string.ui_sign_out), maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -913,7 +949,7 @@ private fun KindBudgetAuthenticatedShell(
                                 .statusBarsPadding()
                                 .navigationBarsPadding()
                         )
-                    } else if (showFinanceBackup) {
+                    } else if (showFinanceBackup && !isLocalAccount) {
                         com.example.ui.screens.FinanceBackupScreen(currentUserId, onBack = { showFinanceBackup = false },
                             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding())
                     } else if (showForecast) {
@@ -991,6 +1027,8 @@ private fun KindBudgetAuthenticatedShell(
                             },
                             onOpenFreshStartPayday = { showPaydayPlan = true },
                             onOpenFinanceBackup = { showFinanceBackup = true },
+                            financeBackupAvailable = !isLocalAccount,
+                            localAccountMode = isLocalAccount,
                             onResetMonthlyEstimate = { showFreshStartSheet = true },
                             onReopenSetupWizard = {
                                 showRewardsVault = false
@@ -1005,7 +1043,7 @@ private fun KindBudgetAuthenticatedShell(
                                 showRewardsVault = false
                                 ScreenGlanceService.stop(context)
                                 ScreenGlanceStateHolder.resetAll()
-                                signOutFromGoogle(credentialManager, scope)
+                                signOutOrChooseAccount()
                             }
                         )
                     } else if (showImpulseShield) {

@@ -9,12 +9,15 @@ import com.example.data.KindBudgetCoreRepository
 import com.example.data.KindBudgetRepository
 import com.example.data.MoodTag
 import com.example.data.RecurringRuleRepository
+import com.example.data.local.CurrentAccountOwner
+import com.example.data.local.LocalFinanceStore
+import com.example.data.local.LocalKindBudgetRepository
+import com.example.data.local.LocalRecurringRuleRepository
 import com.example.data.advanceNextDueMillis
 import com.example.data.findDueAutoLogRules
 import com.example.data.recurrenceAnchorDay
 import com.example.data.recurringCadenceShortLabel
 import com.example.data.recurringPeriodKey
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,15 +44,24 @@ class RecurringAutoLogReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val uid = waitForSignedInUser()
+                val uid = waitForAccountOwner(context.applicationContext)
                 if (uid == null) {
                     RecurringAutoLogScheduler.restoreAfterReboot(context.applicationContext)
                     return@launch
                 }
                 if (uid != expectedOwner) return@launch
-                val db = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
-                val rulesRepository = RecurringRuleRepository(db)
-                val repository: KindBudgetCoreRepository = KindBudgetRepository(db)
+                val localMode = uid.matches(Regex("local_[a-f0-9]{32}"))
+                val db = if (localMode) null else FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
+                val rulesRepository = if (localMode) {
+                    LocalRecurringRuleRepository(LocalFinanceStore.get(context.applicationContext), uid)
+                } else {
+                    RecurringRuleRepository(checkNotNull(db))
+                }
+                val repository: KindBudgetCoreRepository = if (localMode) {
+                    LocalKindBudgetRepository(context.applicationContext)
+                } else {
+                    KindBudgetRepository(checkNotNull(db))
+                }
                 val rules = withTimeoutOrNull(15_000L) { rulesRepository.getRulesOnce(uid) }
                     ?: throw IllegalStateException("Schedule sync not confirmed.")
                 for (rule in findDueAutoLogRules(rules)) {
@@ -96,9 +108,9 @@ class RecurringAutoLogReceiver : BroadcastReceiver() {
         }
     }
 
-    private suspend fun waitForSignedInUser(): String? {
+    private suspend fun waitForAccountOwner(context: Context): String? {
         repeat(10) {
-            val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+            val uid = CurrentAccountOwner.currentOwnerId(context)
             if (!uid.isNullOrBlank()) return uid
             delay(300L)
         }

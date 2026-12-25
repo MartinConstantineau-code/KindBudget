@@ -102,6 +102,10 @@
     <string name="personal_tab_log">Log</string>
     <string name="personal_tab_budgets">Budgets</string>
     <string name="personal_tab_insights">Insights</string>
+  <string name="auth_use_on_device">Use on this device</string>
+  <string name="auth_use_on_device_body">Start without an account. Your ledger stays private on this device.</string>
+  <string name="auth_google_sync_body">Google sign-in keeps a cloud copy synced to your private account.</string>
+  <string name="account_choose">Choose account</string>
   <string name="firebase_setup_missing_title">Firebase setup needed</string>
   <string name="firebase_setup_missing_body">KindBudget needs a Firebase test configuration before sign-in. Copy app/google-services.json.example, fill it from your test project, and rebuild.</string>
   <string name="home_payday_today">Payday today</string>
