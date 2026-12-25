@@ -81,10 +81,12 @@ only so those core invariants can be preserved; their user-facing module reposit
 still belong to phase 3. The production UI remains on Firestore until the account-entry
 and migration phases. `KindBudgetCoreRepositoryBehaviorTest` now runs the same domain
 behavior suite against both backends: profile/preferences, exact budget transfer and
-failure atomicity, transaction lifecycle, savings reversal, debt-payment reversal, and
-bill-handling idempotency. The Firestore half is emulator-backed through
-`npm run test:shared-repository`; broader coach, cash-account, recurring-rule, and reset
-behavior still need shared coverage before local account entry.
+failure atomicity, transaction lifecycle, cash-account balance updates, recurring-rule
+occurrence idempotency, savings reversal, debt-payment reversal, coach confirmation
+undo/redo, bill-handling idempotency, and clean-slate reset behavior. The Firestore half
+is emulator-backed through `npm run test:shared-repository`. Broader impulse-history,
+coach clear-history, payday-plan, forecast-event, and registered-finance behavior still
+need shared coverage before the remaining personal-finance modules migrate.
 
 ### Phase 3 — personal finance modules
 

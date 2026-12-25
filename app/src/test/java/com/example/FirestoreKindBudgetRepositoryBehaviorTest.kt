@@ -2,11 +2,19 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.CashAccount
+import com.example.data.CashAccountType
 import com.example.data.KindBudgetRepository
+import com.example.data.RecurringCadence
+import com.example.data.RecurringRule
+import com.example.data.TransactionEntryType
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
 import org.junit.Assume.assumeTrue
@@ -58,4 +66,58 @@ class FirestoreKindBudgetRepositoryBehaviorTest : KindBudgetCoreRepositoryBehavi
     require(separator > 0) { "Expected host:port, got $this" }
     return substring(0, separator) to substring(separator + 1).toInt()
   }
+
+  override suspend fun seedCashAccount(ownerId: String, accountId: String, balance: Double) {
+    firestore.collection("users").document(ownerId)
+      .collection("cashAccounts").document(accountId)
+      .set(hashMapOf(
+        "userId" to ownerId,
+        "name" to "Chequing",
+        "accountType" to CashAccountType.CHEQUING.name,
+        "balance" to balance,
+        "creditLimit" to 0.0,
+        "defaultAccount" to false,
+        "lastReconciledAtMillis" to 0L,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )).await()
+  }
+
+  override suspend fun cashAccount(ownerId: String, accountId: String): CashAccount? {
+    val snapshot = firestore.collection("users").document(ownerId)
+      .collection("cashAccounts").document(accountId)
+      .get(Source.SERVER).await()
+    if (!snapshot.exists()) return null
+    return snapshot.toObject(CashAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+  }
+
+  override suspend fun seedRecurringRule(ownerId: String, ruleId: String, accountId: String) {
+    firestore.collection("users").document(ownerId)
+      .collection("recurringRules").document(ruleId)
+      .set(hashMapOf(
+        "userId" to ownerId,
+        "title" to "Paycheque",
+        "amount" to 1000.0,
+        "entryType" to TransactionEntryType.INCOME.name,
+        "categoryId" to "income",
+        "categoryName" to "Income",
+        "accountId" to accountId,
+        "cadence" to RecurringCadence.MONTHLY.name,
+        "nextDueAtMillis" to 1_700_000_000_000L,
+        "autoLogEnabled" to false,
+        "active" to true,
+        "lastLoggedPeriodKey" to "",
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )).await()
+  }
+
+  override suspend fun recurringRule(ownerId: String, ruleId: String): RecurringRule? {
+    val snapshot = firestore.collection("users").document(ownerId)
+      .collection("recurringRules").document(ruleId)
+      .get(Source.SERVER).await()
+    if (!snapshot.exists()) return null
+    return snapshot.toObject(RecurringRule::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+  }
+
 }
