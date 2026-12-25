@@ -34,8 +34,8 @@ data class CoachHistorySnapshot(
 class KindBudgetRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
-) {
-    suspend fun reconnect() {
+) : KindBudgetCoreRepository {
+    override suspend fun reconnect() {
         try {
             withTimeout(5_000L) {
                 db.enableNetwork().await()
@@ -50,7 +50,7 @@ class KindBudgetRepository(
         )
     )
 
-    fun isSignedInAs(expectedUserId: String): Boolean = auth.currentUser?.uid == expectedUserId
+    override fun isSignedInAs(expectedUserId: String): Boolean = auth.currentUser?.uid == expectedUserId
 
     private fun requireUserId(expectedUserId: String? = null): String {
         val uid = auth.currentUser?.uid
@@ -70,7 +70,7 @@ class KindBudgetRepository(
 
     // --- REALTIME STREAMS (User-Scoped Subcollections) ---
 
-    fun observeUserProfile(userId: String): Flow<FinancialSnapshot<UserProfile?>> = flow {
+    override fun observeUserProfile(userId: String): Flow<FinancialSnapshot<UserProfile?>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid"
         emitAll(
@@ -92,7 +92,7 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeBudgets(userId: String): Flow<FinancialSnapshot<List<BudgetCategory>>> = flow {
+    override fun observeBudgets(userId: String): Flow<FinancialSnapshot<List<BudgetCategory>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/budgets"
         emitAll(
@@ -112,7 +112,7 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeReminders(userId: String): Flow<FinancialSnapshot<List<SubscriptionReminder>>> = flow {
+    override fun observeReminders(userId: String): Flow<FinancialSnapshot<List<SubscriptionReminder>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/reminders"
         emitAll(
@@ -138,7 +138,7 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeTransactions(userId: String): Flow<FinancialSnapshot<List<SpendTransaction>>> = flow {
+    override fun observeTransactions(userId: String): Flow<FinancialSnapshot<List<SpendTransaction>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/transactions"
         emitAll(
@@ -170,7 +170,7 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeSavingsGoals(userId: String): Flow<FinancialSnapshot<List<SavingsGoal>>> = flow {
+    override fun observeSavingsGoals(userId: String): Flow<FinancialSnapshot<List<SavingsGoal>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/savingsGoals"
         emitAll(
@@ -190,7 +190,7 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeDebts(userId: String): Flow<FinancialSnapshot<List<DebtItem>>> = flow {
+    override fun observeDebts(userId: String): Flow<FinancialSnapshot<List<DebtItem>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/debts"
         emitAll(
@@ -210,7 +210,7 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeImpulseItems(userId: String): Flow<FinancialSnapshot<List<ImpulseItem>>> = flow {
+    override fun observeImpulseItems(userId: String): Flow<FinancialSnapshot<List<ImpulseItem>>> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/impulseItems"
         emitAll(
@@ -230,7 +230,7 @@ class KindBudgetRepository(
         )
     }
 
-    fun observeCoachMessages(userId: String, limit: Long = 80): Flow<CoachHistorySnapshot> = flow {
+    override fun observeCoachMessages(userId: String, limit: Long): Flow<CoachHistorySnapshot> = flow {
         val uid = requireUserId(userId)
         val path = "users/$uid/coachMessages"
         emitAll(
@@ -276,7 +276,7 @@ class KindBudgetRepository(
 
     // --- PROFILE & REWARDS MUTATIONS ---
 
-    suspend fun ensureUserProfile(userId: String, displayName: String): Result<Unit> {
+    override suspend fun ensureUserProfile(userId: String, displayName: String): Result<Unit> {
         val path = "users/$userId"
         return try {
             val uid = requireUserId(userId)
@@ -338,35 +338,35 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun updatePreferences(
+    override suspend fun updatePreferences(
         userId: String,
-        monthlyIncome: Double? = null,
-        incomeBaselineMonthly: Double? = null,
-        lowStimMode: Boolean? = null,
-        focusMode: Boolean? = null,
-        defaultCoolingHours: Long? = null,
-        calmPalette: CalmPalette? = null,
-        themeMode: ThemeMode? = null,
-        dyslexiaSpacing: Boolean? = null,
-        textScaleLevel: Long? = null,
-        hapticsEnabled: Boolean? = null,
-        onboardingCompleted: Boolean? = null,
-        freshStartMillis: Long? = null,
-        freshStartResetsNumbers: Boolean? = null,
-        paydayCadence: PaydayCadence? = null,
-        showLoggingStrip: Boolean? = null,
-        showImpulseCard: Boolean? = null,
-        showSnapshotTrio: Boolean? = null,
-        showRecentMoments: Boolean? = null,
-        showSavingsReminderCard: Boolean? = null,
-        showStreakCalendar: Boolean? = null,
-        reserveBillsInSafeToSpend: Boolean? = null,
-        recentCheckInDays: List<String>? = null,
-        gentleRemindersEnabled: Boolean? = null,
-        taxAwareEnabled: Boolean? = null,
-        taxSetAsidePercent: Double? = null,
-        canadianProvinceCode: String? = null,
-        showRewardFeedback: Boolean? = null
+        monthlyIncome: Double?,
+        incomeBaselineMonthly: Double?,
+        lowStimMode: Boolean?,
+        focusMode: Boolean?,
+        defaultCoolingHours: Long?,
+        calmPalette: CalmPalette?,
+        themeMode: ThemeMode?,
+        dyslexiaSpacing: Boolean?,
+        textScaleLevel: Long?,
+        hapticsEnabled: Boolean?,
+        onboardingCompleted: Boolean?,
+        freshStartMillis: Long?,
+        freshStartResetsNumbers: Boolean?,
+        paydayCadence: PaydayCadence?,
+        showLoggingStrip: Boolean?,
+        showImpulseCard: Boolean?,
+        showSnapshotTrio: Boolean?,
+        showRecentMoments: Boolean?,
+        showSavingsReminderCard: Boolean?,
+        showStreakCalendar: Boolean?,
+        reserveBillsInSafeToSpend: Boolean?,
+        recentCheckInDays: List<String>?,
+        gentleRemindersEnabled: Boolean?,
+        taxAwareEnabled: Boolean?,
+        taxSetAsidePercent: Double?,
+        canadianProvinceCode: String?,
+        showRewardFeedback: Boolean?
     ): Result<Unit> {
         val path = "users/$userId"
         return try {
@@ -455,10 +455,10 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun awardTokens(
+    override suspend fun awardTokens(
         userId: String,
         deltaTokens: Long,
-        extraImpulseSaved: Double = 0.0
+        extraImpulseSaved: Double
     ): Result<Unit> {
         val path = "users/$userId"
         return try {
@@ -494,7 +494,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun unlockAndEquipAnimation(
+    override suspend fun unlockAndEquipAnimation(
         userId: String,
         animation: RewardAnimation,
         currentProfile: UserProfile
@@ -535,7 +535,7 @@ class KindBudgetRepository(
 
     // --- BUDGET BUCKET MUTATIONS ---
 
-    suspend fun addBudgetCategory(
+    override suspend fun addBudgetCategory(
         userId: String,
         name: String,
         iconKey: String,
@@ -572,7 +572,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun seedCalmStarterBuckets(userId: String): Result<Unit> {
+    override suspend fun seedCalmStarterBuckets(userId: String): Result<Unit> {
         val french = java.util.Locale.getDefault().language == "fr"
         val starters = listOf(
             Triple(if (french) "Essentiels et factures" else "Essentials & Bills", "home", 1100.0) to "sage",
@@ -609,7 +609,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun updateBudgetLimit(userId: String, budgetId: String, monthlyLimit: Double): Result<Unit> {
+    override suspend fun updateBudgetLimit(userId: String, budgetId: String, monthlyLimit: Double): Result<Unit> {
         val path = "users/$userId/budgets/$budgetId"
         return try {
             val uid = requireUserId(userId)
@@ -631,7 +631,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun transferBudgetBetweenBuckets(
+    override suspend fun transferBudgetBetweenBuckets(
         userId: String,
         fromBucket: BudgetCategory,
         toBucket: BudgetCategory,
@@ -666,7 +666,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun deleteBudgetCategory(userId: String, budgetId: String): Result<Unit> {
+    override suspend fun deleteBudgetCategory(userId: String, budgetId: String): Result<Unit> {
         val path = "users/$userId/budgets/$budgetId"
         return try {
             val uid = requireUserId(userId)
@@ -683,7 +683,7 @@ class KindBudgetRepository(
 
     // --- SPENDING TRANSACTION MUTATIONS ---
 
-    suspend fun addTransaction(
+    override suspend fun addTransaction(
         userId: String,
         title: String,
         amount: Double,
@@ -691,17 +691,17 @@ class KindBudgetRepository(
         categoryName: String,
         moodTag: MoodTag,
         note: String?,
-        occurredAtMillis: Long = System.currentTimeMillis(),
-        entryType: TransactionEntryType = TransactionEntryType.EXPENSE,
-        isPreTaxIncome: Boolean = false,
-        isTaxDeductible: Boolean = false,
-        taxCategory: String? = null,
-        accountId: String? = null,
-        recurringRuleId: String? = null,
-        recurringPeriodKey: String? = null,
-        recurringNextDueAtMillis: Long? = null,
-        recurringExpectedDueAtMillis: Long? = null,
-        accountBalanceDeltaOverrideCents: Long? = null
+        occurredAtMillis: Long,
+        entryType: TransactionEntryType,
+        isPreTaxIncome: Boolean,
+        isTaxDeductible: Boolean,
+        taxCategory: String?,
+        accountId: String?,
+        recurringRuleId: String?,
+        recurringPeriodKey: String?,
+        recurringNextDueAtMillis: Long?,
+        recurringExpectedDueAtMillis: Long?,
+        accountBalanceDeltaOverrideCents: Long?
     ): Result<String> {
         val cleanTitle = title.trim().take(80)
         var path = "users/$userId/transactions"
@@ -811,7 +811,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun updateTransaction(
+    override suspend fun updateTransaction(
         userId: String,
         transactionId: String,
         title: String,
@@ -820,11 +820,11 @@ class KindBudgetRepository(
         categoryName: String,
         moodTag: MoodTag,
         note: String?,
-        entryType: TransactionEntryType = TransactionEntryType.EXPENSE,
-        isPreTaxIncome: Boolean = false,
-        isTaxDeductible: Boolean = false,
-        taxCategory: String? = null,
-        occurredAtMillis: Long? = null
+        entryType: TransactionEntryType,
+        isPreTaxIncome: Boolean,
+        isTaxDeductible: Boolean,
+        taxCategory: String?,
+        occurredAtMillis: Long?
     ): Result<Unit> {
         val cleanTitle = title.trim().take(80)
         val path = "users/$userId/transactions/$transactionId"
@@ -904,7 +904,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun deleteTransaction(userId: String, transactionId: String): Result<Unit> {
+    override suspend fun deleteTransaction(userId: String, transactionId: String): Result<Unit> {
         val path = "users/$userId/transactions/$transactionId"
         return try {
             val uid = requireUserId(userId)
@@ -942,13 +942,13 @@ class KindBudgetRepository(
 
     // --- SAVINGS GOAL MUTATIONS ---
 
-    suspend fun addSavingsGoal(
+    override suspend fun addSavingsGoal(
         userId: String,
         name: String,
         iconKey: String,
         targetAmount: Double,
         initialAmount: Double,
-        targetDateMillis: Long = 0L
+        targetDateMillis: Long
     ): Result<String> {
         val cleanName = name.trim().take(60)
         var path = "users/$userId/savingsGoals"
@@ -997,7 +997,7 @@ class KindBudgetRepository(
     /**
      * Adds funds to a savings jar and returns the newly reached milestone percentage (25/50/75/100) or 0L if none crossed.
      */
-    suspend fun contributeToSavingsGoal(
+    override suspend fun contributeToSavingsGoal(
         userId: String,
         goal: SavingsGoal,
         depositAmount: Double
@@ -1034,7 +1034,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun revertSavingsContribution(
+    override suspend fun revertSavingsContribution(
         userId: String,
         goalId: String,
         amountToSubtract: Double
@@ -1066,7 +1066,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun deleteSavingsGoal(userId: String, goalId: String): Result<Unit> {
+    override suspend fun deleteSavingsGoal(userId: String, goalId: String): Result<Unit> {
         val path = "users/$userId/savingsGoals/$goalId"
         return try {
             val uid = requireUserId(userId)
@@ -1083,7 +1083,7 @@ class KindBudgetRepository(
 
     // --- DEBT MUTATIONS ---
 
-    suspend fun addDebt(
+    override suspend fun addDebt(
         userId: String,
         name: String,
         originalBalance: Double,
@@ -1139,14 +1139,14 @@ class KindBudgetRepository(
      * tracked balance reduction), returning whether this payment paid off the debt and any
      * linked transaction ID for atomic Undo.
      */
-    suspend fun logDebtPayment(
+    override suspend fun logDebtPayment(
         userId: String,
         debt: DebtItem,
         paymentAmount: Double,
-        fromAccountId: String? = null,
-        budgetCategoryId: String? = null,
-        budgetCategoryName: String? = null,
-        balanceReductionAmount: Double? = null
+        fromAccountId: String?,
+        budgetCategoryId: String?,
+        budgetCategoryName: String?,
+        balanceReductionAmount: Double?
     ): Result<DebtPaymentOutcome> {
         val path = "users/$userId/debts/${debt.id}"
         return try {
@@ -1247,7 +1247,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun recordDebtStatement(
+    override suspend fun recordDebtStatement(
         userId: String,
         debt: DebtItem,
         statementClosedEpochDay: Long,
@@ -1291,12 +1291,12 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun revertDebtPayment(
+    override suspend fun revertDebtPayment(
         userId: String,
         debtId: String,
         amountToAddBack: Double,
-        linkedTransactionId: String? = null,
-        previousLastPaidMonthKey: String = ""
+        linkedTransactionId: String?,
+        previousLastPaidMonthKey: String
     ): Result<Unit> {
         val path = "users/$userId/debts/$debtId"
         return try {
@@ -1351,7 +1351,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun deleteDebt(userId: String, debtId: String): Result<Unit> {
+    override suspend fun deleteDebt(userId: String, debtId: String): Result<Unit> {
         val path = "users/$userId/debts/$debtId"
         return try {
             val uid = requireUserId(userId)
@@ -1368,7 +1368,7 @@ class KindBudgetRepository(
 
     // --- IMPULSE SHIELD MUTATIONS ---
 
-    suspend fun createImpulsePause(
+    override suspend fun createImpulsePause(
         userId: String,
         itemName: String,
         estimatedPrice: Double,
@@ -1377,9 +1377,9 @@ class KindBudgetRepository(
         reasonTwo: String,
         reasonThree: String,
         coolingHours: Long,
-        startedAtMillis: Long? = null,
-        unlockAtMillis: Long? = null,
-        status: ImpulseStatus = ImpulseStatus.COOLING
+        startedAtMillis: Long?,
+        unlockAtMillis: Long?,
+        status: ImpulseStatus
     ): Result<String> {
         var path = "users/$userId/impulseItems"
         return try {
@@ -1426,7 +1426,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun resolveImpulseItem(
+    override suspend fun resolveImpulseItem(
         userId: String,
         impulseId: String,
         newStatus: ImpulseStatus
@@ -1453,7 +1453,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun extendImpulseCooling(
+    override suspend fun extendImpulseCooling(
         userId: String,
         item: ImpulseItem,
         additionalHours: Long
@@ -1480,7 +1480,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun deleteImpulseItem(userId: String, impulseId: String): Result<Unit> {
+    override suspend fun deleteImpulseItem(userId: String, impulseId: String): Result<Unit> {
         val path = "users/$userId/impulseItems/$impulseId"
         return try {
             val uid = requireUserId(userId)
@@ -1497,15 +1497,15 @@ class KindBudgetRepository(
 
     // --- SUBSCRIPTION & FREE TRIAL REMINDER MUTATIONS (ADHD TAX RADAR) ---
 
-    suspend fun addSubscriptionReminder(
+    override suspend fun addSubscriptionReminder(
         userId: String,
         name: String,
         amount: Double,
         dueDayOfMonth: Long,
         isFreeTrial: Boolean,
         trialEndMillis: Long,
-        handled: Boolean = false,
-        lastHandledMonthKey: String = ""
+        handled: Boolean,
+        lastHandledMonthKey: String
     ): Result<String> {
         val cleanName = name.trim().take(60)
         var path = "users/$userId/reminders"
@@ -1542,7 +1542,7 @@ class KindBudgetRepository(
 
     /** Mark a reminder handled and optionally record an actual payment in one transaction.
      * The current-month handled check prevents repeated taps/retries from logging a second entry. */
-    suspend fun handleBill(
+    override suspend fun handleBill(
         userId: String,
         reminder: SubscriptionReminder,
         logExpense: Boolean,
@@ -1600,7 +1600,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun setReminderHandled(
+    override suspend fun setReminderHandled(
         userId: String,
         reminderId: String,
         handled: Boolean
@@ -1626,7 +1626,7 @@ class KindBudgetRepository(
         }
     }
 
-    suspend fun deleteSubscriptionReminder(userId: String, reminderId: String): Result<Unit> {
+    override suspend fun deleteSubscriptionReminder(userId: String, reminderId: String): Result<Unit> {
         val path = "users/$userId/reminders/$reminderId"
         return try {
             val uid = requireUserId(userId)
@@ -1643,16 +1643,16 @@ class KindBudgetRepository(
 
     // --- CALM MONEY COACH CHAT PERSISTENCE ---
 
-    suspend fun addCoachMessage(
+    override suspend fun addCoachMessage(
         userId: String,
         isUser: Boolean,
         text: String,
-        actionType: CoachActionType? = null,
-        actionTitle: String? = null,
-        actionAmount: Double? = null,
-        actionCategory: String? = null,
-        sentAtMillis: Long = System.currentTimeMillis(),
-        messageId: String? = null
+        actionType: CoachActionType?,
+        actionTitle: String?,
+        actionAmount: Double?,
+        actionCategory: String?,
+        sentAtMillis: Long,
+        messageId: String?
     ): Result<String> {
         val cleanText = text.trim().take(4000)
         var path = "users/$userId/coachMessages"
@@ -1716,7 +1716,7 @@ class KindBudgetRepository(
      * One Firestore commit for the reviewed mutation and the consumed Coach card.
      * The model cannot choose a fallback destination or silently make a new bucket/jar.
      */
-    suspend fun confirmCoachAction(userId: String, confirmation: CoachConfirmation): Result<CoachActionReceipt> {
+    override suspend fun confirmCoachAction(userId: String, confirmation: CoachConfirmation): Result<CoachActionReceipt> {
         val path = "users/$userId/coachMessages/${confirmation.messageId}"
         return try {
             val uid = requireUserId(userId)
@@ -1914,7 +1914,7 @@ class KindBudgetRepository(
      * Undo/redo the reviewed ledger change, never reopen the original AI card.
      * Compare the live record before writing so later user edits are not overwritten.
      */
-    suspend fun reverseCoachAction(
+    override suspend fun reverseCoachAction(
         userId: String, confirmation: CoachConfirmation, receipt: CoachActionReceipt, undo: Boolean
     ): Result<Unit> = try {
         val uid = requireUserId(userId)
@@ -2029,7 +2029,7 @@ class KindBudgetRepository(
         Result.failure(e)
     }
 
-    suspend fun clearCoachMessages(userId: String): Result<Unit> {
+    override suspend fun clearCoachMessages(userId: String): Result<Unit> {
         val path = "users/$userId/coachMessages"
         return try {
             val uid = requireUserId(userId)
@@ -2065,10 +2065,10 @@ class KindBudgetRepository(
      * forecast events, and current payday plan; zeroes savings jar progress and cash account
      * balances; preserves profile settings, budget categories, and CRA registered account records.
      */
-    suspend fun resetAllFinancialNumbers(
+    override suspend fun resetAllFinancialNumbers(
         userId: String,
         nowMillis: Long,
-        newBaselineBudget: Double? = null
+        newBaselineBudget: Double?
     ): Result<Unit> {
         val path = "users/$userId"
         return try {

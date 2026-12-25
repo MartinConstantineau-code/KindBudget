@@ -12,10 +12,10 @@ install_tarball() {
   fi
   curl -fL "$url" -o "$archive"
   rm -rf "$dest" "$dest.tmp"
-  mkdir -p "$dest.tmp"
+  mkdir -p "$dest" "$dest.tmp"
   case "$archive" in
-    *.tar.xz) tar -xJf "$archive" -C "$dest.tmp" ;;
-    *) tar -xzf "$archive" -C "$dest.tmp" ;;
+    *.tar.xz) tar -xJf "$archive" -C "$dest.tmp" --strip-components=1 ;;
+    *) tar -xzf "$archive" -C "$dest.tmp" --strip-components=1 ;;
   esac
   mv "$dest.tmp"/* "$dest"
   rm -rf "$dest.tmp"
@@ -25,7 +25,7 @@ install_tarball \
   "https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jdk/hotspot/normal/eclipse" \
   "$TOOLS_DIR/jdk21" "$TOOLS_DIR/jdk21.tar.gz" java
 install_tarball \
-  "https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse" \
+  "https://download.oracle.com/java/25/latest/jdk-25_linux-x64_bin.tar.gz" \
   "$TOOLS_DIR/jdk25" "$TOOLS_DIR/jdk25.tar.gz" java
 install_tarball \
   "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz" \

@@ -6,6 +6,7 @@ import java.lang.reflect.Method
 import kotlin.coroutines.Continuation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KindBudgetCoreRepositoryContractTest {
@@ -32,6 +33,7 @@ class KindBudgetCoreRepositoryContractTest {
 
     assertEquals("Missing Firestore methods: $missing", emptyList<String>(), missing)
     assertEquals("Mismatched Firestore signatures: $mismatched", emptyList<String>(), mismatched)
+    assertTrue(KindBudgetCoreRepository::class.java.isAssignableFrom(KindBudgetRepository::class.java))
     assertNotNull(firestoreMethods["addTransaction"])
   }
 

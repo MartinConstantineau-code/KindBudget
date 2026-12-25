@@ -70,19 +70,21 @@ the existing no-silent-retry rule remains binding.
   deltas, and coach action receipts.
 - Run Firestore and local implementations through shared behavioral tests.
 
-Current implementation status: `LocalKindBudgetRepository` implements the shared
-`KindBudgetCoreRepository` contract against `LocalFinanceStore`, while the production
-Firestore implementation remains the source of the contract's user-visible behavior.
-Mixed upsert/delete financial operations use Room transactions, and committed writes carry
-outbox rows. `FinancialSnapshot.pendingWrites` remains false for locally committed data
-because it confirms local persistence rather than cloud upload; `observePendingSyncCount`
-is the local-only signal future sync UI can use. Cash-account and recurring-rule payloads
-exist only so those core invariants can be preserved; their user-facing module repositories
+Current implementation status: both `LocalKindBudgetRepository` and the production
+Firestore `KindBudgetRepository` implement the shared `KindBudgetCoreRepository` contract,
+and production call sites depend on that contract. Mixed upsert/delete financial operations
+use Room transactions locally, and committed writes carry outbox rows.
+`FinancialSnapshot.pendingWrites` remains false for locally committed data because it
+confirms local persistence rather than cloud upload; `observePendingSyncCount` is the
+local-only signal future sync UI can use. Cash-account and recurring-rule payloads exist
+only so those core invariants can be preserved; their user-facing module repositories
 still belong to phase 3. The production UI remains on Firestore until the account-entry
-and migration phases. Before that migration, production call sites still need to depend
-on the contract through an adapter boundary, and the Firestore and local implementations
-need the shared Firestore-emulator behavioral suite; neither gap makes the local backend
-user-visible yet.
+and migration phases. `KindBudgetCoreRepositoryBehaviorTest` now runs the same domain
+behavior suite against both backends: profile/preferences, exact budget transfer and
+failure atomicity, transaction lifecycle, savings reversal, debt-payment reversal, and
+bill-handling idempotency. The Firestore half is emulator-backed through
+`npm run test:shared-repository`; broader coach, cash-account, recurring-rule, and reset
+behavior still need shared coverage before local account entry.
 
 ### Phase 3 — personal finance modules
 

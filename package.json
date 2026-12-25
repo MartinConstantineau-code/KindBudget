@@ -3,7 +3,8 @@
   "private": true,
   "type": "commonjs",
   "scripts": {
-    "test:firestore": "firebase emulators:exec --only firestore --project demo-no-project \"node --test firestore.test.js\""
+    "test:firestore": "firebase emulators:exec --only firestore --project demo-no-project \"node --test firestore.test.js\"",
+    "test:shared-repository": "bash scripts/test-shared-repository.sh"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",

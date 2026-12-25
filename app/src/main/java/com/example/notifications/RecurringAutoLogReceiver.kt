@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.example.R
+import com.example.data.KindBudgetCoreRepository
 import com.example.data.KindBudgetRepository
 import com.example.data.MoodTag
 import com.example.data.RecurringRuleRepository
@@ -48,7 +49,7 @@ class RecurringAutoLogReceiver : BroadcastReceiver() {
                 if (uid != expectedOwner) return@launch
                 val db = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
                 val rulesRepository = RecurringRuleRepository(db)
-                val repository = KindBudgetRepository(db)
+                val repository: KindBudgetCoreRepository = KindBudgetRepository(db)
                 val rules = withTimeoutOrNull(15_000L) { rulesRepository.getRulesOnce(uid) }
                     ?: throw IllegalStateException("Schedule sync not confirmed.")
                 for (rule in findDueAutoLogRules(rules)) {
