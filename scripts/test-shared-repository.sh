@@ -23,5 +23,5 @@ fi
 export JAVA_HOME="$EMULATOR_JAVA_HOME"
 export PATH="$EMULATOR_JAVA_HOME/bin:$PATH"
 
-child_command="env JAVA_HOME='$GRADLE_JAVA_HOME' ANDROID_HOME='$ANDROID_HOME' ANDROID_SDK_ROOT='$ANDROID_SDK_ROOT' PATH='$GRADLE_JAVA_HOME/bin:/usr/local/bin:/usr/bin:/bin' ./gradlew :app:testDebugUnitTest --tests com.example.FirestoreKindBudgetRepositoryBehaviorTest --tests com.example.LocalKindBudgetRepositoryBehaviorTest"
+child_command="env JAVA_HOME='$GRADLE_JAVA_HOME' ANDROID_HOME='$ANDROID_HOME' ANDROID_SDK_ROOT='$ANDROID_SDK_ROOT' PATH='$GRADLE_JAVA_HOME/bin:/usr/local/bin:/usr/bin:/bin' ./gradlew :app:testDebugUnitTest --tests com.example.FirestoreKindBudgetRepositoryBehaviorTest --tests com.example.LocalKindBudgetRepositoryBehaviorTest --tests com.example.FirestorePersonalFinanceRepositoryBehaviorTest --tests com.example.LocalPersonalFinanceRepositoryBehaviorTest"
 npx firebase emulators:exec --only firestore,auth --project demo-no-project "$child_command"

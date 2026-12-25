@@ -21,14 +21,24 @@ import java.util.UUID
 data class SavedForecastEvent(val event: ForecastEvent, val revision: Long, val editToken: String)
 data class ForecastEventsState(val records: List<SavedForecastEvent>, val serverConfirmed: Boolean)
 
+interface ForecastEventStore {
+    fun observe(): Flow<ForecastEventsState>
+    suspend fun save(event: ForecastEvent, expectedToken: String?)
+    suspend fun delete(record: SavedForecastEvent)
+}
+
 /** Only plannedEvents is writable. Forecasts and review acknowledgements cannot write a ledger. */
-class ForecastEventRepository(context: Context, private val userId: String) {
-    private val db = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
-    private fun checkOwner() = check(FirebaseAuth.getInstance().currentUser?.uid == userId)
+class ForecastEventRepository(
+    context: Context,
+    private val userId: String,
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id)),
+) : ForecastEventStore {
+    private fun checkOwner() = check(auth.currentUser?.uid == userId)
     private fun collection() = db.collection("users").document(userId.also { checkOwner() }).collection("plannedEvents")
     fun newId(): String = UUID.randomUUID().toString()
 
-    fun observe(): Flow<ForecastEventsState> = flow {
+    override fun observe(): Flow<ForecastEventsState> = flow {
         emitAll(collection().snapshots(MetadataChanges.INCLUDE).map { snapshot ->
             checkOwner()
             val rows = snapshot.documents.map { doc ->
@@ -45,7 +55,7 @@ class ForecastEventRepository(context: Context, private val userId: String) {
         })
     }
 
-    suspend fun save(event: ForecastEvent, expectedToken: String?) {
+    override suspend fun save(event: ForecastEvent, expectedToken: String?) {
         val ref = collection().document(event.id)
         val token = UUID.randomUUID().toString().replace("-", "")
         withTimeout(15_000L) {
@@ -70,7 +80,7 @@ class ForecastEventRepository(context: Context, private val userId: String) {
         }
     }
 
-    suspend fun delete(record: SavedForecastEvent) {
+    override suspend fun delete(record: SavedForecastEvent) {
         val ref = collection().document(record.event.id)
         withTimeout(15_000L) {
             db.runTransaction { tx ->
