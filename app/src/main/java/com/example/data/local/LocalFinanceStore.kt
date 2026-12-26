@@ -622,7 +622,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                     val canApply = if (current == null) {
                         mutation.baseRevision == 0L
                     } else {
-                        !current.deleted && baseStateMatches(current, mutation)
+                        baseStateMatches(current, mutation)
                     }
                     if (canApply) {
                         overlay[mutation.collection to mutation.documentId] = SimulatedDocument(
@@ -664,7 +664,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         val canApply = if (current == null) {
             mutation.baseRevision == 0L
         } else {
-            !current.deleted && baseStateMatches(SimulatedDocument(current.revision, current.payloadJson, current.deleted), mutation)
+            baseStateMatches(SimulatedDocument(current.revision, current.payloadJson, current.deleted), mutation)
         }
         if (!canApply && current != null && !current.deleted &&
             LocalBackupJson.canonical(JSONObject(current.payloadJson)) == LocalBackupJson.canonical(payloadObject)

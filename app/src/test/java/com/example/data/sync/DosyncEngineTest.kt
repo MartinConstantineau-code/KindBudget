@@ -193,6 +193,32 @@ class DosyncEngineTest {
   }
 
   @Test
+  fun `recreating a deleted document converges through the exact tombstone base`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.RECURRING_RULES, "payday", payload("old plan"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    storeA.delete(OWNER, listOf(LocalDocumentDelete(LocalFinanceCollections.RECURRING_RULES, "payday")), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    assertTrue(storeB.observeDocuments(OWNER, LocalFinanceCollections.RECURRING_RULES).first().isEmpty())
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.RECURRING_RULES, "payday", payload("recreated plan"))), nowMillis = 3000L)
+    engineA.publish(OWNER)
+    val result = engineB.pull(OWNER)
+
+    assertEquals(1, result.applied)
+    assertEquals(0, result.conflicts)
+    assertEquals("recreated plan", JSONObject(storeB.observeDocuments(OWNER, LocalFinanceCollections.RECURRING_RULES).first().single().payloadJson).getString("name"))
+  }
+
+  @Test
   fun `provider rollback of an authenticated device head fails closed`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()
