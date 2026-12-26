@@ -134,6 +134,10 @@ fun applyTransactionToAccountBalance(
 fun reverseTransactionAccountDelta(account: CashAccount, deltaCents: Long): Double =
     BudgetMoney.dollars(BudgetMoney.signedCents(account.balance) - deltaCents)
 
+/** Whether a stored entry still participates in the account's post-reconciliation balance. */
+fun transactionHasPostReconciliationBalanceEffect(account: CashAccount, transaction: SpendTransaction): Boolean =
+    transaction.accountBalanceDeltaCents != null && transaction.occurredAtMillis > account.lastReconciledAtMillis
+
 data class EditedTransactionAccountState(
     val nextDeltaCents: Long?,
     val nextBalance: Double?

@@ -48,7 +48,7 @@ fun PersonalForecastScreen(
     state: KindBudgetUiState.Ready,
     remote: ForecastEventsState?,
     loadError: Boolean,
-    repository: ForecastEventRepository,
+    repository: ForecastEventStore,
     onRetry: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -58,7 +58,7 @@ fun PersonalForecastScreen(
     val today = Instant.ofEpochMilli(state.asOfMillis).atZone(ZoneId.systemDefault()).toLocalDate()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val registeredRepo = remember(context, uid) { RegisteredFinanceRepository(context, uid) }
+    val registeredRepo = remember(context, uid) { PersonalFinanceStoreFactory.registered(context, uid) }
     var registered by remember(uid) { mutableStateOf<RegisteredFinanceState?>(null) }
     var page by remember(uid) { mutableStateOf(if (openItemsFirst) PlannerPage.ITEMS else PlannerPage.MENU) }
     var busy by remember(uid) { mutableStateOf(false) }

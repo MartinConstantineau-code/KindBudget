@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.CurrentAccountOwner
 import com.example.ai.AdhdTaxRadarSummary
 import com.example.ai.RadarKind
 import com.example.data.ImpulseItem
@@ -333,7 +334,7 @@ object GentleReminderManager {
         title: String,
         body: String
     ) {
-        val uid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull() ?: return
+        val uid = CurrentAccountOwner.currentOwnerId(context) ?: return
         scheduleStoredReminder(context, alarmManager, StoredReminder(requestCode, triggerAtMillis, uid, title, body))
         persistScheduledReminder(context, StoredReminder(requestCode, triggerAtMillis, uid, title, body))
     }

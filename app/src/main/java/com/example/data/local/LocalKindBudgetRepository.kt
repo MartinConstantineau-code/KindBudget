@@ -29,8 +29,10 @@ import com.example.data.UserProfile
 import com.example.data.currentCalendarMonthKey
 import com.example.data.exactCoachCents
 import com.example.data.exactStoredCoachCents
+import com.example.data.planEditedTransactionAccountState
 import com.example.data.reverseTransactionAccountDelta
 import com.example.data.transactionAccountBalanceDeltaCents
+import com.example.data.transactionHasPostReconciliationBalanceEffect
 import com.example.finance.BudgetMoney
 import com.example.finance.CanadianProvince
 import com.example.finance.PersonalCashPlan
@@ -46,8 +48,7 @@ import org.json.JSONObject
  * Local system-of-record implementation of KindBudget's core repository behavior.
  *
  * This mirrors the Firestore repository's validation and multi-record invariants while keeping
- * every committed write in [LocalFinanceStore]'s same-transaction document+outbox format. It is
- * intentionally not wired into the production UI until the account-entry/migration phases land.
+ * every committed write in [LocalFinanceStore]'s same-transaction document+outbox format.
  */
 class LocalKindBudgetRepository(
     private val store: LocalFinanceStore,
@@ -414,7 +415,12 @@ class LocalKindBudgetRepository(
                 require(rule.lastLoggedPeriodKey != recurringPeriodKey) { "This scheduled occurrence was already logged." }
                 rule
             }
-            val accountDelta = account?.let { accountBalanceDeltaOverrideCents ?: transactionAccountBalanceDeltaCents(it, exactAmount, entryType) }
+            val requestedAccountDelta = account?.let { accountBalanceDeltaOverrideCents ?: transactionAccountBalanceDeltaCents(it, exactAmount, entryType) }
+            val accountDelta = if (account != null && safeOccurredAt > account.lastReconciledAtMillis) {
+                requestedAccountDelta
+            } else {
+                null
+            }
             val now = timestampNow()
             writeTransaction(tx, SpendTransaction(
                 id = id,
@@ -478,16 +484,34 @@ class LocalKindBudgetRepository(
         store.transact(userId) { tx ->
             val existing = tx.transaction(transactionId) ?: throw IllegalStateException("This entry no longer exists.")
             val account = existing.accountId?.takeIf { it.isNotBlank() }?.let { tx.cashAccount(it) }
+            val transferAccount = existing.transferToAccountId?.takeIf { it.isNotBlank() }?.let { tx.cashAccount(it) }
             val now = timestampNow()
             var nextDelta = existing.accountBalanceDeltaCents
-            if (account != null) {
-                val reversedBalance = existing.accountBalanceDeltaCents?.let { reverseTransactionAccountDelta(account, it) } ?: account.balance
-                val reversedAccount = account.copy(balance = reversedBalance)
-                nextDelta = transactionAccountBalanceDeltaCents(reversedAccount, exactAmount, entryType)
-                writeCashAccount(tx, reversedAccount.copy(
-                    balance = BudgetMoney.dollars(BudgetMoney.signedCents(reversedAccount.balance) + nextDelta),
-                    updatedAt = now,
-                ))
+            if (!existing.transferToAccountId.isNullOrBlank()) {
+                require(existing.entryType == TransactionEntryType.TRANSFER.name && entryType == TransactionEntryType.TRANSFER) {
+                    "Linked card payments must stay transfers. Reverse or reconcile the payment instead."
+                }
+                require(account != null && transferAccount != null) {
+                    "A linked payment account is missing. Reconcile it manually instead of editing."
+                }
+                val accountState = planEditedTransactionAccountState(account, existing, exactAmount, entryType, occurredAtMillis)
+                val transferState = planEditedTransactionAccountState(transferAccount, existing, exactAmount, entryType, occurredAtMillis)
+                require(accountState.nextDeltaCents == transferState.nextDeltaCents) {
+                    "This payment crosses different reconciliation dates. Reconcile the accounts instead of editing it."
+                }
+                nextDelta = accountState.nextDeltaCents
+                accountState.nextBalance?.let { balance ->
+                    writeCashAccount(tx, account.copy(balance = balance, updatedAt = now))
+                }
+                transferState.nextBalance?.let { balance ->
+                    writeCashAccount(tx, transferAccount.copy(balance = balance, updatedAt = now))
+                }
+            } else if (account != null) {
+                val accountState = planEditedTransactionAccountState(account, existing, exactAmount, entryType, occurredAtMillis)
+                nextDelta = accountState.nextDeltaCents
+                accountState.nextBalance?.let { balance ->
+                    writeCashAccount(tx, account.copy(balance = balance, updatedAt = now))
+                }
             }
             writeTransaction(tx, existing.copy(
                 title = cleanTitle,
@@ -512,10 +536,25 @@ class LocalKindBudgetRepository(
         store.transact(userId) { tx ->
             val existing = tx.transaction(transactionId) ?: throw IllegalStateException("This entry no longer exists.")
             val account = existing.accountId?.takeIf { it.isNotBlank() }?.let { tx.cashAccount(it) }
+            val transferAccount = existing.transferToAccountId?.takeIf { it.isNotBlank() }?.let { tx.cashAccount(it) }
+            val now = timestampNow()
             tx.deleteDocument(LocalFinanceCollections.TRANSACTIONS, transactionId)
             val delta = existing.accountBalanceDeltaCents
-            if (account != null && delta != null) {
-                writeCashAccount(tx, account.copy(balance = reverseTransactionAccountDelta(account, delta), updatedAt = timestampNow()))
+            if (!existing.transferToAccountId.isNullOrBlank()) {
+                require(account != null && transferAccount != null) {
+                    "A linked payment account is missing. Reconcile it manually instead of deleting."
+                }
+                val accountHasEffect = transactionHasPostReconciliationBalanceEffect(account, existing)
+                val transferHasEffect = transactionHasPostReconciliationBalanceEffect(transferAccount, existing)
+                require(accountHasEffect == transferHasEffect) {
+                    "This payment crosses different reconciliation dates. Reconcile the accounts instead of deleting it."
+                }
+                if (accountHasEffect && delta != null) {
+                    writeCashAccount(tx, account.copy(balance = reverseTransactionAccountDelta(account, delta), updatedAt = now))
+                    writeCashAccount(tx, transferAccount.copy(balance = reverseTransactionAccountDelta(transferAccount, delta), updatedAt = now))
+                }
+            } else if (account != null && delta != null && transactionHasPostReconciliationBalanceEffect(account, existing)) {
+                writeCashAccount(tx, account.copy(balance = reverseTransactionAccountDelta(account, delta), updatedAt = now))
             }
         }
     }

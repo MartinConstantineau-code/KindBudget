@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -587,20 +588,24 @@ fun SpendBudgetScreen(
                                     .testTag("spend_search_input")
                             )
 
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 val countLabel = pluralStringResource(R.plurals.ui_transaction_entries, filteredTransactions.size, filteredTransactions.size)
                                 Text(
                                     text = countLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    softWrap = true,
-                                    modifier = Modifier.weight(1f)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                                ) {
                                     FilterChip(
                                         selected = showFilters || activeFilterCount > 0,
                                         onClick = { showFilters = !showFilters },
@@ -716,7 +721,7 @@ fun SpendBudgetScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Text(
-                                                text = "${selectedTransactions.size} of ${filteredTransactions.size} selected",
+                                                text = stringResource(R.string.ui_selection_count, selectedTransactions.size, filteredTransactions.size),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -732,7 +737,7 @@ fun SpendBudgetScreen(
                                                 modifier = Modifier.heightIn(min = 48.dp)
                                             ) {
                                                 Text(
-                                                    text = if (selectedTxIds.size == filteredTransactions.size) "Clear All" else "Select All",
+                                                    text = stringResource(if (selectedTxIds.size == filteredTransactions.size) R.string.ui_clear_selection else R.string.ui_select_all),
                                                     maxLines = 1,
                                                     softWrap = false
                                                 )
@@ -1619,25 +1624,29 @@ private fun QuickCaptureActionPill(
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                softWrap = true
-            )
+        BoxWithConstraints {
+            val compact = maxWidth < 104.dp
+            Row(
+                modifier = Modifier.padding(horizontal = if (compact) 4.dp else 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(if (compact) 14.dp else 16.dp)
+                )
+                Spacer(modifier = Modifier.width(if (compact) 3.dp else 5.dp))
+                Text(
+                    text = label,
+                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

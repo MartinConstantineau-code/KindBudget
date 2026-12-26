@@ -44,7 +44,7 @@ import com.example.data.AppearancePreferencesStore
 import com.example.data.BudgetCategory
 import com.example.data.CalmPalette
 import com.example.data.CashAccount
-import com.example.data.CashAccountRepository
+import com.example.data.CashAccountStore
 import com.example.data.CashAccountType
 import com.example.data.CelebrationKind
 import com.example.data.CoachActionType
@@ -65,7 +65,7 @@ import com.example.data.ParsedInteracEntry
 import com.example.data.PaydayCadence
 import com.example.data.RecurringCadence
 import com.example.data.RecurringRule
-import com.example.data.RecurringRuleRepository
+import com.example.data.RecurringRuleStore
 import com.example.data.RewardAnimation
 import com.example.data.SavingsGoal
 import com.example.data.SavingsMicroMilestone
@@ -80,6 +80,7 @@ import com.example.data.currentCalendarMonthKey
 import com.example.data.findDueAutoLogRules
 import com.example.data.recurrenceAnchorDay
 import com.example.data.recurringPeriodKey
+import com.example.notifications.RecurringAutoLogScheduler
 import com.example.ui.components.BudgetLimitCue
 import com.example.ui.components.computeBudgetLimitCues
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -560,8 +561,8 @@ class KindBudgetViewModel(
     private val smartDropSorter: SmartDropAiSorter = SmartDropAiSorter(),
     private val smartDropHistoryStore: SmartDropHistoryStore? = null,
     private val appearanceStore: AppearancePreferencesStore? = null,
-    private val cashAccountRepository: CashAccountRepository? = null,
-    private val recurringRuleRepository: RecurringRuleRepository? = null,
+    private val cashAccountRepository: CashAccountStore? = null,
+    private val recurringRuleRepository: RecurringRuleStore? = null,
     private val homeQuickPinStore: HomeQuickPinStore? = null,
     coachContext: Context? = null
 ) : ViewModel() {
@@ -785,6 +786,7 @@ class KindBudgetViewModel(
         if (recurringRuleRepository == null) return
         viewModelScope.launch {
             recurringRules.collect { rules ->
+                coachAppContext?.let { RecurringAutoLogScheduler.sync(it, rules) }
                 val dueRules = findDueAutoLogRules(rules)
                 if (dueRules.isEmpty()) return@collect
                 var loggedCount = 0

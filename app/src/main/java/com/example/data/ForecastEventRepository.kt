@@ -19,12 +19,14 @@ import java.time.LocalDate
 import java.util.UUID
 
 data class SavedForecastEvent(val event: ForecastEvent, val revision: Long, val editToken: String)
+// `serverConfirmed` means the authoritative backend confirmed the write; for a local owner, Room is that backend.
 data class ForecastEventsState(val records: List<SavedForecastEvent>, val serverConfirmed: Boolean)
 
 interface ForecastEventStore {
     fun observe(): Flow<ForecastEventsState>
     suspend fun save(event: ForecastEvent, expectedToken: String?)
     suspend fun delete(record: SavedForecastEvent)
+    fun newId(): String = UUID.randomUUID().toString()
 }
 
 /** Only plannedEvents is writable. Forecasts and review acknowledgements cannot write a ledger. */
@@ -36,7 +38,7 @@ class ForecastEventRepository(
 ) : ForecastEventStore {
     private fun checkOwner() = check(auth.currentUser?.uid == userId)
     private fun collection() = db.collection("users").document(userId.also { checkOwner() }).collection("plannedEvents")
-    fun newId(): String = UUID.randomUUID().toString()
+    override fun newId(): String = UUID.randomUUID().toString()
 
     override fun observe(): Flow<ForecastEventsState> = flow {
         emitAll(collection().snapshots(MetadataChanges.INCLUDE).map { snapshot ->

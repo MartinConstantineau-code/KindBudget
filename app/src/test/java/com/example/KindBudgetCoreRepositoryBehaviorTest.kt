@@ -33,6 +33,7 @@ abstract class KindBudgetCoreRepositoryBehaviorTest {
   protected abstract suspend fun newSubject(): RepositorySubject
 
   protected abstract suspend fun seedCashAccount(ownerId: String, accountId: String, balance: Double)
+  protected abstract suspend fun reconcileCashAccount(ownerId: String, accountId: String, balance: Double, cutoffMillis: Long)
   protected abstract suspend fun cashAccount(ownerId: String, accountId: String): CashAccount?
   protected abstract suspend fun seedRecurringRule(ownerId: String, ruleId: String, accountId: String)
   protected abstract suspend fun recurringRule(ownerId: String, ruleId: String): RecurringRule?
@@ -296,6 +297,79 @@ abstract class KindBudgetCoreRepositoryBehaviorTest {
     withTimeout(10_000) {
       repository.observeTransactions(ownerId).first { snapshot -> snapshot.value.none { it.id == transactionId } }
     }
+  }
+
+  @Test
+  fun `editing or deleting a pre-reconciliation entry preserves the reconciled balance`() = behaviorTest {
+    val (repository, ownerId) = newSubject()
+    seedCashAccount(ownerId, "acct", 100.0)
+
+    val transactionId = repository.addTransaction(
+      userId = ownerId,
+      title = "Old groceries",
+      amount = 20.0,
+      categoryId = "food",
+      categoryName = "Food",
+      moodTag = MoodTag.ESSENTIAL,
+      note = null,
+      occurredAtMillis = 1_000L,
+      accountId = "acct",
+    ).requireSuccess()
+    assertEquals(80.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+
+    reconcileCashAccount(ownerId, "acct", balance = 100.0, cutoffMillis = 2_000L)
+
+    repository.updateTransaction(
+      userId = ownerId,
+      transactionId = transactionId,
+      title = "Old groceries",
+      amount = 10.0,
+      categoryId = "food",
+      categoryName = "Food",
+      moodTag = MoodTag.ESSENTIAL,
+      note = null,
+      occurredAtMillis = 1_000L,
+    ).requireSuccess()
+    assertEquals(100.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+
+    repository.deleteTransaction(ownerId, transactionId).requireSuccess()
+    assertEquals(100.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+  }
+
+  @Test
+  fun `backdating a new entry before reconciliation does not change the reconciled balance`() = behaviorTest {
+    val (repository, ownerId) = newSubject()
+    seedCashAccount(ownerId, "acct", 100.0)
+    reconcileCashAccount(ownerId, "acct", balance = 100.0, cutoffMillis = 2_000L)
+
+    val transactionId = repository.addTransaction(
+      userId = ownerId,
+      title = "Backdated groceries",
+      amount = 20.0,
+      categoryId = "food",
+      categoryName = "Food",
+      moodTag = MoodTag.ESSENTIAL,
+      note = null,
+      occurredAtMillis = 1_000L,
+      accountId = "acct",
+    ).requireSuccess()
+    assertEquals(100.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+
+    repository.updateTransaction(
+      userId = ownerId,
+      transactionId = transactionId,
+      title = "Backdated groceries",
+      amount = 10.0,
+      categoryId = "food",
+      categoryName = "Food",
+      moodTag = MoodTag.ESSENTIAL,
+      note = null,
+      occurredAtMillis = 1_000L,
+    ).requireSuccess()
+    assertEquals(100.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+
+    repository.deleteTransaction(ownerId, transactionId).requireSuccess()
+    assertEquals(100.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
   }
 
   @Test

@@ -16,11 +16,33 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+interface CashAccountStore {
+    fun observeAccounts(userId: String): Flow<List<CashAccount>>
+    fun observeAccountsSnapshot(userId: String): Flow<FinancialSnapshot<List<CashAccount>>>
+    suspend fun addAccount(
+        name: String,
+        type: CashAccountType,
+        balance: Double,
+        creditLimit: Double = 0.0,
+        defaultAccount: Boolean = false
+    ): String
+    suspend fun reconcileBalance(accountId: String, actualBalance: Double): Double
+    suspend fun recordCreditCardPayment(
+        fromLiquidAccountId: String,
+        toCreditCardId: String,
+        amount: Double,
+        operationId: String? = null,
+        rewardTokens: Long = 0L
+    ): String
+    suspend fun reverseCreditCardPayment(paymentTransactionId: String)
+    suspend fun deleteAccount(accountId: String, linkedRecurringRuleIds: List<String> = emptyList())
+}
+
 /**
  * Standalone Firestore repository for real user accounts (Chequing, Credit Card, Savings, Cash)
  * under `/users/{userId}/cashAccounts/{accountId}`.
  */
-class CashAccountRepository(private val db: FirebaseFirestore) {
+class CashAccountRepository(private val db: FirebaseFirestore) : CashAccountStore {
 
     private fun requireUserId(): String =
         Firebase.auth.currentUser?.uid
@@ -29,9 +51,9 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
     private fun accountsCollection(userId: String) =
         db.collection("users").document(userId).collection("cashAccounts")
 
-    fun observeAccounts(userId: String): Flow<List<CashAccount>> = observeAccountsSnapshot(userId).map { it.value }
+    override fun observeAccounts(userId: String): Flow<List<CashAccount>> = observeAccountsSnapshot(userId).map { it.value }
 
-    fun observeAccountsSnapshot(userId: String): Flow<FinancialSnapshot<List<CashAccount>>> =
+    override fun observeAccountsSnapshot(userId: String): Flow<FinancialSnapshot<List<CashAccount>>> =
         accountsCollection(userId)
             .orderBy("createdAt", Query.Direction.ASCENDING)
             .snapshots(MetadataChanges.INCLUDE)
@@ -46,12 +68,12 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
                 emit(FinancialSnapshot(emptyList(), true, false))
             }
 
-    suspend fun addAccount(
+    override suspend fun addAccount(
         name: String,
         type: CashAccountType,
         balance: Double,
-        creditLimit: Double = 0.0,
-        defaultAccount: Boolean = false
+        creditLimit: Double,
+        defaultAccount: Boolean
     ): String {
         val uid = requireUserId()
         val cleanName = name.trim().take(60)
@@ -88,7 +110,7 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
      * Reconciles an account to [actualBalance] inside a transaction and returns the delta
      * (`actualBalance - previousBalance`) so the caller can optionally record an adjustment entry.
      */
-    suspend fun reconcileBalance(accountId: String, actualBalance: Double): Double {
+    override suspend fun reconcileBalance(accountId: String, actualBalance: Double): Double {
         val uid = requireUserId()
         val ref = accountsCollection(uid).document(accountId)
         val nowMillis = System.currentTimeMillis()
@@ -119,12 +141,12 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
      * Records a credit card payment from a liquid chequing/cash account to a credit card account
      * inside a single Firestore transaction so both balances stay in sync atomically.
      */
-    suspend fun recordCreditCardPayment(
+    override suspend fun recordCreditCardPayment(
         fromLiquidAccountId: String,
         toCreditCardId: String,
         amount: Double,
-        operationId: String? = null,
-        rewardTokens: Long = 0L
+        operationId: String?,
+        rewardTokens: Long
     ): String {
         val uid = requireUserId()
         val paymentCents = BudgetMoney.positiveCents(amount)
@@ -227,7 +249,7 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
     }
 
     /** Atomically reverses a tracked card payment only while its exact ledger row remains intact. */
-    suspend fun reverseCreditCardPayment(paymentTransactionId: String) {
+    override suspend fun reverseCreditCardPayment(paymentTransactionId: String) {
         val uid = requireUserId()
         require(paymentTransactionId.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) { "Invalid payment record." }
         val transactions = db.collection("users").document(uid).collection("transactions")
@@ -276,7 +298,7 @@ class CashAccountRepository(private val db: FirebaseFirestore) {
      * Deletes an account and its recurring schedules in one batch. Historical transactions are kept:
      * once the account document is gone they remain activity records rather than balance mutations.
      */
-    suspend fun deleteAccount(accountId: String, linkedRecurringRuleIds: List<String> = emptyList()) {
+    override suspend fun deleteAccount(accountId: String, linkedRecurringRuleIds: List<String>) {
         val uid = requireUserId()
         require(linkedRecurringRuleIds.size <= 450) { "Too many schedules are linked to this account." }
         try {

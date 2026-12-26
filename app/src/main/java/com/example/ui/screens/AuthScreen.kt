@@ -30,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,7 +62,11 @@ import com.example.ui.theme.LocalKindBudgetColors
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
-    modifier: Modifier = Modifier
+    onUseDevice: () -> Unit,
+    modifier: Modifier = Modifier,
+    autoSignInEnabled: Boolean = true,
+    onCloudSignInStarted: () -> Unit = {},
+    onCloudSignInAbandoned: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -70,7 +76,11 @@ fun AuthScreen(
     var isCheckingAutoSignIn by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(autoSignInEnabled) {
+        if (!autoSignInEnabled) {
+            isCheckingAutoSignIn = false
+            return@LaunchedEffect
+        }
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -123,7 +133,7 @@ fun AuthScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_hero_calm_garden_1797626789189),
-                    contentDescription = "Calm botanical desk illustration with savings jar",
+                    contentDescription = stringResource(R.string.auth_hero_image_cd),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -136,7 +146,7 @@ fun AuthScreen(
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Text(
-                    text = "SHAME-FREE MONEY CARE",
+                    text = stringResource(R.string.auth_badge),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.Bold,
@@ -147,7 +157,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Welcome to KindBudget",
+                text = stringResource(R.string.auth_welcome),
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
@@ -156,7 +166,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "A calm space for budgeting, spending, savings, and debt — designed around how ADHD and neurodivergent minds actually work.",
+                text = stringResource(R.string.auth_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -173,22 +183,22 @@ fun AuthScreen(
                     icon = Icons.Rounded.Spa,
                     iconTint = MaterialTheme.colorScheme.primary,
                     iconBg = MaterialTheme.colorScheme.primaryContainer,
-                    title = "One Calm Number at a Time",
-                    subtitle = "Focus Mode & Low-Stim Mode cut clutter whenever your brain needs quiet."
+                    title = stringResource(R.string.auth_highlight_focus_title),
+                    subtitle = stringResource(R.string.auth_highlight_focus_body)
                 )
                 AuthHighlightRow(
                     icon = Icons.Rounded.AutoAwesome,
                     iconTint = extended.sparkGold,
                     iconBg = extended.sparkGoldContainer,
-                    title = "Instant Dopamine Spark Tokens",
-                    subtitle = "Earn tokens and unlock celebration animations every time you log or hit a milestone."
+                    title = stringResource(R.string.auth_highlight_spark_title),
+                    subtitle = stringResource(R.string.auth_highlight_spark_body)
                 )
                 AuthHighlightRow(
                     icon = Icons.Rounded.HourglassTop,
                     iconTint = extended.shieldLavender,
                     iconBg = extended.shieldLavenderContainer,
-                    title = "Impulse Shield Cooling Timer",
-                    subtitle = "Pause unplanned buys for 24h and write 3 reasons before deciding."
+                    title = stringResource(R.string.auth_highlight_shield_title),
+                    subtitle = stringResource(R.string.auth_highlight_shield_body)
                 )
             }
 
@@ -212,7 +222,38 @@ fun AuthScreen(
             }
 
             Button(
+                onClick = onUseDevice,
+                enabled = !isLoading,
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .testTag("use_on_device_button")
+            ) {
+                Text(
+                    text = stringResource(R.string.auth_use_on_device),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = stringResource(R.string.auth_use_on_device_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            OutlinedButton(
                 onClick = {
+                    onCloudSignInStarted()
                     errorMessage = null
                     isLoading = true
                     onGoogleSignInClicked(
@@ -225,19 +266,17 @@ fun AuthScreen(
                         onAuthError = { msg ->
                             isLoading = false
                             errorMessage = msg
+                            onCloudSignInAbandoned()
                         },
                         scope = scope,
                         onAuthCancelled = {
                             isLoading = false
+                            onCloudSignInAbandoned()
                         }
                     )
                 },
                 enabled = !isLoading && !isCheckingAutoSignIn,
                 shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
@@ -246,12 +285,12 @@ fun AuthScreen(
                 if (isLoading || isCheckingAutoSignIn) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         strokeWidth = 2.5.dp
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = if (isCheckingAutoSignIn) "Checking your calm space..." else "Signing in...",
+                        text = stringResource(if (isCheckingAutoSignIn) R.string.auth_checking_space else R.string.auth_signing_in),
                         style = MaterialTheme.typography.labelLarge
                     )
                 } else {
@@ -262,7 +301,7 @@ fun AuthScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Sign in with Google",
+                        text = stringResource(R.string.auth_sign_in_google),
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -271,7 +310,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Your budgets, goals, and impulse wins stay safely synced to your private account.",
+                text = stringResource(R.string.auth_google_sync_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

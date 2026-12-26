@@ -42,6 +42,16 @@ class LocalIdentityStore(context: Context) {
             identity
         }
 
+    fun isEntryEnabled(): Boolean = prefs.getBoolean(KEY_ENTRY_ENABLED, false)
+
+    fun markEntryEnabled() {
+        prefs.edit().putBoolean(KEY_ENTRY_ENABLED, true).apply()
+    }
+
+    fun markEntryDisabled() {
+        prefs.edit().putBoolean(KEY_ENTRY_ENABLED, false).apply()
+    }
+
     fun rename(displayName: String) {
         val clean = displayName.trim().take(60).ifBlank { DEFAULT_DISPLAY_NAME }
         prefs.edit().putString(KEY_DISPLAY_NAME, clean).apply()
@@ -62,6 +72,7 @@ class LocalIdentityStore(context: Context) {
         const val KEY_DISPLAY_NAME = "display_name"
         const val KEY_CREATED = "created_at"
         const val KEY_LINKED_CLOUD = "linked_cloud_user_id"
-        const val DEFAULT_DISPLAY_NAME = "On this device"
+        const val KEY_ENTRY_ENABLED = "local_entry_enabled"
+        const val DEFAULT_DISPLAY_NAME = "Friend"
     }
 }

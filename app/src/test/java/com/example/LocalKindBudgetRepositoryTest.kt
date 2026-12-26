@@ -15,6 +15,7 @@ import com.example.data.MoodTag
 import com.example.data.RecurringCadence
 import com.example.data.RecurringRule
 import com.example.data.TransactionEntryType
+import com.example.data.local.LocalCashAccountRepository
 import com.example.data.local.LocalDocumentWrite
 import com.example.data.local.LocalFinanceCollections
 import com.example.data.local.LocalFinanceDatabase
@@ -112,6 +113,53 @@ class LocalKindBudgetRepositoryTest {
     assertTrue(repository.deleteTransaction(OWNER, transactionId).isSuccess)
     assertEquals(200.0, cashAccount("acct").balance, 0.0001)
     assertTrue(repository.observeTransactions(OWNER).first().value.isEmpty())
+  }
+
+  @Test
+  fun `editing or deleting a pre-reconciliation entry preserves the reconciled balance`() = runTest {
+    seedCashAccount("acct", 100.0)
+    val transactionId = repository.addTransaction(
+      OWNER, "Old groceries", 20.0, "food", "Food", MoodTag.ESSENTIAL, null,
+      occurredAtMillis = 1_000L, accountId = "acct",
+    ).getOrThrow()
+    assertEquals(80.0, cashAccount("acct").balance, 0.0001)
+
+    val reconciled = cashAccount("acct").copy(balance = 100.0, lastReconciledAtMillis = 2_000L)
+    store.upsert(OWNER, listOf(LocalDocumentWrite(
+      LocalFinanceCollections.CASH_ACCOUNTS,
+      "acct",
+      LocalFinanceSerialization.encodeCashAccount(reconciled),
+    )))
+
+    assertTrue(repository.updateTransaction(
+      OWNER, transactionId, "Old groceries", 10.0, "food", "Food", MoodTag.ESSENTIAL, null,
+      occurredAtMillis = 1_000L,
+    ).isSuccess)
+    assertEquals(100.0, cashAccount("acct").balance, 0.0001)
+    assertNull(repository.observeTransactions(OWNER).first().value.single().accountBalanceDeltaCents)
+
+    assertTrue(repository.deleteTransaction(OWNER, transactionId).isSuccess)
+    assertEquals(100.0, cashAccount("acct").balance, 0.0001)
+  }
+
+  @Test
+  fun `editing or deleting a card payment keeps both account balances linked`() = runTest {
+    val accounts = LocalCashAccountRepository(store, OWNER)
+    val chequing = accounts.addAccount("Everyday", CashAccountType.CHEQUING, 1000.0)
+    val card = accounts.addAccount("Visa", CashAccountType.CREDIT_CARD, 200.0, creditLimit = 3000.0)
+    val paymentId = accounts.recordCreditCardPayment(chequing, card, 125.50, operationId = "reviewed-payment-edit")
+
+    assertTrue(repository.updateTransaction(
+      OWNER, paymentId, "Card payment: Visa", 100.0, "transfer", "Transfer", MoodTag.PLANNED,
+      "Paid Visa from Everyday", entryType = TransactionEntryType.TRANSFER,
+    ).isSuccess)
+    assertEquals(900.0, cashAccount(chequing).balance, 0.0001)
+    assertEquals(100.0, cashAccount(card).balance, 0.0001)
+    assertEquals(-10_000L, repository.observeTransactions(OWNER).first().value.single().accountBalanceDeltaCents)
+
+    assertTrue(repository.deleteTransaction(OWNER, paymentId).isSuccess)
+    assertEquals(1000.0, cashAccount(chequing).balance, 0.0001)
+    assertEquals(200.0, cashAccount(card).balance, 0.0001)
   }
 
   @Test

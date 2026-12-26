@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.edit
 import com.example.data.RecurringRule
-import com.google.firebase.auth.FirebaseAuth
+import com.example.data.local.CurrentAccountOwner
 
 /** Persists and restores the next inexact wake-up used for due recurring auto-log rules. */
 object RecurringAutoLogScheduler {
@@ -19,7 +19,7 @@ object RecurringAutoLogScheduler {
     private const val OVERDUE_RETRY_DELAY_MILLIS = 30L * 60L * 1000L
 
     fun sync(context: Context, rules: List<RecurringRule>) {
-        val uid = currentUid() ?: run {
+        val uid = currentUid(context) ?: run {
             cancel(context)
             return
         }
@@ -79,5 +79,5 @@ object RecurringAutoLogScheduler {
         )
     }
 
-    private fun currentUid(): String? = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+    private fun currentUid(context: Context): String? = CurrentAccountOwner.currentOwnerId(context)
 }

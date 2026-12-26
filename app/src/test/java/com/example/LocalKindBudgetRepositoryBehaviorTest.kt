@@ -67,6 +67,18 @@ class LocalKindBudgetRepositoryBehaviorTest : KindBudgetCoreRepositoryBehaviorTe
     )))
   }
 
+  override suspend fun reconcileCashAccount(ownerId: String, accountId: String, balance: Double, cutoffMillis: Long) {
+    val account = cashAccount(ownerId, accountId) ?: error("Missing account $accountId")
+    store.upsert(ownerId, listOf(LocalDocumentWrite(
+      LocalFinanceCollections.CASH_ACCOUNTS,
+      accountId,
+      LocalFinanceSerialization.encodeCashAccount(account.copy(
+        balance = balance,
+        lastReconciledAtMillis = cutoffMillis,
+      )),
+    )))
+  }
+
   override suspend fun cashAccount(ownerId: String, accountId: String): CashAccount? {
     val docs = store.observeDocuments(ownerId, LocalFinanceCollections.CASH_ACCOUNTS).first()
     val document = docs.singleOrNull { it.documentId == accountId } ?: return null

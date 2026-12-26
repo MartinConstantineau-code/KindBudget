@@ -32,7 +32,7 @@ class LocalPaydayPlanRepository(
             val saved = documents.singleOrNull { it.documentId == "current" }?.let {
                 LocalFinanceSerialization.decodePaydayPlan(JSONObject(it.payloadJson))
             }
-            PaydayPlanState(saved, serverConfirmed = false)
+            PaydayPlanState(saved, serverConfirmed = true)
         }
 
     override suspend fun save(plan: PaydayPlan, expectedToken: String?) {
@@ -71,7 +71,7 @@ class LocalForecastEventRepository(
         store.observeDocuments(ownerId, "plannedEvents").map { documents ->
             val records = documents.map { LocalFinanceSerialization.decodeForecastEvent(JSONObject(it.payloadJson)) }
                 .sortedWith(compareBy<SavedForecastEvent> { it.event.date }.thenBy { it.event.id })
-            ForecastEventsState(records, serverConfirmed = false)
+            ForecastEventsState(records, serverConfirmed = true)
         }
 
     override suspend fun save(event: ForecastEvent, expectedToken: String?) {
@@ -124,7 +124,7 @@ class LocalRegisteredFinanceRepository(
                 accounts.sortedBy { it.name },
                 entries.sortedWith(compareByDescending<RegisteredEntry> { it.date }.thenBy { it.id }),
                 rooms,
-                serverConfirmed = false,
+                serverConfirmed = true,
             )
         }
 
