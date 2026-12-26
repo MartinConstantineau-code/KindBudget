@@ -2,6 +2,7 @@ package com.example.data.sync
 
 import com.example.data.local.LocalMutationEntity
 import com.example.data.local.LocalMutationOperations
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -128,6 +129,20 @@ class DosyncCodecTest {
     assertEquals("m-conflict", decoded.operations.single().resolutionOfMutationId)
     assertEquals(2L, decoded.operations.single().resolutionLocalRevision)
     assertEquals("c".repeat(64), decoded.operations.single().resolutionLocalPayloadHash)
+  }
+
+  @Test
+  fun `ordinary operations keep upgrade stable serialized metadata`() {
+    val batch = batch(listOf(mutation("m1")))
+
+    val encoded = String(DosyncCodec.encodeBatch(batch), Charsets.UTF_8)
+    val root = JSONObject(encoded)
+    val operation = root.getJSONArray("operations").getJSONObject(0)
+
+    assertEquals(3, root.getJSONObject("schemaVersions").getInt("kindbudget-local"))
+    assertTrue(!operation.has("resolutionOfMutationId"))
+    assertTrue(!operation.has("resolutionLocalRevision"))
+    assertTrue(!operation.has("resolutionLocalPayloadHash"))
   }
 
   @Test

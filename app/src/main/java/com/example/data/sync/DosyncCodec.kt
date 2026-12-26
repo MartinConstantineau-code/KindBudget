@@ -56,7 +56,7 @@ internal object DosyncCodec {
             .put("epoch", batch.epoch)
             .put("lamport", batch.lamport)
             .put("parents", JSONArray().also { array -> batch.parents.forEach { array.put(it) } })
-            .put("schemaVersions", JSONObject().put("kindbudget-local", 4))
+            .put("schemaVersions", JSONObject().put("kindbudget-local", schemaVersionFor(batch)))
             .put("createdAtMillis", batch.createdAtMillis)
             .put("operations", operations)
         batch.atomicGroup?.let { group ->
@@ -120,6 +120,9 @@ internal object DosyncCodec {
     }
 
 
+    private fun schemaVersionFor(batch: DosyncBatch): Long =
+        if (batch.operations.any { it.resolutionOfMutationId.isNotEmpty() }) 4L else 3L
+
     /** Conservative serialized-size ceiling used before allocating one large batch string. */
     fun serializedSizeUpperBound(batch: DosyncBatch): Int {
         validateBatch(batch)
@@ -160,8 +163,8 @@ internal object DosyncCodec {
     fun serializedOperationBytes(op: LocalMutationEntity): Int =
         operationJson(op).toString().toByteArray(Charsets.UTF_8).size
 
-    private fun operationJson(op: LocalMutationEntity): JSONObject =
-        JSONObject()
+    private fun operationJson(op: LocalMutationEntity): JSONObject {
+        val row = JSONObject()
             .put("mutationId", op.mutationId)
             .put("ownerId", op.ownerId)
             .put("collection", op.collection)
@@ -173,9 +176,13 @@ internal object DosyncCodec {
             .put("basePayloadHash", op.basePayloadHash)
             .put("transactionId", op.transactionId)
             .put("resultRevision", op.resultRevision)
-            .put("resolutionOfMutationId", op.resolutionOfMutationId)
-            .put("resolutionLocalRevision", op.resolutionLocalRevision)
-            .put("resolutionLocalPayloadHash", op.resolutionLocalPayloadHash)
+        if (op.resolutionOfMutationId.isNotEmpty()) {
+            row.put("resolutionOfMutationId", op.resolutionOfMutationId)
+                .put("resolutionLocalRevision", op.resolutionLocalRevision)
+                .put("resolutionLocalPayloadHash", op.resolutionLocalPayloadHash)
+        }
+        return row
+    }
 
     private fun validateBatch(batch: DosyncBatch) {
         validId(batch.batchId, "batch")
