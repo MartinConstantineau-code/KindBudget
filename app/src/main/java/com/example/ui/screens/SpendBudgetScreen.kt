@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
 import android.content.ClipData
+import com.example.ui.components.amountInputString
 import com.example.ui.components.parseCanadianAmountCents
+import com.example.ui.components.suggestedRolloverCents
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -2672,7 +2674,7 @@ private fun SweepUnspentToSavingsDialog(
     onConfirm: (SavingsGoal, Long) -> Unit
 ) {
     var selectedGoalId by remember { mutableStateOf(savingsGoals.first().id) }
-    var amountText by remember { mutableStateOf("%.0f".format(unspentRoomCents.coerceAtMost(50_000L) / 100.0)) }
+    var amountText by remember { mutableStateOf(amountInputString(unspentRoomCents.coerceAtMost(50_000L))) }
     val amount = parseCanadianAmountCents(amountText)
     val selectedGoal = savingsGoals.firstOrNull { it.id == selectedGoalId } ?: savingsGoals.first()
 
@@ -2712,7 +2714,7 @@ private fun SweepUnspentToSavingsDialog(
         confirmButton = {
             Button(
                 onClick = { amount?.let { onConfirm(selectedGoal, it) } },
-                enabled = amount != null && amount > 0L,
+                enabled = amount != null && amount > 0L && amount <= unspentRoomCents,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text(stringResource(R.string.ui_sweep_now))
@@ -2733,7 +2735,7 @@ private fun RolloverSurplusToBucketDialog(
     onConfirm: (BudgetCategory, Long) -> Unit
 ) {
     var selectedBucketId by remember { mutableStateOf(budgets.first().id) }
-    var amountText by remember { mutableStateOf("%.0f".format((unspentRoomCents / 200.0).coerceAtLeast(10.0))) }
+    var amountText by remember { mutableStateOf(amountInputString(suggestedRolloverCents(unspentRoomCents))) }
     val amount = parseCanadianAmountCents(amountText)
     val selectedBucket = budgets.firstOrNull { it.id == selectedBucketId } ?: budgets.first()
 
@@ -2773,7 +2775,7 @@ private fun RolloverSurplusToBucketDialog(
         confirmButton = {
             Button(
                 onClick = { amount?.let { onConfirm(selectedBucket, it) } },
-                enabled = amount != null && amount > 0L,
+                enabled = amount != null && amount > 0L && amount <= unspentRoomCents,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text(stringResource(R.string.ui_roll_over))

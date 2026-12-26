@@ -20,6 +20,7 @@ import com.example.ui.components.BudgetLimitTier
 import com.example.ui.components.computeBudgetLimitCues
 import com.example.ui.components.evaluateAmountExpressionCents
 import com.example.ui.components.scaledAmountCents
+import com.example.ui.components.suggestedRolloverCents
 import com.example.ui.components.evaluateBudgetLimitCue
 import com.example.ui.components.formatCountdown
 import com.example.ui.components.formatCurrency
@@ -285,6 +286,14 @@ class BudgetingModelsAndMathTest {
     }
 
     // ---- AmountMathUtils ----
+
+    @Test
+    fun amountMathUtils_rolloverSuggestionNeverExceedsExactUnspentRoom() {
+        assertEquals(2_500L, suggestedRolloverCents(5_000L))
+        assertEquals(1_000L, suggestedRolloverCents(1_500L))
+        assertEquals(499L, suggestedRolloverCents(499L))
+        assertEquals(0L, suggestedRolloverCents(0L))
+    }
 
     @Test
     fun amountMathUtils_quickHelpersScaleExactCents() {

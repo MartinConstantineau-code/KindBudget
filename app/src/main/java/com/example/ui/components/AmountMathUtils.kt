@@ -135,6 +135,12 @@ internal fun scaledAmountCents(amountCents: Long, numerator: Long, denominator: 
         .longValueExact()
 }.getOrNull()
 
+/** Suggest at most half of exact unspent room for rollover, preferring a $10 minimum without exceeding available room. */
+internal fun suggestedRolloverCents(unspentRoomCents: Long): Long {
+    if (unspentRoomCents <= 0L) return 0L
+    return (unspentRoomCents / 2L).coerceAtLeast(1_000L).coerceAtMost(unspentRoomCents)
+}
+
 /** Decimal input representation of exact cents; parsing converts back once at the input boundary. */
 fun amountInputString(amountCents: Long): String = BigDecimal.valueOf(amountCents, 2).toPlainString()
 
