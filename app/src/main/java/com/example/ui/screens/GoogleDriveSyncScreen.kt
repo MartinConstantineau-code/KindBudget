@@ -53,13 +53,14 @@ import com.example.data.sync.SyncQuotaException
 import com.example.data.sync.SyncVaultAlreadyExistsException
 import com.example.data.sync.SyncVaultNotFoundException
 import com.example.data.sync.SyncVaultPassphraseException
-import com.example.finance.registeredCurrency
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.math.BigDecimal
 import java.text.NumberFormat
+import java.util.Locale
 
 private enum class DrivePairingMode { CREATE, JOIN }
 private enum class DrivePendingOperation { CREATE, JOIN, SYNC }
@@ -746,14 +747,14 @@ private fun ConflictVersionComparison(
     val remoteSummary = if (conflict.operation == LocalMutationOperations.DELETE) {
         stringResource(R.string.drive_sync_conflict_deleted_version)
     } else {
-        conflict.remotePayloadJson?.let(::summarizeConflictPayload)
+        conflict.remotePayloadJson?.let { summarizeConflictPayload(it, conflictFieldLabels(), stringResource(R.string.drive_sync_conflict_details_unavailable)) }
             ?: stringResource(R.string.drive_sync_conflict_unavailable_version)
     }
     val localSummary = when {
         !loaded -> stringResource(R.string.drive_sync_loading)
         document == null -> stringResource(R.string.drive_sync_conflict_no_local_copy)
         document.deleted -> stringResource(R.string.drive_sync_conflict_deleted_version)
-        else -> summarizeConflictPayload(document.payloadJson)
+        else -> summarizeConflictPayload(document.payloadJson, conflictFieldLabels(), stringResource(R.string.drive_sync_conflict_details_unavailable))
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -796,7 +797,35 @@ private fun payloadTitle(payloadJson: String?): String? {
     }.getOrNull()
 }
 
-private fun summarizeConflictPayload(payloadJson: String): String = runCatching {
+@Composable
+private fun conflictFieldLabels(): Map<String, String> = mapOf(
+    "name" to stringResource(R.string.drive_sync_field_name),
+    "title" to stringResource(R.string.drive_sync_field_title),
+    "displayName" to stringResource(R.string.drive_sync_field_display_name),
+    "merchant" to stringResource(R.string.drive_sync_field_merchant),
+    "description" to stringResource(R.string.drive_sync_field_description),
+    "note" to stringResource(R.string.drive_sync_field_note),
+    "amountCents" to stringResource(R.string.drive_sync_field_amount),
+    "monthlyLimitCents" to stringResource(R.string.drive_sync_field_monthly_limit),
+    "balanceCents" to stringResource(R.string.drive_sync_field_balance),
+    "currentBalanceCents" to stringResource(R.string.drive_sync_field_current_balance),
+    "targetAmountCents" to stringResource(R.string.drive_sync_field_target_amount),
+    "originalBalanceCents" to stringResource(R.string.drive_sync_field_original_balance),
+    "minimumPaymentCents" to stringResource(R.string.drive_sync_field_minimum_payment),
+    "estimatedPriceCents" to stringResource(R.string.drive_sync_field_estimated_price),
+    "currentAmountCents" to stringResource(R.string.drive_sync_field_current_amount),
+    "monthlyIncomeCents" to stringResource(R.string.drive_sync_field_monthly_income),
+    "incomeBaselineMonthlyCents" to stringResource(R.string.drive_sync_field_income_baseline),
+    "currency" to stringResource(R.string.drive_sync_field_currency),
+    "categoryName" to stringResource(R.string.drive_sync_field_category),
+    "status" to stringResource(R.string.drive_sync_field_status),
+    "cadence" to stringResource(R.string.drive_sync_field_cadence),
+    "dueDayOfMonth" to stringResource(R.string.drive_sync_field_due_day),
+    "aprBasisPoints" to stringResource(R.string.drive_sync_field_apr),
+    "taxSetAsideBasisPoints" to stringResource(R.string.drive_sync_field_tax_set_aside),
+)
+
+private fun summarizeConflictPayload(payloadJson: String, labels: Map<String, String>, unavailable: String): String = runCatching {
     val payload = JSONObject(payloadJson)
     val excluded = setOf("payloadVersion", "id", "userId", "createdAtMillis", "updatedAtMillis")
     val priority = listOf(
@@ -805,21 +834,28 @@ private fun summarizeConflictPayload(payloadJson: String): String = runCatching 
         "targetAmountCents", "originalBalanceCents", "minimumPaymentCents", "estimatedPriceCents",
     )
     val keys = payload.keys().asSequence()
-        .filter { it !in excluded && !payload.isNull(it) }
+        .filter { it !in excluded && it in labels && !payload.isNull(it) }
         .sortedWith(compareBy({ priority.indexOf(it).let { index -> if (index < 0) Int.MAX_VALUE else index } }, { it }))
         .take(5)
         .toList()
-    keys.joinToString("\n") { key -> humanizeConflictKey(key) + ": " + formatConflictValue(key, payload.get(key)) }
+    if (keys.isEmpty()) return@runCatching unavailable
+    keys.joinToString("\n") { key -> labels.getValue(key) + ": " + formatConflictValue(key, payload.get(key)) }
 }.getOrDefault(payloadJson)
-
-private fun humanizeConflictKey(key: String): String =
-    key.replace(Regex("([a-z0-9])([A-Z])")) { match -> match.groupValues[1] + " " + match.groupValues[2].lowercase() }
 
 private fun formatConflictValue(key: String, value: Any): String = when {
     value == JSONObject.NULL -> "—"
-    key.endsWith("Cents") && value is Number -> registeredCurrency(value.toLong())
+    key.endsWith("Cents") && value is Number -> formatConflictCad(value.toLong())
     key.endsWith("BasisPoints") && value is Number -> NumberFormat.getPercentInstance().apply {
         maximumFractionDigits = 2
     }.format(value.toLong() / 10_000.0)
     else -> value.toString()
+}
+
+private fun formatConflictCad(cents: Long): String {
+    val locale = if (Locale.getDefault().language == "fr") Locale.CANADA_FRENCH else Locale.CANADA
+    val amount = NumberFormat.getNumberInstance(locale).apply {
+        minimumFractionDigits = 2
+        maximumFractionDigits = 2
+    }.format(BigDecimal.valueOf(cents, 2))
+    return if (locale.language == "fr") amount + "\u202F$\u202FCA" else "CA$" + amount
 }
