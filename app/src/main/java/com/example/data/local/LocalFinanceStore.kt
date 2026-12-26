@@ -1115,7 +1115,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                         LocalFinanceSerialization.canonicalPayloadJson(mutation.collection, current.payloadJson) ==
                         LocalFinanceSerialization.canonicalPayloadJson(mutation.collection, payload)
                     val resolutionPayloadMatches = identical && mutation.resolutionOfMutationId.isNotEmpty() &&
-                        mutation.resultRevision > (current?.revision ?: 0L)
+                        mutation.resultRevision > current.revision
                     if (canApply || resolutionPayloadMatches) {
                         overlay[mutation.collection to mutation.documentId] = SimulatedDocument(
                             revision = mutation.resultRevision,
@@ -1163,12 +1163,12 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         val identicalPayload = current != null && !current.deleted &&
             LocalFinanceSerialization.canonicalPayloadJson(mutation.collection, current.payloadJson) == canonicalPayloadJson
         if (!canApply && identicalPayload && mutation.resolutionOfMutationId.isNotEmpty() &&
-            mutation.resultRevision > (current?.revision ?: 0L)
+            mutation.resultRevision > current.revision
         ) {
             canApply = true
         }
         if (!canApply && identicalPayload) {
-            if (current != null && current.syncState == LocalSyncStates.CONFLICT) {
+            if (current.syncState == LocalSyncStates.CONFLICT) {
                 dao.upsertDocument(current.copy(syncState = LocalSyncStates.SYNCED))
             }
             clearResolvedConflicts(ownerId, mutation, syncVaultId, resolutionGroup)
