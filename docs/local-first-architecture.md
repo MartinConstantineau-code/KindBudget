@@ -24,7 +24,8 @@ financial-safety rules in `docs/personal-reliability-phase-6.md` or the Canada p
   monotonically increasing local revision, sync state, and tombstone flag.
 - `local_mutations`: deterministic outbox rows written in the same Room transaction as
   the document mutation. Each row records operation, payload or tombstone, base revision,
-  atomic transaction group, resulting revision, attempts, and last error.
+  the SHA-256 hash of the canonical base payload, atomic transaction group, resulting
+  revision, attempts, and last error.
 - `sync_processed_mutations`: durable exactly-once application markers for published or
   received operation IDs.
 - `sync_conflicts`: conflict evidence preserved for user review instead of silent
@@ -60,10 +61,12 @@ names, sizes, timing and approximate operation counts, but not plaintext financi
 Publishing drains `local_mutations` in creation order, chunks them without splitting an
 atomic transaction group, writes the immutable batch before the per-device head, uses a
 deterministic batch ID derived from device/Lamport clock/parent/mutation IDs, and acknowledges outbox rows
-only after the head write. If a head write fails, the unreferenced batch may remain as object
-garbage; retrying the unchanged outbox and unchanged sync clock reuses the same batch plaintext and object ID rather
-than duplicating financial operations; if the clock advanced through a pull, a new immutable batch carries the
-same idempotent operation IDs and receivers skip duplicates exactly once.
+only after the head write. A new publish extends the visible provider head when one exists, even if a previous
+local acknowledgement was interrupted. If a head write fails before becoming visible, the unreferenced batch may
+remain as object garbage; retrying the unchanged outbox and unchanged sync clock reuses the same batch plaintext
+and object ID rather than duplicating financial operations. If the head did become visible but acknowledgement
+failed, retry extends that visible chain with the same idempotent operation IDs and receivers skip duplicates
+exactly once.
 
 Pulling decrypts per-device heads, verifies that a head is stored under its declared device
 ID, follows each linear immutable parent chain, rejects cycles, missing batch objects,
@@ -77,12 +80,13 @@ Remote application is conflict-preserving rather than last-write-wins:
 - exact operation IDs are applied at most once;
 - mutations created in one local Room transaction carry the same transaction-group ID and are
   validated as one atomic unit before any write in that group is applied;
-- an upsert applies only when its base revision matches the current revision, except that a
-  canonically identical payload is accepted as an idempotent no-op, and installs the
-  operation's validated resulting revision;
-- a delete applies only against the exact current non-deleted revision, except that a
-  backup-derived tombstone snapshot (`baseRevision = 0`) is an idempotent no-op on a device
-  that never had the document;
+- an upsert applies only when both its base revision and canonical base-payload hash match
+  the current document, including an exact synchronized tombstone when recreating a deleted
+  document. A canonically identical resulting payload is accepted as an idempotent no-op,
+  and successful application installs the operation's validated resulting revision;
+- a delete applies only against the exact current non-deleted revision and canonical
+  base-payload hash, except that a backup-derived tombstone snapshot (`baseRevision = 0`)
+  is an idempotent no-op on a device that never had the document;
 - rejected groups are recorded in `sync_conflicts` with remote payload/base/current revision
   evidence and are never retried indefinitely or silently discarded;
 - backup-derived restore mutations use independent snapshot operation groups because backup
@@ -102,6 +106,10 @@ an existing synchronization lineage is a new fork when that lineage has advanced
 backup; revision numbers are preserved for fresh-vault convergence, not as proof of missing
 intervening history. Financial records remain
 non-collaborative: concurrent revision forks require review rather than automatic merging.
+Wall-clock timestamps in synchronized document metadata are monotonic compatibility values,
+not causal ordering proof; Lamport clocks carry sync ordering. Schema v1 mutation rows created
+before base-payload hashes existed cannot prove their pre-image and therefore fail closed if
+published rather than being treated as authoritative history.
 
 ## Migration phases
 
