@@ -108,8 +108,9 @@ intervening history. Financial records remain
 non-collaborative: concurrent revision forks require review rather than automatic merging.
 Wall-clock timestamps in synchronized document metadata are monotonic compatibility values,
 not causal ordering proof; Lamport clocks carry sync ordering. Schema v1 mutation rows created
-before base-payload hashes existed cannot prove their pre-image and therefore fail closed if
-published rather than being treated as authoritative history.
+before base-payload hashes existed are backfilled from intact local mutation chains during the
+v1→v2 migration; rows whose pre-image chain is incomplete cannot prove their base and therefore
+fail closed if published rather than being treated as authoritative history.
 
 ## Migration phases
 
