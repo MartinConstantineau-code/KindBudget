@@ -205,11 +205,58 @@ abstract class LocalFinanceDatabase : RoomDatabase() {
                       `baseRevision` + 1
                     )
                 """.trimIndent())
+                backfillMigratedBasePayloadHashes(db)
                 db.execSQL("CREATE TABLE IF NOT EXISTS `sync_processed_mutations` (`mutationId` TEXT NOT NULL, `ownerId` TEXT NOT NULL, `appliedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`mutationId`))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_processed_mutations_ownerId` ON `sync_processed_mutations` (`ownerId`)")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `sync_conflicts` (`ownerId` TEXT NOT NULL, `collection` TEXT NOT NULL, `documentId` TEXT NOT NULL, `mutationId` TEXT NOT NULL, `operation` TEXT NOT NULL, `remotePayloadJson` TEXT, `baseRevision` INTEGER NOT NULL, `currentRevision` INTEGER, `reason` TEXT NOT NULL, `detectedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`ownerId`, `collection`, `documentId`, `mutationId`))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_conflicts_ownerId_detectedAtMillis` ON `sync_conflicts` (`ownerId`, `detectedAtMillis`)")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `sync_state` (`stateKey` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`stateKey`))")
+            }
+        }
+
+        private fun backfillMigratedBasePayloadHashes(db: SupportSQLiteDatabase) {
+            data class MutationRow(
+                val mutationId: String,
+                val ownerId: String,
+                val collection: String,
+                val documentId: String,
+                val operation: String,
+                val payloadJson: String?,
+                val baseRevision: Long,
+            )
+            val rows = mutableListOf<MutationRow>()
+            db.query(
+                "SELECT `mutationId`, `ownerId`, `collection`, `documentId`, `operation`, `payloadJson`, `baseRevision` FROM `local_mutations` ORDER BY `rowid` ASC"
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    rows.add(
+                        MutationRow(
+                            mutationId = cursor.getString(0),
+                            ownerId = cursor.getString(1),
+                            collection = cursor.getString(2),
+                            documentId = cursor.getString(3),
+                            operation = cursor.getString(4),
+                            payloadJson = if (cursor.isNull(5)) null else cursor.getString(5),
+                            baseRevision = cursor.getLong(6),
+                        )
+                    )
+                }
+            }
+            val payloadByDocument = mutableMapOf<Triple<String, String, String>, String>()
+            rows.forEach { row ->
+                val key = Triple(row.ownerId, row.collection, row.documentId)
+                val priorPayload = payloadByDocument[key]
+                if (row.baseRevision > 0L && priorPayload != null) {
+                    db.execSQL(
+                        "UPDATE `local_mutations` SET `basePayloadHash` = ? WHERE `mutationId` = ?",
+                        arrayOf(canonicalPayloadHash(priorPayload), row.mutationId),
+                    )
+                }
+                payloadByDocument[key] = when (row.operation) {
+                    LocalMutationOperations.UPSERT -> row.payloadJson ?: throw IllegalArgumentException("Migrated upsert is missing a payload")
+                    LocalMutationOperations.DELETE -> "{}"
+                    else -> throw IllegalArgumentException("Unsupported migrated mutation operation")
+                }
             }
         }
 

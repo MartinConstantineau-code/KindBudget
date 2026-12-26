@@ -112,6 +112,9 @@ class LocalDatabaseEncryptionMigrationTest {
       }
       assertEquals(listOf("mutation1", "mutation2", "restored-mutation"), mutations.map { it.mutationId })
       assertEquals(listOf(3L, 4L, 3L), mutations.map { it.resultRevision })
+      assertEquals("", mutations[0].basePayloadHash)
+      assertEquals(64, mutations[1].basePayloadHash.length)
+      assertEquals("", mutations[2].basePayloadHash)
     } finally {
       encryptedRoom.close()
     }
