@@ -59,7 +59,9 @@ assert 'LocalBackupPayloadValidator.validate' in local_backup_codec
 assert 'decodeRegisteredRoom' in local_backup_codec and 'decodePaydayPlan' in local_backup_codec
 assert 'store.transact(ownerId)' in local_backup_repo and 'tx.restoreDocument' in local_backup_repo
 assert 'will not overwrite it' in local_backup_repo and 'LocalBackupJson.canonical' in local_backup_repo
-assert 'financeBackupAvailable = !isLocalAccount' not in (java / "MainActivity.kt").read_text()
+main_activity = (java / "MainActivity.kt").read_text()
+assert 'financeBackupAvailable = !isLocalAccount' not in main_activity
+assert 'showFinanceBackup && !isLocalAccount' not in main_activity
 local_encryption = (java / "data/local/LocalDatabaseEncryption.kt").read_text()
 gradle = (root / "app/build.gradle.kts").read_text()
 assert "implementation(libs.sqlcipher.android)" in gradle

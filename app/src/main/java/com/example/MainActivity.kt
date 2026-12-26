@@ -976,7 +976,7 @@ private fun KindBudgetAuthenticatedShell(
                                 .statusBarsPadding()
                                 .navigationBarsPadding()
                         )
-                    } else if (showFinanceBackup && !isLocalAccount) {
+                    } else if (showFinanceBackup) {
                         com.example.ui.screens.FinanceBackupScreen(currentUserId, onBack = { showFinanceBackup = false },
                             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding())
                     } else if (showForecast) {
