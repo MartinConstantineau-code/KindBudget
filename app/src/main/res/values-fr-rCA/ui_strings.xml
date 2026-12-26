@@ -219,6 +219,9 @@
     <string name="ui_filter" formatted="false">Filtrer</string>
     <string name="ui_filter_count" formatted="false">Filtrer (%1$d)</string>
     <string name="ui_select" formatted="false">Sélectionner</string>
+    <string name="ui_selection_count" formatted="false">%1$d sur %2$d sélectionnées</string>
+    <string name="ui_select_all" formatted="false">Tout sélectionner</string>
+    <string name="ui_clear_selection" formatted="false">Tout désélectionner</string>
     <string name="ui_filter_all" formatted="false">Tout</string>
     <string name="ui_filter_expenses" formatted="false">Dépenses</string>
     <string name="ui_filter_refunds" formatted="false">Remboursements</string>

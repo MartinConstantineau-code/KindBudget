@@ -131,7 +131,7 @@ fun AuthScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_hero_calm_garden_1797626789189),
-                    contentDescription = "Calm botanical desk illustration with savings jar",
+                    contentDescription = stringResource(R.string.auth_hero_image_cd),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -144,7 +144,7 @@ fun AuthScreen(
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Text(
-                    text = "SHAME-FREE MONEY CARE",
+                    text = stringResource(R.string.auth_badge),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.Bold,
@@ -155,7 +155,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Welcome to KindBudget",
+                text = stringResource(R.string.auth_welcome),
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
@@ -164,7 +164,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "A calm space for budgeting, spending, savings, and debt — designed around how ADHD and neurodivergent minds actually work.",
+                text = stringResource(R.string.auth_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -181,22 +181,22 @@ fun AuthScreen(
                     icon = Icons.Rounded.Spa,
                     iconTint = MaterialTheme.colorScheme.primary,
                     iconBg = MaterialTheme.colorScheme.primaryContainer,
-                    title = "One Calm Number at a Time",
-                    subtitle = "Focus Mode & Low-Stim Mode cut clutter whenever your brain needs quiet."
+                    title = stringResource(R.string.auth_highlight_focus_title),
+                    subtitle = stringResource(R.string.auth_highlight_focus_body)
                 )
                 AuthHighlightRow(
                     icon = Icons.Rounded.AutoAwesome,
                     iconTint = extended.sparkGold,
                     iconBg = extended.sparkGoldContainer,
-                    title = "Instant Dopamine Spark Tokens",
-                    subtitle = "Earn tokens and unlock celebration animations every time you log or hit a milestone."
+                    title = stringResource(R.string.auth_highlight_spark_title),
+                    subtitle = stringResource(R.string.auth_highlight_spark_body)
                 )
                 AuthHighlightRow(
                     icon = Icons.Rounded.HourglassTop,
                     iconTint = extended.shieldLavender,
                     iconBg = extended.shieldLavenderContainer,
-                    title = "Impulse Shield Cooling Timer",
-                    subtitle = "Pause unplanned buys for 24h and write 3 reasons before deciding."
+                    title = stringResource(R.string.auth_highlight_shield_title),
+                    subtitle = stringResource(R.string.auth_highlight_shield_body)
                 )
             }
 
@@ -285,7 +285,7 @@ fun AuthScreen(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = if (isCheckingAutoSignIn) "Checking your calm space..." else "Signing in...",
+                        text = stringResource(if (isCheckingAutoSignIn) R.string.auth_checking_space else R.string.auth_signing_in),
                         style = MaterialTheme.typography.labelLarge
                     )
                 } else {
@@ -296,7 +296,7 @@ fun AuthScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Sign in with Google",
+                        text = stringResource(R.string.auth_sign_in_google),
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
