@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 4,
-    "identityHash": "c162bd46dd3681c51da80bec23b3c0d9",
+    "identityHash": "3b931673980274111ba7b8e7b636b761",
     "entities": [
       {
         "tableName": "local_documents",
@@ -258,7 +258,7 @@
       },
       {
         "tableName": "sync_conflicts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`ownerId` TEXT NOT NULL, `collection` TEXT NOT NULL, `documentId` TEXT NOT NULL, `mutationId` TEXT NOT NULL, `operation` TEXT NOT NULL, `remotePayloadJson` TEXT, `baseRevision` INTEGER NOT NULL, `currentRevision` INTEGER, `remoteResultRevision` INTEGER NOT NULL DEFAULT 0, `remoteTransactionId` TEXT NOT NULL DEFAULT '', `reason` TEXT NOT NULL, `detectedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`ownerId`, `collection`, `documentId`, `mutationId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`ownerId` TEXT NOT NULL, `collection` TEXT NOT NULL, `documentId` TEXT NOT NULL, `mutationId` TEXT NOT NULL, `operation` TEXT NOT NULL, `remotePayloadJson` TEXT, `baseRevision` INTEGER NOT NULL, `currentRevision` INTEGER, `remoteResultRevision` INTEGER NOT NULL DEFAULT 0, `remoteTransactionId` TEXT NOT NULL DEFAULT '', `syncVaultId` TEXT NOT NULL DEFAULT '', `reason` TEXT NOT NULL, `detectedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`ownerId`, `collection`, `documentId`, `mutationId`))",
         "fields": [
           {
             "fieldPath": "ownerId",
@@ -316,6 +316,13 @@
           {
             "fieldPath": "remoteTransactionId",
             "columnName": "remoteTransactionId",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "syncVaultId",
+            "columnName": "syncVaultId",
             "affinity": "TEXT",
             "notNull": true,
             "defaultValue": "''"
@@ -382,7 +389,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c162bd46dd3681c51da80bec23b3c0d9')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3b931673980274111ba7b8e7b636b761')"
     ]
   }
 }

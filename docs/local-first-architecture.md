@@ -129,7 +129,14 @@ Remote application is conflict-preserving rather than last-write-wins:
   unresolved or concurrent competing resolutions therefore become new conflicts rather than being
   silently merged. Resolution transactions inherit the same 10,000-operation and 32 MiB plaintext
   ceilings and fail closed before any local resolution write if they exceed either ceiling. A
-  successfully applied resolution clears superseded conflict rows for the resolved remote transaction (or the legacy singleton evidence row when no transaction identity exists).
+  successfully applied resolution clears superseded conflict rows for the resolved remote transaction (or the legacy singleton evidence row when no transaction identity exists). When
+  matching the opposite device’s fork instead, it clears that fork’s transaction evidence only after
+  every final document state in that fork is covered by the resolution, so a one-document resolution
+  cannot hide the unreviewed companion records of a transfer. If independently reviewed resolutions
+  choose the same payload at different revisions, receivers converge on the highest result revision
+  because the user-visible content is already identical. Conflict evidence is scoped to its sync vault;
+  rows from another vault are never shown or resolved into the active vault. Legacy rows without a
+  vault identity are fail-closed legacy evidence and are not actionable in a newly paired vault.
   The resolving device must still publish the operation: resolution is local-first, not a hidden
   cloud write. Epoch-3 batches carry this metadata so pre-resolution readers fail closed.
 
@@ -141,7 +148,10 @@ vault can upgrade in place, but exact-cent payload schema 3, multi-batch atomic 
 resolution operations are not safe for pre-upgrade readers to interpret. Because those readers reject
 an unsupported epoch before applying a chain, they fail closed until upgraded rather than silently
 ignoring metadata or financial precision. The `epochs/1` object-layout prefix is unchanged; the batch
-epoch is a reader-compatibility gate, not a vault layout generation.
+epoch is a reader-compatibility gate, not a vault layout generation. Ordinary operations omit empty
+resolution fields and keep payload schema version 3 so an interrupted pre-upgrade batch retry remains
+byte-for-byte identical after the conflict-resolution upgrade; only batches carrying resolution
+metadata use payload schema version 4.
 
 
 Atomic transaction groups that cannot fit in one operation batch are published as consecutive

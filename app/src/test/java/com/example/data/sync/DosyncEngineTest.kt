@@ -8,6 +8,7 @@ import com.example.data.local.LocalDocumentWrite
 import com.example.data.local.LocalFinanceCollections
 import com.example.data.local.LocalFinanceDatabase
 import com.example.data.local.LocalFinanceStore
+import com.example.data.local.LocalMutationEntity
 import com.example.data.local.LocalMutationOperations
 import com.example.data.local.SyncConflictEntity
 import com.example.data.local.SyncConflictResolution
@@ -153,13 +154,14 @@ class DosyncEngineTest {
     engineA.pull(OWNER)
     engineB.pull(OWNER)
 
-    val conflict = storeB.observeSyncConflicts(OWNER).first().single()
+    val conflict = storeB.observeSyncConflicts(OWNER, DosyncOwnerMapping.sharedOwnerId(key)).first().single()
     assertTrue(storeB.resolveSyncConflict(
       OWNER,
       conflict.collection,
       conflict.documentId,
       conflict.mutationId,
       SyncConflictResolution.KEEP_LOCAL,
+      syncVaultId = DosyncOwnerMapping.sharedOwnerId(key),
       nowMillis = 3000L,
     ))
 
@@ -209,13 +211,14 @@ class DosyncEngineTest {
     engineA.pull(OWNER)
     engineB.pull(OWNER)
 
-    val conflict = storeB.observeSyncConflicts(OWNER).first().single()
+    val conflict = storeB.observeSyncConflicts(OWNER, DosyncOwnerMapping.sharedOwnerId(key)).first().single()
     assertTrue(storeB.resolveSyncConflict(
       OWNER,
       conflict.collection,
       conflict.documentId,
       conflict.mutationId,
       SyncConflictResolution.KEEP_REMOTE,
+      syncVaultId = DosyncOwnerMapping.sharedOwnerId(key),
       nowMillis = 3000L,
     ))
     assertEquals("A remote edit", JSONObject(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single().payloadJson).getString("name"))
@@ -263,13 +266,14 @@ class DosyncEngineTest {
     engineB.pull(OWNER)
 
     assertEquals(2L, storeB.observeSyncConflictCount(OWNER).first())
-    val conflict = storeB.observeSyncConflicts(OWNER).first().first { it.documentId == "budget1" }
+    val conflict = storeB.observeSyncConflicts(OWNER, DosyncOwnerMapping.sharedOwnerId(key)).first().first { it.documentId == "budget1" }
     assertTrue(storeB.resolveSyncConflict(
       OWNER,
       conflict.collection,
       conflict.documentId,
       conflict.mutationId,
       SyncConflictResolution.KEEP_REMOTE,
+      syncVaultId = DosyncOwnerMapping.sharedOwnerId(key),
       nowMillis = 3000L,
     ))
 
@@ -315,13 +319,14 @@ class DosyncEngineTest {
     engineB.pull(OWNER)
 
     assertEquals(2L, storeB.observeSyncConflictCount(OWNER).first())
-    val conflict = storeB.observeSyncConflicts(OWNER).first().maxByOrNull { it.remoteResultRevision }!!
+    val conflict = storeB.observeSyncConflicts(OWNER, DosyncOwnerMapping.sharedOwnerId(key)).first().maxByOrNull { it.remoteResultRevision }!!
     assertTrue(storeB.resolveSyncConflict(
       OWNER,
       conflict.collection,
       conflict.documentId,
       conflict.mutationId,
       SyncConflictResolution.KEEP_REMOTE,
+      syncVaultId = DosyncOwnerMapping.sharedOwnerId(key),
       nowMillis = 3000L,
     ))
 
@@ -350,18 +355,19 @@ class DosyncEngineTest {
     engineB.pull(OWNER)
 
     assertEquals(2L, storeB.observeSyncConflictCount(OWNER).first())
-    val firstConflict = storeB.observeSyncConflicts(OWNER).first().minByOrNull { it.remoteResultRevision }!!
+    val firstConflict = storeB.observeSyncConflicts(OWNER, DosyncOwnerMapping.sharedOwnerId(key)).first().minByOrNull { it.remoteResultRevision }!!
     assertTrue(storeB.resolveSyncConflict(
       OWNER,
       firstConflict.collection,
       firstConflict.documentId,
       firstConflict.mutationId,
       SyncConflictResolution.KEEP_REMOTE,
+      syncVaultId = DosyncOwnerMapping.sharedOwnerId(key),
       nowMillis = 4000L,
     ))
 
     assertEquals(1L, storeB.observeSyncConflictCount(OWNER).first())
-    assertEquals("remote second", JSONObject(storeB.observeSyncConflicts(OWNER).first().single().remotePayloadJson!!).getString("name"))
+    assertEquals("remote second", JSONObject(storeB.observeSyncConflicts(OWNER, DosyncOwnerMapping.sharedOwnerId(key)).first().single().remotePayloadJson!!).getString("name"))
   }
 
   @Test
@@ -387,13 +393,14 @@ class DosyncEngineTest {
     engineC.pull(OWNER)
 
     storeC.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("C later edit"))), nowMillis = 3000L)
-    val conflict = storeB.observeSyncConflicts(OWNER).first().single()
+    val conflict = storeB.observeSyncConflicts(OWNER, DosyncOwnerMapping.sharedOwnerId(key)).first().single()
     assertTrue(storeB.resolveSyncConflict(
       OWNER,
       conflict.collection,
       conflict.documentId,
       conflict.mutationId,
       SyncConflictResolution.KEEP_REMOTE,
+      syncVaultId = DosyncOwnerMapping.sharedOwnerId(key),
       nowMillis = 3000L,
     ))
     engineB.publish(OWNER)
@@ -424,13 +431,14 @@ class DosyncEngineTest {
     engineA.pull(OWNER)
     engineB.pull(OWNER)
 
-    val conflict = storeB.observeSyncConflicts(OWNER).first().single()
+    val conflict = storeB.observeSyncConflicts(OWNER, DosyncOwnerMapping.sharedOwnerId(key)).first().single()
     assertTrue(storeB.resolveSyncConflict(
       OWNER,
       conflict.collection,
       conflict.documentId,
       conflict.mutationId,
       SyncConflictResolution.KEEP_REMOTE,
+      syncVaultId = DosyncOwnerMapping.sharedOwnerId(key),
       nowMillis = 3000L,
     ))
     assertTrue(storeB.observeDocuments(OWNER, LocalFinanceCollections.RECURRING_RULES).first().isEmpty())
@@ -461,13 +469,14 @@ class DosyncEngineTest {
     engineA.pull(OWNER)
     engineB.pull(OWNER)
 
-    val conflict = storeB.observeSyncConflicts(OWNER).first().single()
+    val conflict = storeB.observeSyncConflicts(OWNER, DosyncOwnerMapping.sharedOwnerId(key)).first().single()
     assertTrue(storeB.resolveSyncConflict(
       OWNER,
       conflict.collection,
       conflict.documentId,
       conflict.mutationId,
       SyncConflictResolution.KEEP_LOCAL,
+      syncVaultId = DosyncOwnerMapping.sharedOwnerId(key),
       nowMillis = 3000L,
     ))
 
@@ -786,6 +795,121 @@ class DosyncEngineTest {
     assertEquals(1, pull.applied)
     assertTrue(pull.skippedDuplicates > 0)
     assertEquals("retry chain", JSONObject(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single().payloadJson).getString("name"))
+  }
+
+  @Test
+  fun `resolution covering one side of a transfer preserves companion conflict evidence`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val vaultId = DosyncOwnerMapping.sharedOwnerId(key)
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(
+      OWNER,
+      listOf(
+        LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("shared one")),
+        LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget2", payload("shared two")),
+      ),
+      nowMillis = 1000L,
+    )
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("remote one"))), nowMillis = 2000L)
+    storeB.upsert(
+      OWNER,
+      listOf(
+        LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("local one")),
+        LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget2", payload("local two")),
+      ),
+      nowMillis = 2000L,
+    )
+    engineA.publish(OWNER)
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+    engineB.pull(OWNER)
+
+    val conflict = storeB.observeSyncConflicts(OWNER, vaultId).first().single()
+    assertTrue(storeB.resolveSyncConflict(
+      OWNER,
+      conflict.collection,
+      conflict.documentId,
+      conflict.mutationId,
+      SyncConflictResolution.KEEP_REMOTE,
+      syncVaultId = vaultId,
+      nowMillis = 3000L,
+    ))
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+
+    assertEquals("remote one", JSONObject(storeA.getAnyDocument(OWNER, LocalFinanceCollections.BUDGETS, "budget1")!!.payloadJson).getString("name"))
+    assertEquals("shared two", JSONObject(storeA.getAnyDocument(OWNER, LocalFinanceCollections.BUDGETS, "budget2")!!.payloadJson).getString("name"))
+    assertEquals(2L, storeA.observeSyncConflictCount(OWNER).first())
+    assertEquals(setOf("budget1", "budget2"), storeA.observeSyncConflicts(OWNER, vaultId).first().map { it.documentId }.toSet())
+  }
+
+  @Test
+  fun `identical independent resolutions converge on the highest result revision`() = runTest {
+    val databaseStore = store()
+    databaseStore.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("shared"))), nowMillis = 1000L)
+    databaseStore.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("same choice"))), nowMillis = 2000L)
+    val payloadJson = databaseStore.getAnyDocument(OWNER, LocalFinanceCollections.BUDGETS, "budget1")!!.payloadJson
+
+    fun resolution(id: String, resultRevision: Long) = LocalMutationEntity(
+      mutationId = id,
+      ownerId = OWNER,
+      collection = LocalFinanceCollections.BUDGETS,
+      documentId = "budget1",
+      operation = LocalMutationOperations.UPSERT,
+      payloadJson = payloadJson,
+      baseRevision = resultRevision - 1L,
+      createdAtMillis = 3000L,
+      transactionId = "resolution-$id",
+      resultRevision = resultRevision,
+      resolutionOfMutationId = "reviewed-$id",
+      resolutionLocalRevision = 2L,
+      resolutionLocalPayloadHash = "0".repeat(64),
+    )
+
+    databaseStore.applyRemoteMutations(OWNER, listOf(resolution("higher", 4L)), 4L)
+    assertEquals(4L, databaseStore.getAnyDocument(OWNER, LocalFinanceCollections.BUDGETS, "budget1")!!.revision)
+    databaseStore.applyRemoteMutations(OWNER, listOf(resolution("lower", 3L)), 5L)
+    assertEquals(4L, databaseStore.getAnyDocument(OWNER, LocalFinanceCollections.BUDGETS, "budget1")!!.revision)
+  }
+
+  @Test
+  fun `sync conflict evidence is isolated by vault`() = runTest {
+    val database = Room.inMemoryDatabaseBuilder(context, LocalFinanceDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    databases.add(database)
+    val databaseStore = LocalFinanceStore(database)
+    val vaultA = "sync_" + "a".repeat(32)
+    val vaultB = "sync_" + "b".repeat(32)
+    listOf(vaultA to "mutation-a", vaultB to "mutation-b").forEach { (vaultId, mutationId) ->
+      database.dao().insertSyncConflict(SyncConflictEntity(
+        ownerId = OWNER,
+        collection = LocalFinanceCollections.BUDGETS,
+        documentId = "budget1",
+        mutationId = mutationId,
+        operation = LocalMutationOperations.UPSERT,
+        remotePayloadJson = payload(vaultId).toString(),
+        baseRevision = 1L,
+        currentRevision = 1L,
+        remoteResultRevision = 2L,
+        remoteTransactionId = "transaction-$mutationId",
+        syncVaultId = vaultId,
+        reason = "REVISION_MISMATCH",
+        detectedAtMillis = 1000L,
+      ))
+    }
+
+    assertEquals(listOf("mutation-a"), databaseStore.observeSyncConflicts(OWNER, vaultA).first().map { it.mutationId })
+    assertEquals(listOf("mutation-b"), databaseStore.observeSyncConflicts(OWNER, vaultB).first().map { it.mutationId })
+    assertTrue(databaseStore.observeSyncConflicts(OWNER, "sync_" + "c".repeat(32)).first().isEmpty())
   }
 
   @Test
