@@ -18,13 +18,19 @@ financial-safety rules in `docs/personal-reliability-phase-6.md` or the Canada p
 
 ## Local system of record
 
-`LocalFinanceStore` is a Room-backed document store with two tables:
+`LocalFinanceStore` is a Room-backed document store with two primary data tables plus durable synchronization metadata:
 
 - `local_documents`: owner/collection/document JSON payload, creation/update timestamps,
   monotonically increasing local revision, sync state, and tombstone flag.
 - `local_mutations`: deterministic outbox rows written in the same Room transaction as
   the document mutation. Each row records operation, payload or tombstone, base revision,
-  attempts, and last error.
+  the SHA-256 hash of the canonical base payload, atomic transaction group, resulting
+  revision, attempts, and last error.
+- `sync_processed_mutations`: durable exactly-once application markers for published or
+  received operation IDs.
+- `sync_conflicts`: conflict evidence preserved for user review instead of silent
+  last-write-wins resolution.
+- `sync_state`: per-owner sync clock, parent batch and observed device-head state.
 
 The same-transaction document+outbox rule is the core invariant: a crash may lose an
 in-flight UI action, but it must not create a committed local write that future cloud sync
@@ -37,21 +43,78 @@ must never reparse formatted currency text.
 
 ## Sync and conflict rules
 
-Cloud sync is deliberately not hidden inside these primitives. When enabled, a later sync
-worker must:
+The `dosync/1` foundation treats user-owned cloud storage as immutable object storage, not
+as a database server and never as a live SQLite file replica. Its vault layout is:
 
-1. drain `local_mutations` in creation order;
-2. write with the base revision/idempotency information needed to detect a repeated retry;
-3. acknowledge a mutation only after the server confirms the exact intended write;
-4. pull remote changes into separate pending-review state where conflict semantics differ
-   by collection;
-5. never overwrite a newer local revision with an older remote echo.
+```text
+protocol.txt
+keys/vault.key
+epochs/1/batches/<batch-id>.op
+epochs/1/heads/<device-id>.head
+```
 
-Financial records are not collaborative documents. Automatic last-write-wins is acceptable
-only for low-risk profile preferences. Ledger balances, account transfers, debt payments,
-and recurring-rule state need deterministic operation IDs or user review when both sides
-changed. If a write timed out, retry only after inspecting whether it was already applied;
-the existing no-silent-retry rule remains binding.
+Each batch is a bounded JSON operation list encrypted with a random vault key using
+AES-256-GCM; the vault key itself is wrapped with the user's explicit pairing passphrase
+using PBKDF2-HMAC-SHA256 (600,000 iterations) and AES-256-GCM. A provider can observe object
+names, sizes, timing and approximate operation counts, but not plaintext financial records.
+
+Publishing drains `local_mutations` in creation order, chunks them without splitting an
+atomic transaction group, writes the immutable batch before the per-device head, uses a
+deterministic batch ID derived from device/Lamport clock/parent/mutation IDs, and acknowledges outbox rows
+only after the head write. A new publish extends the visible provider head when one exists, even if a previous
+local acknowledgement was interrupted. If a head write fails before becoming visible, the unreferenced batch may
+remain as object garbage; retrying the unchanged outbox and unchanged sync clock reuses the same batch plaintext
+and object ID rather than duplicating financial operations. If the head did become visible but acknowledgement
+failed, retry extends that visible chain with the same idempotent operation IDs and receivers skip duplicates
+exactly once. A single atomic group may contain at most 500 operations in this v1 foundation;
+larger bulk/destructive local actions still commit locally, but publishing fails closed rather
+than sending a partial group. Multi-batch atomic groups or reset/snapshot operations are required
+before treating very large resets as synchronizable production actions.
+
+Pulling decrypts per-device heads, verifies that a head is stored under its declared device
+ID, follows each linear immutable parent chain, rejects cycles, missing batch objects,
+cross-device chains, owner mismatches and non-contiguous atomic transaction groups, and then
+orders operations deterministically by Lamport clock, device ID, batch ID and in-batch index.
+Observed head sequence/batch state is durable. Once observed, a provider rollback or competing
+same-sequence head fails closed instead of being silently accepted.
+
+Remote application is conflict-preserving rather than last-write-wins:
+
+- exact operation IDs are applied at most once;
+- mutations created in one local Room transaction carry the same transaction-group ID and are
+  validated as one atomic unit before any write in that group is applied;
+- an upsert applies only when both its base revision and canonical base-payload hash match
+  the current document, including an exact synchronized tombstone when recreating a deleted
+  document. A canonically identical resulting payload is accepted as an idempotent no-op,
+  and successful application installs the operation's validated resulting revision;
+- a delete applies only against the exact current non-deleted revision and canonical
+  base-payload hash, except that a backup-derived tombstone snapshot (`baseRevision = 0`)
+  is an idempotent no-op on a device that never had the document;
+- rejected groups are recorded in `sync_conflicts` with remote payload/base/current revision
+  evidence and are never retried indefinitely or silently discarded;
+- backup-derived restore mutations use independent snapshot operation groups because backup
+  restoration is a local atomic snapshot, not one financial transaction that must republish
+  atomically. They carry the restored document's final revision so two empty devices
+  restored from the same backup converge on the same revision rather than diverging merely
+  because revision history is not portable.
+
+This is a foundation, not production sync. It is not currently wired to a user-facing pairing
+screen, background worker, Google Drive/provider adapter, device registration/signing,
+revocation, conflict-resolution UI, snapshot/compaction, multi-batch atomic transaction groups
+or cross-device owner-linking flow.
+The reference filesystem transport's conditional writes are process-local test semantics, not
+provider-enforced compare-and-swap. The shared vault key authenticates ciphertext but does not
+yet attribute individual writes to a device signature. A fresh device that has never observed
+a head cannot detect that the provider already rolled that head back. A backup restored into
+an existing synchronization lineage is a new fork when that lineage has advanced after the
+backup; revision numbers are preserved for fresh-vault convergence, not as proof of missing
+intervening history. Financial records remain
+non-collaborative: concurrent revision forks require review rather than automatic merging.
+Wall-clock timestamps in synchronized document metadata are monotonic compatibility values,
+not causal ordering proof; Lamport clocks carry sync ordering. Schema v1 mutation rows created
+before base-payload hashes existed are backfilled from intact local mutation chains during the
+v1→v2 migration; rows whose pre-image chain is incomplete cannot prove their base and therefore
+fail closed if published rather than being treated as authoritative history.
 
 ## Migration phases
 
@@ -145,8 +208,9 @@ backup was made; this is why the UI requires passphrase entry, preview counts an
 
 ### Phase 5 — optional cloud continuity
 
-- Implement the authenticated sync worker, outage/backoff behavior, conflict review, and
-  cross-device migration.
+- Wire the object-sync foundation into explicit pairing, a production provider adapter,
+  authenticated sync worker, outage/backoff behavior, conflict review, and cross-device
+  owner linking/migration.
 - Keep Firebase AI/cloud AI strictly as fallback for features that cannot run locally.
 
 ## Security and privacy boundaries
