@@ -130,6 +130,30 @@ class DosyncEngineTest {
   }
 
   @Test
+  fun `dependent edits do not reuse a matching revision number across diverged content`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("shared"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("A first edit"))), nowMillis = 2000L)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("A dependent edit"))), nowMillis = 3000L)
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("B local edit"))), nowMillis = 2000L)
+    engineA.publish(OWNER)
+
+    val result = engineB.pull(OWNER)
+
+    assertEquals(2, result.conflicts)
+    assertEquals("B local edit", JSONObject(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single().payloadJson).getString("name"))
+  }
+
+  @Test
   fun `one conflicting write rejects the whole atomic transaction group`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()

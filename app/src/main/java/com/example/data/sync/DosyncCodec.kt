@@ -45,6 +45,7 @@ internal object DosyncCodec {
                 .put("payloadJson", op.payloadJson ?: JSONObject.NULL)
                 .put("baseRevision", op.baseRevision)
                 .put("createdAtMillis", op.createdAtMillis)
+                .put("basePayloadHash", op.basePayloadHash)
                 .put("transactionId", op.transactionId)
                 .put("resultRevision", op.resultRevision))
         }
@@ -82,6 +83,7 @@ internal object DosyncCodec {
                     payloadJson = if (row.isNull("payloadJson")) null else row.getString("payloadJson"),
                     baseRevision = row.getLong("baseRevision"),
                     createdAtMillis = row.getLong("createdAtMillis"),
+                    basePayloadHash = if (row.has("basePayloadHash")) row.getString("basePayloadHash") else "",
                     transactionId = if (row.has("transactionId")) row.getString("transactionId") else "",
                     resultRevision = if (row.has("resultRevision")) row.getLong("resultRevision") else row.getLong("baseRevision") + 1L,
                 )
@@ -142,6 +144,8 @@ internal object DosyncCodec {
             require(op.baseRevision in 0..1_000_000_000L) { "Invalid base revision" }
             require(op.resultRevision in (op.baseRevision + 1L)..1_000_000_001L) { "Invalid result revision" }
             require(op.createdAtMillis > 0L) { "Invalid operation timestamp" }
+            require(op.basePayloadHash.isEmpty() || op.basePayloadHash.matches(Regex("[0-9a-f]{64}"))) { "Invalid base payload hash" }
+            require(op.baseRevision == 0L || op.basePayloadHash.isNotEmpty()) { "Missing base payload hash" }
             require(op.transactionId.length <= 128) { "Invalid transaction id" }
             if (op.transactionId.isNotEmpty()) {
                 require(op.transactionId == previousTransactionGroup || op.transactionId !in seenTransactionGroups) {

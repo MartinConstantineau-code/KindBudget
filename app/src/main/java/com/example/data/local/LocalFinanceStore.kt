@@ -15,6 +15,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONObject
@@ -71,6 +72,7 @@ data class LocalMutationEntity(
     val payloadJson: String?,
     val baseRevision: Long,
     val createdAtMillis: Long,
+    @ColumnInfo(defaultValue = "") val basePayloadHash: String = "",
     @ColumnInfo(defaultValue = "") val transactionId: String = "",
     @ColumnInfo(defaultValue = "0") val resultRevision: Long = 0L,
     val attemptCount: Long = 0L,
@@ -185,6 +187,7 @@ abstract class LocalFinanceDatabase : RoomDatabase() {
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `local_mutations` ADD COLUMN `basePayloadHash` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `local_mutations` ADD COLUMN `transactionId` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `local_mutations` ADD COLUMN `resultRevision` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("UPDATE `local_mutations` SET `resultRevision` = `baseRevision` + 1")
@@ -329,6 +332,7 @@ class LocalFinanceTransaction internal constructor(
                 payloadJson = document.payloadJson,
                 baseRevision = existing?.revision ?: 0L,
                 createdAtMillis = nowMillis,
+                basePayloadHash = existing?.payloadJson?.let(::canonicalPayloadHash).orEmpty(),
                 transactionId = transactionId,
                 resultRevision = (existing?.revision ?: 0L) + 1L,
             )
@@ -360,12 +364,19 @@ class LocalFinanceTransaction internal constructor(
                 payloadJson = null,
                 baseRevision = existing.revision,
                 createdAtMillis = nowMillis,
+                basePayloadHash = canonicalPayloadHash(existing.payloadJson),
                 transactionId = transactionId,
                 resultRevision = existing.revision + 1L,
             )
         )
         return true
     }
+}
+
+internal fun canonicalPayloadHash(payloadJson: String): String {
+    val canonical = LocalBackupJson.canonical(JSONObject(payloadJson))
+    val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { byte -> "%02x".format(byte) }
 }
 
 private fun requireValidCollection(collection: String) {
@@ -582,6 +593,12 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         val deleted: Boolean,
     )
 
+    private fun baseStateMatches(current: SimulatedDocument, mutation: LocalMutationEntity): Boolean {
+        if (current.revision != mutation.baseRevision) return false
+        if (mutation.basePayloadHash.length != 64) return false
+        return canonicalPayloadHash(current.payloadJson) == mutation.basePayloadHash
+    }
+
     private suspend fun validateTransactionGroup(
         ownerId: String,
         group: List<LocalMutationEntity>,
@@ -605,7 +622,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                     val canApply = if (current == null) {
                         mutation.baseRevision == 0L
                     } else {
-                        !current.deleted && current.revision == mutation.baseRevision
+                        !current.deleted && baseStateMatches(current, mutation)
                     }
                     if (canApply) {
                         overlay[mutation.collection to mutation.documentId] = SimulatedDocument(
@@ -622,7 +639,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                 LocalMutationOperations.DELETE -> {
                     val current = currentFor(mutation)
                     if (current == null && mutation.baseRevision == 0L) return@forEach
-                    if (current == null || current.deleted || current.revision != mutation.baseRevision) {
+                    if (current == null || current.deleted || !baseStateMatches(current, mutation)) {
                         return mutation to "DELETE_REVISION_MISMATCH"
                     }
                     overlay[mutation.collection to mutation.documentId] = SimulatedDocument(
@@ -647,7 +664,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         val canApply = if (current == null) {
             mutation.baseRevision == 0L
         } else {
-            !current.deleted && current.revision == mutation.baseRevision
+            !current.deleted && baseStateMatches(SimulatedDocument(current.revision, current.payloadJson, current.deleted), mutation)
         }
         if (!canApply && current != null && !current.deleted &&
             LocalBackupJson.canonical(JSONObject(current.payloadJson)) == LocalBackupJson.canonical(payloadObject)
@@ -681,7 +698,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
     private suspend fun applyRemoteDelete(ownerId: String, mutation: LocalMutationEntity, nowMillis: Long): Boolean {
         val current = dao.getDocument(ownerId, mutation.collection, mutation.documentId)
         if (current == null && mutation.baseRevision == 0L) return true
-        if (current == null || current.deleted || current.revision != mutation.baseRevision) {
+        if (current == null || current.deleted || !baseStateMatches(SimulatedDocument(current.revision, current.payloadJson, current.deleted), mutation)) {
             recordConflictSuspended(ownerId, mutation, current?.revision, "DELETE_REVISION_MISMATCH", nowMillis)
             current?.let { dao.upsertDocument(it.copy(syncState = LocalSyncStates.CONFLICT)) }
             return false

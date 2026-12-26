@@ -12,12 +12,13 @@ import org.robolectric.RobolectricTestRunner
 class DosyncCodecTest {
   @Test
   fun `batch codec preserves atomic group and resulting revision metadata`() {
-    val batch = batch(listOf(mutation("m1", transactionId = "tx1", resultRevision = 7L)))
+    val batch = batch(listOf(mutation("m1", transactionId = "tx1", resultRevision = 7L, basePayloadHash = "a".repeat(64))))
 
     val decoded = DosyncCodec.decodeBatch(DosyncCodec.encodeBatch(batch))
 
     assertEquals("tx1", decoded.operations.single().transactionId)
     assertEquals(7L, decoded.operations.single().resultRevision)
+    assertEquals("a".repeat(64), decoded.operations.single().basePayloadHash)
   }
 
   @Test
@@ -59,6 +60,7 @@ class DosyncCodecTest {
     transactionId: String = id,
     baseRevision: Long = 0L,
     resultRevision: Long = baseRevision + 1L,
+    basePayloadHash: String = "",
   ) = LocalMutationEntity(
     mutationId = id,
     ownerId = "local_0123456789abcdef0123456789abcdef",
@@ -68,6 +70,7 @@ class DosyncCodecTest {
     payloadJson = "{\"name\":\"test\"}",
     baseRevision = baseRevision,
     createdAtMillis = 1_000L,
+    basePayloadHash = basePayloadHash,
     transactionId = transactionId,
     resultRevision = resultRevision,
   )
