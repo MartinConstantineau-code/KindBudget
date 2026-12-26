@@ -83,7 +83,12 @@ internal class LocalFilesystemSyncTransport(private val root: File) : SyncObject
                 } catch (exists: java.nio.file.FileAlreadyExistsException) {
                     false
                 } catch (unsupported: UnsupportedOperationException) {
-                    throw unsupported
+                    moveNewFileIntoPlace(temp, target)
+                } catch (denied: java.nio.file.AccessDeniedException) {
+                    // Android application storage can reject hard links even though rename(2) is
+                    // available. The mutation lock supplies the declared process-local exclusion;
+                    // the atomic rename still prevents a torn object from becoming visible.
+                    moveNewFileIntoPlace(temp, target)
                 } catch (failure: Exception) {
                     if (target.exists()) false else throw IllegalStateException("Filesystem transport does not support atomic write-if-absent.", failure)
                 }
@@ -134,6 +139,16 @@ internal class LocalFilesystemSyncTransport(private val root: File) : SyncObject
             temp.delete()
         }
         return tokenFor(target)
+    }
+
+    private fun moveNewFileIntoPlace(temp: File, target: File): Boolean {
+        if (target.exists()) return false
+        return try {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            true
+        } catch (_: java.nio.file.FileAlreadyExistsException) {
+            false
+        }
     }
 
     private fun moveIntoPlace(temp: File, target: File) {
