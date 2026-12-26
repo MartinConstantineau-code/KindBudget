@@ -130,6 +130,39 @@ class DosyncCodecTest {
     assertEquals("c".repeat(64), decoded.operations.single().resolutionLocalPayloadHash)
   }
 
+  @Test
+  fun `epoch one rejects atomic group metadata`() {
+    val batch = batch(listOf(mutation("m1", transactionId = "tx-atomic"))).copy(
+      epoch = DOSYNC_MIN_READ_EPOCH,
+      atomicGroup = DosyncAtomicGroup(
+        groupId = "tx-atomic",
+        partIndex = 0,
+        partCount = 2,
+        operationCount = 501,
+      )
+    )
+
+    val failure = runCatching { DosyncCodec.encodeBatch(batch) }.exceptionOrNull()
+
+    assertTrue(failure is IllegalArgumentException)
+    assertTrue(failure!!.message.orEmpty().contains("epoch 2"))
+  }
+
+  @Test
+  fun `epoch two rejects conflict resolution metadata`() {
+    val resolved = mutation("m-resolution").copy(
+      resolutionOfMutationId = "m-conflict",
+      resolutionLocalRevision = 1L,
+      resolutionLocalPayloadHash = "c".repeat(64),
+    )
+    val batch = batch(listOf(resolved)).copy(epoch = DOSYNC_EPOCH)
+
+    val failure = runCatching { DosyncCodec.encodeBatch(batch) }.exceptionOrNull()
+
+    assertTrue(failure is IllegalArgumentException)
+    assertTrue(failure!!.message.orEmpty().contains("epoch 3"))
+  }
+
   private fun batch(operations: List<LocalMutationEntity>) = DosyncBatch(
     batchId = "a".repeat(64),
     deviceId = "device-a-test",
