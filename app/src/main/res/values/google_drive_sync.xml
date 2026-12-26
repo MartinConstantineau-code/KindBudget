@@ -44,7 +44,7 @@
     <string name="drive_sync_conflicts_note">Conflicts are preserved rather than overwritten. Conflict-resolution controls are not available yet.</string>
     <string name="drive_sync_unpair">Unpair this device</string>
     <string name="drive_sync_unpair_title">Unpair this device?</string>
-    <string name="drive_sync_unpair_body">Local budget data stays on this device. Encrypted sync objects stay in Google Drive. You need the vault passphrase to pair again. This is not remote device revocation.</string>
+    <string name="drive_sync_unpair_body">Local budget data stays on this device. Encrypted sync objects stay in Google Drive. You need the vault passphrase to pair again. A random device identity stays on this device so pairing again continues the same sync history. This is not remote device revocation.</string>
     <string name="drive_sync_unpair_confirm">Unpair</string>
     <string name="drive_sync_cancel">Cancel</string>
     <string name="drive_sync_unpaired">This device is unpaired.</string>

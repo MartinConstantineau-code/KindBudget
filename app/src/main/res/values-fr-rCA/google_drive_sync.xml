@@ -44,7 +44,7 @@
     <string name="drive_sync_conflicts_note">Les conflits sont préservés au lieu d’être écrasés. Les commandes de résolution de conflits ne sont pas encore disponibles.</string>
     <string name="drive_sync_unpair">Dissocier cet appareil</string>
     <string name="drive_sync_unpair_title">Dissocier cet appareil?</string>
-    <string name="drive_sync_unpair_body">Les données budgétaires locales demeurent sur cet appareil. Les objets de synchronisation chiffrés demeurent dans Google Drive. La phrase de passe du coffre sera requise pour associer de nouveau. Ceci ne constitue pas une révocation à distance de l’appareil.</string>
+    <string name="drive_sync_unpair_body">Les données budgétaires locales demeurent sur cet appareil. Les objets de synchronisation chiffrés demeurent dans Google Drive. La phrase de passe du coffre sera requise pour associer de nouveau. Une identité aléatoire de l’appareil demeure sur cet appareil afin qu’une nouvelle association poursuive le même historique de synchronisation. Ceci ne constitue pas une révocation à distance de l’appareil.</string>
     <string name="drive_sync_unpair_confirm">Dissocier</string>
     <string name="drive_sync_cancel">Annuler</string>
     <string name="drive_sync_unpaired">Cet appareil est dissocié.</string>

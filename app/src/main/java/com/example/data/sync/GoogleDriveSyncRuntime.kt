@@ -52,9 +52,8 @@ internal class GoogleDriveSyncRuntime(
                 DosyncPairing.joinVaultIdentity(transport, passphrase)
             }
             try {
-                val priorDeviceId = runCatching { settingsStore.loadMetadata()?.deviceId }.getOrNull()
                 val settings = GoogleDriveSyncSettings(
-                    deviceId = priorDeviceId ?: settingsStore.newDeviceId(),
+                    deviceId = settingsStore.getOrCreateDeviceId(),
                     accountEmail = accountEmail.trim(),
                     vaultOwnerId = identity.ownerId,
                     pairedAtMillis = System.currentTimeMillis(),
