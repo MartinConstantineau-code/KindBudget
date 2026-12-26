@@ -98,6 +98,17 @@ class DosyncCodecTest {
     assertTrue(failure!!.message.orEmpty().contains("part count"))
   }
 
+  @Test
+  fun `batch codec reads epoch one and rejects future epochs`() {
+    val legacy = batch(listOf(mutation("m1"))).copy(epoch = DOSYNC_MIN_READ_EPOCH)
+    assertEquals(DOSYNC_MIN_READ_EPOCH, DosyncCodec.decodeBatch(DosyncCodec.encodeBatch(legacy)).epoch)
+
+    val future = batch(listOf(mutation("m1"))).copy(epoch = DOSYNC_EPOCH + 1L)
+    val failure = runCatching { DosyncCodec.encodeBatch(future) }.exceptionOrNull()
+    assertTrue(failure is IllegalArgumentException)
+    assertTrue(failure!!.message.orEmpty().contains("Unsupported sync epoch"))
+  }
+
   private fun batch(operations: List<LocalMutationEntity>) = DosyncBatch(
     batchId = "a".repeat(64),
     deviceId = "device-a-test",

@@ -515,6 +515,8 @@ internal class DosyncEngine(
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(deviceId.toByteArray(Charsets.UTF_8))
         digest.update(0)
+        digest.update(DOSYNC_EPOCH.toString().toByteArray(Charsets.US_ASCII))
+        digest.update(0)
         digest.update(lamport.toString().toByteArray(Charsets.US_ASCII))
         digest.update(0)
         digest.update((parent ?: "root").toByteArray(Charsets.UTF_8))
