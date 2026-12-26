@@ -755,14 +755,14 @@ private fun ConflictVersionComparison(
     val remoteSummary = if (conflict.operation == LocalMutationOperations.DELETE) {
         stringResource(R.string.drive_sync_conflict_deleted_version)
     } else {
-        conflict.remotePayloadJson?.let { summarizeConflictPayload(it, conflictFieldLabels(), stringResource(R.string.drive_sync_conflict_details_unavailable)) }
+        conflict.remotePayloadJson?.let { summarizeConflictPayload(it, conflictFieldLabels(), stringResource(R.string.drive_sync_conflict_details_unavailable), conflictCadenceLabels()) }
             ?: stringResource(R.string.drive_sync_conflict_unavailable_version)
     }
     val localSummary = when {
         !loaded -> stringResource(R.string.drive_sync_loading)
         document == null -> stringResource(R.string.drive_sync_conflict_no_local_copy)
         document.deleted -> stringResource(R.string.drive_sync_conflict_deleted_version)
-        else -> summarizeConflictPayload(document.payloadJson, conflictFieldLabels(), stringResource(R.string.drive_sync_conflict_details_unavailable))
+        else -> summarizeConflictPayload(document.payloadJson, conflictFieldLabels(), stringResource(R.string.drive_sync_conflict_details_unavailable), conflictCadenceLabels())
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -834,7 +834,20 @@ private fun conflictFieldLabels(): Map<String, String> = mapOf(
     "taxSetAsideBasisPoints" to stringResource(R.string.drive_sync_field_tax_set_aside),
 )
 
-private fun summarizeConflictPayload(payloadJson: String, labels: Map<String, String>, unavailable: String): String = runCatching {
+@Composable
+private fun conflictCadenceLabels(): Map<String, String> = mapOf(
+    "WEEKLY" to stringResource(R.string.ui_acct_cadence_short_weekly),
+    "BIWEEKLY" to stringResource(R.string.ui_acct_cadence_short_biweekly),
+    "SEMIMONTHLY" to stringResource(R.string.ui_acct_cadence_short_semimonthly),
+    "MONTHLY" to stringResource(R.string.ui_acct_cadence_short_monthly),
+)
+
+private fun summarizeConflictPayload(
+    payloadJson: String,
+    labels: Map<String, String>,
+    unavailable: String,
+    cadenceLabels: Map<String, String>,
+): String = runCatching {
     val payload = JSONObject(payloadJson)
     val excluded = setOf("payloadVersion", "id", "userId", "createdAtMillis", "updatedAtMillis")
     val priority = listOf(
@@ -849,15 +862,16 @@ private fun summarizeConflictPayload(payloadJson: String, labels: Map<String, St
         .take(5)
         .toList()
     if (keys.isEmpty()) return@runCatching unavailable
-    keys.joinToString("\n") { key -> labels.getValue(key) + ": " + formatConflictValue(key, payload.get(key)) }
+    keys.joinToString("\n") { key -> labels.getValue(key) + ": " + formatConflictValue(key, payload.get(key), cadenceLabels) }
 }.getOrDefault(payloadJson)
 
-private fun formatConflictValue(key: String, value: Any): String = when {
+private fun formatConflictValue(key: String, value: Any, cadenceLabels: Map<String, String>): String = when {
     value == JSONObject.NULL -> "—"
     key.endsWith("Cents") && value is Number -> formatConflictCad(value.toLong())
     key.endsWith("BasisPoints") && value is Number -> NumberFormat.getPercentInstance().apply {
         maximumFractionDigits = 2
     }.format(value.toLong() / 10_000.0)
+    key == "cadence" && value is String -> cadenceLabels[value] ?: value
     key.endsWith("AtMillis") && value is Number -> DateFormat.getDateInstance(
         DateFormat.MEDIUM,
         if (Locale.getDefault().language == "fr") Locale.CANADA_FRENCH else Locale.CANADA,
