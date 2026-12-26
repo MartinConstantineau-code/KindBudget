@@ -630,6 +630,35 @@ class KindBudgetAiLogicTest {
         assertTrue(block.contains("Checkout total $79.99"))
     }
 
+
+    @Test
+    fun weeklyMoneyStoryPrompt_formatsExactSavingsTotals() {
+        val now = System.currentTimeMillis()
+        val state = KindBudgetUiState.Ready(
+            profile = UserProfile(displayName = "Sam Rivera", monthlyIncomeCents = 420_000L),
+            budgets = listOf(BudgetCategory(id = "b1", name = "Groceries", monthlyLimitCents = 40_000L)),
+            transactions = listOf(
+                SpendTransaction(
+                    id = "tx1", title = "Coffee", amountCents = 650L,
+                    categoryId = "b1", categoryName = "Groceries", occurredAtMillis = now
+                )
+            ),
+            savingsGoals = listOf(
+                SavingsGoal(id = "g1", name = "Emergency", targetAmountCents = 10_000L, currentAmountCents = 2_567L)
+            ),
+            debts = emptyList(),
+            impulseItems = emptyList(),
+            reminders = emptyList(),
+            debtStrategy = DebtStrategy.AVALANCHE,
+            asOfMillis = now
+        )
+
+        val prompt = KindBudgetAiService.buildWeeklyMoneyStoryPrompt(state)
+
+        assertTrue(prompt.contains("total $6.50"))
+        assertTrue(prompt.contains("savings allocations (not extra cash): $25.67 across 1 jars"))
+    }
+
     @Test
     fun screenGlanceStateHolder_managesSessionCaptureSnapshotAndResetCleanly() {
         try {

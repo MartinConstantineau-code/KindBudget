@@ -523,41 +523,7 @@ class KindBudgetAiService {
         preferOnDevice: Boolean = true,
         onPartialText: (String) -> Unit
     ): String {
-        val sevenDaysAgo = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)
-        val weekTx = state.transactions.filter { it.occurredAtMillis >= sevenDaysAgo }
-        val weekTotalCents = weekTx.fold(0L) { total, tx -> Math.addExact(total, tx.amountCents) }
-        val topBuckets = weekTx
-            .groupBy { it.categoryName.ifBlank { "General" } }
-            .mapValues { (_, list) -> list.fold(0L) { total, tx -> Math.addExact(total, tx.amountCents) } }
-            .entries
-            .sortedByDescending { it.value }
-            .take(3)
-            .joinToString(", ") { "${it.key} ($${"%.0f".format(it.value / 100.0)})" }
-            .ifBlank { "None logged yet" }
-
-        val moodSummary = weekTx
-            .groupBy { it.parsedMoodTag().label }
-            .entries
-            .joinToString(", ") { "${it.key}: ${it.value.size}" }
-            .ifBlank { "No entries yet" }
-
-        val resistedCount = state.pastImpulseItems.count { it.status == "RESISTED" }
-
-        val prompt = """
-            Write a warm, shame-free "Weekly Gentle Money Story" for an ADHD/neurodivergent user.
-            Last 7 days stats:
-            - Logged entries: ${weekTx.size} (total $${"%.2f".format(weekTotalCents / 100.0)})
-            - Top spending buckets: $topBuckets
-            - Mood/intention mix: $moodSummary
-            - Monthly budget remaining: ${if (state.confirmedEstimate) "CAD %.2f".format(((state.remainingThisMonthCents ?: 0L) / 100.0)) else "Unavailable or unconfirmed; do not infer available funds."}
-            - Recorded savings allocations (not extra cash): $${"%.2f".format(state.totalSavedAcrossJarsCents)} across ${state.savingsGoals.size} jars
-            - Impulse Shield pauses resisted: $resistedCount ($${"%.2f".format((state.profile.totalImpulseSavedCents / 100.0))} saved)
-
-            Format (strictly concise, max 110 words):
-            - A warm 3-sentence story celebrating their awareness, wins, and gentle patterns (no red-alert scolding!).
-            - Finish with a single line starting with "Tiny focus for next week:" giving one tiny, doable, low-overwhelm idea.
-        """.trimIndent()
-
+        val prompt = buildWeeklyMoneyStoryPrompt(state)
         val primary = if (preferOnDevice) primaryHybridProseModel else primaryProseModel
         val fallback = if (preferOnDevice) fallbackHybridProseModel else fallbackProseModel
         return runWithFallback(primary, fallback) { model ->
@@ -1075,6 +1041,44 @@ class KindBudgetAiService {
         private const val FAST_FALLBACK_TIMEOUT_MS = 20_000L
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+
+        internal fun buildWeeklyMoneyStoryPrompt(state: KindBudgetUiState.Ready): String {
+            val sevenDaysAgo = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)
+            val weekTx = state.transactions.filter { it.occurredAtMillis >= sevenDaysAgo }
+            val weekTotalCents = weekTx.fold(0L) { total, tx -> Math.addExact(total, tx.amountCents) }
+            val topBuckets = weekTx
+                .groupBy { it.categoryName.ifBlank { "General" } }
+                .mapValues { (_, list) -> list.fold(0L) { total, tx -> Math.addExact(total, tx.amountCents) } }
+                .entries
+                .sortedByDescending { it.value }
+                .take(3)
+                .joinToString(", ") { "${it.key} ($${"%.0f".format(it.value / 100.0)})" }
+                .ifBlank { "None logged yet" }
+
+            val moodSummary = weekTx
+                .groupBy { it.parsedMoodTag().label }
+                .entries
+                .joinToString(", ") { "${it.key}: ${it.value.size}" }
+                .ifBlank { "No entries yet" }
+
+            val resistedCount = state.pastImpulseItems.count { it.status == "RESISTED" }
+
+            return """
+                Write a warm, shame-free "Weekly Gentle Money Story" for an ADHD/neurodivergent user.
+                Last 7 days stats:
+                - Logged entries: ${weekTx.size} (total $${"%.2f".format(weekTotalCents / 100.0)})
+                - Top spending buckets: $topBuckets
+                - Mood/intention mix: $moodSummary
+                - Monthly budget remaining: ${if (state.confirmedEstimate) "CAD %.2f".format(((state.remainingThisMonthCents ?: 0L) / 100.0)) else "Unavailable or unconfirmed; do not infer available funds."}
+                - Recorded savings allocations (not extra cash): $${"%.2f".format((state.totalSavedAcrossJarsCents ?: 0L) / 100.0)} across ${state.savingsGoals.size} jars
+                - Impulse Shield pauses resisted: $resistedCount ($${"%.2f".format((state.profile.totalImpulseSavedCents / 100.0))} saved)
+
+                Format (strictly concise, max 110 words):
+                - A warm 3-sentence story celebrating their awareness, wins, and gentle patterns (no red-alert scolding!).
+                - Finish with a single line starting with "Tiny focus for next week:" giving one tiny, doable, low-overwhelm idea.
+            """.trimIndent()
+        }
 
         private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
         private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
