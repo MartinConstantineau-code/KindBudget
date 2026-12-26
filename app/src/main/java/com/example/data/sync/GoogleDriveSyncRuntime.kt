@@ -38,7 +38,11 @@ internal class GoogleDriveSyncRuntime(
     fun currentSettings(): GoogleDriveSyncSettings? = settingsStore.loadMetadata()
 
     fun observeSyncConflicts(ownerId: String): Flow<List<SyncConflictEntity>> {
-        val vaultOwnerId = settingsStore.loadMetadata()?.vaultOwnerId ?: return flowOf(emptyList())
+        val vaultOwnerId = try {
+            settingsStore.loadMetadata()?.vaultOwnerId
+        } catch (_: GoogleDriveSyncConfigurationException) {
+            null
+        } ?: return flowOf(emptyList())
         return store.observeSyncConflicts(ownerId, vaultOwnerId)
     }
 
