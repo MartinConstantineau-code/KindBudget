@@ -103,7 +103,7 @@ class LocalDatabaseEncryptionMigrationTest {
   private fun assertMigratedRoomReadable(factory: SupportSQLiteOpenHelper.Factory) {
     val encryptedRoom = Room.databaseBuilder(context, LocalFinanceDatabase::class.java, databaseName)
       .openHelperFactory(factory)
-      .addMigrations(LocalFinanceDatabase.MIGRATION_1_2, LocalFinanceDatabase.MIGRATION_2_3)
+      .addMigrations(LocalFinanceDatabase.MIGRATION_1_2, LocalFinanceDatabase.MIGRATION_2_3, LocalFinanceDatabase.MIGRATION_3_4)
       .allowMainThreadQueries()
       .build()
     try {
@@ -124,6 +124,7 @@ class LocalDatabaseEncryptionMigrationTest {
       assertEquals("", mutations[0].basePayloadHash)
       assertEquals(canonicalPayloadHash("budgets", legacyBudgetPayload("budget1", 123.45)), mutations[1].basePayloadHash)
       assertEquals("", mutations[2].basePayloadHash)
+      assertTrue(mutations.all { it.resolutionOfMutationId == "" && it.resolutionLocalRevision == 0L && it.resolutionLocalPayloadHash == "" })
       val migrationAudit = org.json.JSONObject(runBlocking {
         encryptedRoom.dao().syncState("migration:exactMoneyPayloadV2")!!.value
       })

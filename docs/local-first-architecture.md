@@ -123,12 +123,22 @@ Remote application is conflict-preserving rather than last-write-wins:
   restored from the same backup converge on the same revision rather than diverging merely
   because revision history is not portable.
 
-Batch format epoch 2 is the current writer epoch. Epoch-1 batches remain readable so a vault can
-upgrade in place, but exact-cent payload schema 3 and multi-batch atomic groups are not safe for
-pre-upgrade readers to interpret. Because those readers reject any epoch-2 batch before applying a
-chain, they fail closed until upgraded rather than silently ignoring metadata or financial precision.
-The `epochs/1` object-layout prefix is unchanged; the batch epoch is a reader-compatibility gate,
-not a vault layout generation.
+- user review converts a conflicted remote transaction into a new atomic upsert/delete resolution
+  transaction, never a partial subset. Each operation is based on the exact remote result being
+  resolved and also carries the exact local revision/payload hash shown in the review. Receivers may
+  supersede either reviewed state, but not a third state;
+  unresolved or concurrent competing resolutions therefore become new conflicts rather than being
+  silently merged. A successfully applied resolution clears superseded conflict rows for the resolved remote transaction (or the legacy singleton evidence row when no transaction identity exists).
+  The resolving device must still publish the operation: resolution is local-first, not a hidden
+  cloud write. Epoch-3 batches carry this metadata so pre-resolution readers fail closed.
+
+Batch format epoch 2 is the current writer epoch for ordinary operations, and epoch 3 is used when
+an operation carries conflict-resolution metadata. Epoch-1 and epoch-2 batches remain readable so a
+vault can upgrade in place, but exact-cent payload schema 3, multi-batch atomic groups and explicit
+resolution operations are not safe for pre-upgrade readers to interpret. Because those readers reject
+an unsupported epoch before applying a chain, they fail closed until upgraded rather than silently
+ignoring metadata or financial precision. The `epochs/1` object-layout prefix is unchanged; the batch
+epoch is a reader-compatibility gate, not a vault layout generation.
 
 Atomic transaction groups that cannot fit in one operation batch are published as consecutive
 pure part batches rather than as a partial prefix. The publisher materializes the complete local
@@ -153,7 +163,7 @@ resumable encrypted-object uploads, paging, checksum validation, duplicate fail-
 token invalidation/retry and Play-services OAuth authorization plumbing. A local-owner pairing
 screen now distinguishes explicit vault creation from joining, binds the selected Google account,
 stores the vault key only in Android-Keystore-wrapped device configuration, and exposes manual
-synchronization. The random sync device identity is stable for the app installation and intentionally
+synchronization plus explicit conflict review/resolution controls. The random sync device identity is stable for the app installation and intentionally
 survives unpairing, because unpairing is not remote revocation and the local mutation lineage belongs
 to the same device. Sync clocks, parent batches and observed head checkpoints are scoped by vault-owner
 identity, so reusing that stable device identity in an independent vault cannot overwrite another vault's
@@ -162,8 +172,8 @@ case is resolved atomically: an untouched, unpublished, exactly default system-g
 is superseded so the existing budget settings can import. Any user edit, additional local document or
 previously published local lineage remains conflict-preserving rather than being overwritten. It has not
 yet run against a real Google account, automatic background sync is
-not enabled, and device registration/signing, revocation, conflict-resolution UI,
-snapshot/compaction and vault migration/reset republishing remain absent. The reference
+not enabled, and device registration/signing, revocation, snapshot/compaction and vault migration/reset
+republishing remain absent. The reference
 filesystem transport's conditional writes are process-local test semantics, and Google Drive provides no documented
 create-if-absent or compare-and-swap guarantee for this design. The shared vault key authenticates
 ciphertext but does

@@ -103,10 +103,31 @@ class DosyncCodecTest {
     val legacy = batch(listOf(mutation("m1"))).copy(epoch = DOSYNC_MIN_READ_EPOCH)
     assertEquals(DOSYNC_MIN_READ_EPOCH, DosyncCodec.decodeBatch(DosyncCodec.encodeBatch(legacy)).epoch)
 
-    val future = batch(listOf(mutation("m1"))).copy(epoch = DOSYNC_EPOCH + 1L)
+    val future = batch(listOf(mutation("m1"))).copy(epoch = DOSYNC_RESOLUTION_EPOCH + 1L)
     val failure = runCatching { DosyncCodec.encodeBatch(future) }.exceptionOrNull()
     assertTrue(failure is IllegalArgumentException)
     assertTrue(failure!!.message.orEmpty().contains("Unsupported sync epoch"))
+  }
+
+  @Test
+  fun `batch codec preserves conflict resolution metadata`() {
+    val resolved = mutation(
+      "m-resolution",
+      baseRevision = 2L,
+      resultRevision = 3L,
+      basePayloadHash = "b".repeat(64),
+    ).copy(
+      resolutionOfMutationId = "m-conflict",
+      resolutionLocalRevision = 2L,
+      resolutionLocalPayloadHash = "c".repeat(64),
+    )
+    val batch = batch(listOf(resolved)).copy(epoch = DOSYNC_RESOLUTION_EPOCH)
+
+    val decoded = DosyncCodec.decodeBatch(DosyncCodec.encodeBatch(batch))
+
+    assertEquals("m-conflict", decoded.operations.single().resolutionOfMutationId)
+    assertEquals(2L, decoded.operations.single().resolutionLocalRevision)
+    assertEquals("c".repeat(64), decoded.operations.single().resolutionLocalPayloadHash)
   }
 
   private fun batch(operations: List<LocalMutationEntity>) = DosyncBatch(
