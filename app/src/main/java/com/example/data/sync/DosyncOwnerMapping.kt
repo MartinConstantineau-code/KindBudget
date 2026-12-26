@@ -2,6 +2,7 @@ package com.example.data.sync
 
 import com.example.data.local.LocalMutationEntity
 import java.security.MessageDigest
+import java.security.SecureRandom
 import org.json.JSONObject
 
 /**
@@ -12,6 +13,13 @@ import org.json.JSONObject
  * `userId`) at the vault boundary. Document identity stays in the mutation key.
  */
 internal object DosyncOwnerMapping {
+    private val random = SecureRandom()
+
+    fun newOwnerId(): String {
+        val bytes = ByteArray(16).also(random::nextBytes)
+        return "sync_" + bytes.joinToString("") { byte -> "%02x".format(byte) }
+    }
+
     fun sharedOwnerId(vaultKey: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update("dosync-owner-v1".toByteArray(Charsets.US_ASCII))

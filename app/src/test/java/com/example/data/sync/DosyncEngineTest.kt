@@ -45,14 +45,16 @@ class DosyncEngineTest {
   fun `encrypted operation batches synchronize two independent local stores exactly once`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     val passphrase = "correct sync passphrase".toCharArray()
-    val key = DosyncVaultBootstrap.createOrUnlockVaultKey(transport, passphrase)
-    val unwrapped = DosyncVaultBootstrap.createOrUnlockVaultKey(transport, passphrase)
-    assertTrue(key.contentEquals(unwrapped))
+    val vault = DosyncVaultBootstrap.createOrUnlockVaultIdentity(transport, passphrase)
+    val unwrapped = DosyncVaultBootstrap.createOrUnlockVaultIdentity(transport, passphrase)
+    assertTrue(vault.vaultKey.contentEquals(unwrapped.vaultKey))
+    assertEquals(vault.ownerId, unwrapped.ownerId)
+    val key = vault.vaultKey
 
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test", vault.ownerId)
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test", vault.ownerId)
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
 
     val published = engineA.publish(OWNER)
@@ -457,15 +459,17 @@ class DosyncEngineTest {
   fun `same vault links independent local owner namespaces`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     val passphrase = "shared pairing passphrase".toCharArray()
-    val keyA = DosyncVaultBootstrap.createOrUnlockVaultKey(transport, passphrase)
-    val keyB = DosyncVaultBootstrap.createOrUnlockVaultKey(transport, passphrase)
-    assertTrue(keyA.contentEquals(keyB))
+    val vaultA = DosyncVaultBootstrap.createOrUnlockVaultIdentity(transport, passphrase)
+    val vaultB = DosyncVaultBootstrap.createOrUnlockVaultIdentity(transport, passphrase)
+    assertTrue(vaultA.vaultKey.contentEquals(vaultB.vaultKey))
+    assertEquals(vaultA.ownerId, vaultB.ownerId)
+    val keyA = vaultA.vaultKey
     val ownerA = "local_" + "a".repeat(32)
     val ownerB = "local_" + "b".repeat(32)
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, keyA, "device-a-owner-test")
-    val engineB = DosyncEngine(storeB, transport, keyB, "device-b-owner-test")
+    val engineA = DosyncEngine(storeA, transport, keyA, "device-a-owner-test", vaultA.ownerId)
+    val engineB = DosyncEngine(storeB, transport, vaultB.vaultKey, "device-b-owner-test", vaultB.ownerId)
     val profileA = JSONObject()
       .put("payloadVersion", 1)
       .put("id", ownerA)
@@ -479,8 +483,8 @@ class DosyncEngineTest {
     val batchBytes = File(root, DosyncEngine.batchPath(published!!.batchId)).readBytes()
     val batch = DosyncCodec.decodeBatch(DosyncCrypto.decrypt(batchBytes, keyA))
     val sharedOperation = batch.operations.single()
-    assertEquals(DosyncOwnerMapping.sharedOwnerId(keyA), sharedOperation.ownerId)
-    assertEquals(DosyncOwnerMapping.sharedOwnerId(keyA), sharedOperation.documentId)
+    assertEquals(vaultA.ownerId, sharedOperation.ownerId)
+    assertEquals(vaultA.ownerId, sharedOperation.documentId)
     assertFalse(sharedOperation.payloadJson!!.contains(ownerA))
 
     val pullB = engineB.pull(ownerB)
@@ -550,10 +554,10 @@ class DosyncEngineTest {
   @Test
   fun `wrong vault passphrase fails closed`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
-    DosyncVaultBootstrap.createOrUnlockVaultKey(transport, "correct sync passphrase".toCharArray())
+    DosyncVaultBootstrap.createOrUnlockVaultIdentity(transport, "correct sync passphrase".toCharArray())
 
     try {
-      DosyncVaultBootstrap.createOrUnlockVaultKey(transport, "wrong sync passphrase".toCharArray())
+      DosyncVaultBootstrap.createOrUnlockVaultIdentity(transport, "wrong sync passphrase".toCharArray())
       fail("Expected vault key unwrap failure")
     } catch (_: Exception) {
     }
