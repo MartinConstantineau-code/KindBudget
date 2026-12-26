@@ -7,6 +7,7 @@ import org.json.JSONObject
 
 internal const val DOSYNC_PROTOCOL = "dosync/1"
 internal const val DOSYNC_EPOCH = 2L
+internal const val DOSYNC_RESOLUTION_EPOCH = 3L
 internal const val DOSYNC_MIN_READ_EPOCH = 1L
 
 internal data class DosyncAtomicGroup(
@@ -55,7 +56,7 @@ internal object DosyncCodec {
             .put("epoch", batch.epoch)
             .put("lamport", batch.lamport)
             .put("parents", JSONArray().also { array -> batch.parents.forEach { array.put(it) } })
-            .put("schemaVersions", JSONObject().put("kindbudget-local", 3))
+            .put("schemaVersions", JSONObject().put("kindbudget-local", 4))
             .put("createdAtMillis", batch.createdAtMillis)
             .put("operations", operations)
         batch.atomicGroup?.let { group ->
@@ -92,6 +93,9 @@ internal object DosyncCodec {
                     basePayloadHash = if (row.has("basePayloadHash")) row.getString("basePayloadHash") else "",
                     transactionId = if (row.has("transactionId")) row.getString("transactionId") else "",
                     resultRevision = if (row.has("resultRevision")) row.getLong("resultRevision") else row.getLong("baseRevision") + 1L,
+                    resolutionOfMutationId = if (row.has("resolutionOfMutationId")) row.getString("resolutionOfMutationId") else "",
+                    resolutionLocalRevision = if (row.has("resolutionLocalRevision")) row.getLong("resolutionLocalRevision") else 0L,
+                    resolutionLocalPayloadHash = if (row.has("resolutionLocalPayloadHash")) row.getString("resolutionLocalPayloadHash") else "",
                 )
             }
         }
@@ -169,11 +173,14 @@ internal object DosyncCodec {
             .put("basePayloadHash", op.basePayloadHash)
             .put("transactionId", op.transactionId)
             .put("resultRevision", op.resultRevision)
+            .put("resolutionOfMutationId", op.resolutionOfMutationId)
+            .put("resolutionLocalRevision", op.resolutionLocalRevision)
+            .put("resolutionLocalPayloadHash", op.resolutionLocalPayloadHash)
 
     private fun validateBatch(batch: DosyncBatch) {
         validId(batch.batchId, "batch")
         validId(batch.deviceId, "device")
-        require(batch.epoch in DOSYNC_MIN_READ_EPOCH..DOSYNC_EPOCH) { "Unsupported sync epoch" }
+        require(batch.epoch in DOSYNC_MIN_READ_EPOCH..DOSYNC_RESOLUTION_EPOCH) { "Unsupported sync epoch" }
         require(batch.lamport in 1..1_000_000_000_000L) { "Invalid sync clock" }
         require(batch.createdAtMillis > 0L) { "Invalid sync timestamp" }
         require(batch.parents.size <= 4 && batch.parents.all { it.length in 1..MAX_ID_CHARS }) { "Invalid sync parents" }
@@ -192,6 +199,14 @@ internal object DosyncCodec {
             require(op.basePayloadHash.isEmpty() || op.basePayloadHash.matches(Regex("[0-9a-f]{64}"))) { "Invalid base payload hash" }
             require(op.baseRevision == 0L || op.basePayloadHash.isNotEmpty()) { "Missing base payload hash" }
             require(op.transactionId.length <= 128) { "Invalid transaction id" }
+            if (op.resolutionOfMutationId.isEmpty()) {
+                require(op.resolutionLocalRevision == 0L && op.resolutionLocalPayloadHash.isEmpty()) { "Resolution metadata requires a referenced conflict" }
+            } else {
+                validId(op.resolutionOfMutationId, "resolution mutation")
+                require(op.resolutionLocalRevision in 0..1_000_000_000L) { "Invalid resolution local revision" }
+                require(op.resolutionLocalPayloadHash.isEmpty() || op.resolutionLocalPayloadHash.matches(Regex("[0-9a-f]{64}"))) { "Invalid resolution local payload hash" }
+                require((op.resolutionLocalRevision == 0L) == op.resolutionLocalPayloadHash.isEmpty()) { "Incomplete resolution local state" }
+            }
             if (op.transactionId.isNotEmpty()) {
                 require(op.transactionId == previousTransactionGroup || op.transactionId !in seenTransactionGroups) {
                     "Atomic transaction group is not contiguous"

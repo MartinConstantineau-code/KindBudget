@@ -78,6 +78,9 @@ data class LocalMutationEntity(
     @ColumnInfo(defaultValue = "") val basePayloadHash: String = "",
     @ColumnInfo(defaultValue = "") val transactionId: String = "",
     @ColumnInfo(defaultValue = "0") val resultRevision: Long = 0L,
+    @ColumnInfo(defaultValue = "") val resolutionOfMutationId: String = "",
+    @ColumnInfo(defaultValue = "0") val resolutionLocalRevision: Long = 0L,
+    @ColumnInfo(defaultValue = "") val resolutionLocalPayloadHash: String = "",
     val attemptCount: Long = 0L,
     val lastAttemptAtMillis: Long = 0L,
     val lastError: String? = null,
@@ -104,6 +107,8 @@ data class SyncConflictEntity(
     val remotePayloadJson: String?,
     val baseRevision: Long,
     val currentRevision: Long?,
+    @ColumnInfo(defaultValue = "0") val remoteResultRevision: Long = 0L,
+    @ColumnInfo(defaultValue = "") val remoteTransactionId: String = "",
     val reason: String,
     val detectedAtMillis: Long,
 )
@@ -167,6 +172,24 @@ interface LocalFinanceDao {
     @Query("SELECT COUNT(*) FROM sync_conflicts WHERE ownerId = :ownerId")
     suspend fun syncConflictCount(ownerId: String): Long
 
+    @Query("SELECT * FROM sync_conflicts WHERE ownerId = :ownerId ORDER BY detectedAtMillis DESC")
+    fun observeSyncConflicts(ownerId: String): Flow<List<SyncConflictEntity>>
+
+    @Query("SELECT * FROM sync_conflicts WHERE ownerId = :ownerId AND collection = :collection AND documentId = :documentId AND mutationId = :mutationId LIMIT 1")
+    suspend fun syncConflict(ownerId: String, collection: String, documentId: String, mutationId: String): SyncConflictEntity?
+
+    @Query("SELECT * FROM sync_conflicts WHERE ownerId = :ownerId AND remoteTransactionId = :transactionId")
+    suspend fun syncConflictsForTransaction(ownerId: String, transactionId: String): List<SyncConflictEntity>
+
+    @Query("SELECT * FROM sync_conflicts WHERE ownerId = :ownerId AND collection = :collection AND documentId = :documentId")
+    suspend fun syncConflictsForDocument(ownerId: String, collection: String, documentId: String): List<SyncConflictEntity>
+
+    @Query("DELETE FROM sync_conflicts WHERE ownerId = :ownerId AND collection = :collection AND documentId = :documentId AND mutationId = :mutationId")
+    suspend fun deleteSyncConflict(ownerId: String, collection: String, documentId: String, mutationId: String)
+
+    @Query("DELETE FROM sync_conflicts WHERE ownerId = :ownerId AND remoteTransactionId = :transactionId")
+    suspend fun deleteSyncConflictsForTransaction(ownerId: String, transactionId: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putSyncState(row: SyncStateEntity)
 
@@ -185,7 +208,7 @@ interface LocalFinanceDao {
         SyncConflictEntity::class,
         SyncStateEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class LocalFinanceDatabase : RoomDatabase() {
@@ -284,6 +307,16 @@ abstract class LocalFinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sync_conflicts` ADD COLUMN `remoteResultRevision` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `sync_conflicts` ADD COLUMN `remoteTransactionId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `local_mutations` ADD COLUMN `resolutionOfMutationId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `local_mutations` ADD COLUMN `resolutionLocalRevision` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `local_mutations` ADD COLUMN `resolutionLocalPayloadHash` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         private fun backfillMigratedBasePayloadHashes(db: SupportSQLiteDatabase) {
             data class MutationRow(
                 val mutationId: String,
@@ -337,7 +370,7 @@ abstract class LocalFinanceDatabase : RoomDatabase() {
                 "kindbudget-local.db",
             )
                 .openHelperFactory(LocalDatabaseEncryption.prepareAndCreateFactory(context.applicationContext))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build().also { instance = it }
         }
     }
@@ -359,6 +392,11 @@ data class LocalMutationApplyResult(
     val skippedDuplicates: Int,
     val conflicts: Int,
 )
+
+enum class SyncConflictResolution {
+    KEEP_LOCAL,
+    KEEP_REMOTE,
+}
 
 /**
  * Read/write handle bound to one owner inside one Room transaction. Repository code uses this
@@ -688,9 +726,119 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         return scopedKey
     }
 
+    fun observeSyncConflicts(ownerId: String): Flow<List<SyncConflictEntity>> {
+        validateOwner(ownerId)
+        return dao.observeSyncConflicts(ownerId)
+    }
+
     fun observeSyncConflictCount(ownerId: String): Flow<Long> {
         validateOwner(ownerId)
         return dao.observeSyncConflictCount(ownerId)
+    }
+
+    suspend fun getAnyDocument(ownerId: String, collection: String, documentId: String): LocalDocumentEntity? {
+        validateOwner(ownerId)
+        requireValidCollection(collection)
+        requireValidDocumentId(documentId)
+        return dao.getDocument(ownerId, collection, documentId)
+    }
+
+    /**
+     * Convert one reviewed fork into exact synchronization operations. Operations carry both
+     * reviewed states so receivers can supersede either side without accepting unrelated edits;
+     * every document final state in one remote transaction is resolved in one new atomic transaction.
+     */
+    suspend fun resolveSyncConflict(
+        ownerId: String,
+        collection: String,
+        documentId: String,
+        mutationId: String,
+        resolution: SyncConflictResolution,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Boolean {
+        validateOwner(ownerId)
+        requireValidCollection(collection)
+        requireValidDocumentId(documentId)
+        return database.withTransaction {
+            val conflict = dao.syncConflict(ownerId, collection, documentId, mutationId) ?: return@withTransaction false
+            require(conflict.remoteResultRevision in 1L..999_999_999L) { "Conflict evidence cannot be resolved safely" }
+            val conflicts = if (conflict.remoteTransactionId.isNotEmpty()) {
+                dao.syncConflictsForTransaction(ownerId, conflict.remoteTransactionId)
+            } else {
+                listOf(conflict)
+            }
+            require(conflicts.isNotEmpty() && conflicts.all { it.remoteTransactionId == conflict.remoteTransactionId }) {
+                "Atomic conflict evidence is inconsistent"
+            }
+            val resolutionRows = conflicts.groupBy { it.collection to it.documentId }
+                .map { (_, rows) -> rows.maxByOrNull { it.remoteResultRevision }!! }
+            require(resolutionRows.size <= 10_000) { "Atomic conflict resolution exceeds the operation ceiling" }
+            val keepRemote = resolution == SyncConflictResolution.KEEP_REMOTE
+            val resolutionTransactionId = randomMutationId()
+            resolutionRows.sortedWith(compareBy<SyncConflictEntity> { it.collection }.thenBy { it.documentId }).forEach { row ->
+                require(row.remoteResultRevision in 1L..999_999_999L) { "Conflict evidence cannot be resolved safely" }
+                val remotePayloadJson = when (row.operation) {
+                    LocalMutationOperations.UPSERT -> {
+                        val payload = row.remotePayloadJson ?: throw IllegalArgumentException("Conflict evidence is missing the remote payload")
+                        LocalFinanceSerialization.canonicalPayloadJson(row.collection, payload)
+                    }
+                    LocalMutationOperations.DELETE -> "{}"
+                    else -> throw IllegalArgumentException("Conflict evidence has an unsupported operation")
+                }
+                val remotePayloadHash = canonicalPayloadHash(row.collection, remotePayloadJson)
+                val current = dao.getDocument(ownerId, row.collection, row.documentId)
+                val deleted = if (keepRemote) {
+                    row.operation == LocalMutationOperations.DELETE
+                } else {
+                    current?.deleted ?: true
+                }
+                val resolvedPayloadJson = if (deleted) {
+                    "{}"
+                } else if (keepRemote) {
+                    remotePayloadJson
+                } else {
+                    val payload = current?.takeUnless { it.deleted }?.payloadJson
+                        ?: throw IllegalStateException("The local version is not available for resolution")
+                    LocalFinanceSerialization.canonicalPayloadJson(row.collection, payload)
+                }
+                val resolvedRevision = row.remoteResultRevision + 1L
+                val createdAt = current?.createdAtMillis ?: row.detectedAtMillis
+                val updatedAt = maxOf(nowMillis, current?.updatedAtMillis ?: Long.MIN_VALUE, row.detectedAtMillis, createdAt)
+                dao.upsertDocument(LocalDocumentEntity(
+                    ownerId = ownerId,
+                    collection = row.collection,
+                    documentId = row.documentId,
+                    payloadJson = resolvedPayloadJson,
+                    createdAtMillis = createdAt,
+                    updatedAtMillis = updatedAt,
+                    revision = resolvedRevision,
+                    syncState = LocalSyncStates.PENDING_SYNC,
+                    deleted = deleted,
+                ))
+                dao.insertMutation(LocalMutationEntity(
+                    mutationId = randomMutationId(),
+                    ownerId = ownerId,
+                    collection = row.collection,
+                    documentId = row.documentId,
+                    operation = if (deleted) LocalMutationOperations.DELETE else LocalMutationOperations.UPSERT,
+                    payloadJson = if (deleted) null else resolvedPayloadJson,
+                    baseRevision = row.remoteResultRevision,
+                    createdAtMillis = nowMillis,
+                    basePayloadHash = remotePayloadHash,
+                    transactionId = resolutionTransactionId,
+                    resultRevision = resolvedRevision,
+                    resolutionOfMutationId = row.mutationId,
+                    resolutionLocalRevision = current?.revision ?: 0L,
+                    resolutionLocalPayloadHash = current?.let { documentStateHash(row.collection, it) }.orEmpty(),
+                ))
+            }
+            if (conflict.remoteTransactionId.isNotEmpty()) {
+                dao.deleteSyncConflictsForTransaction(ownerId, conflict.remoteTransactionId)
+            } else {
+                dao.deleteSyncConflict(ownerId, conflict.collection, conflict.documentId, conflict.mutationId)
+            }
+            true
+        }
     }
 
     suspend fun observedSyncHead(ownerId: String, deviceId: String, syncVaultId: String? = null): Pair<Long, String?>? {
@@ -840,6 +988,64 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         return canonicalPayloadHash(mutation.collection, current.payloadJson) == mutation.basePayloadHash
     }
 
+
+    private suspend fun resolutionLocalStateMatches(current: SimulatedDocument?, mutation: LocalMutationEntity): Boolean {
+        if (mutation.resolutionOfMutationId.isEmpty()) return false
+        if (dao.processedMutation(mutation.resolutionOfMutationId) == null) return false
+        if (current == null) {
+            return mutation.resolutionLocalRevision == 0L && mutation.resolutionLocalPayloadHash.isEmpty()
+        }
+        return current.revision == mutation.resolutionLocalRevision &&
+            documentStateHash(mutation.collection, current) == mutation.resolutionLocalPayloadHash
+    }
+
+    private fun documentStateHash(collection: String, current: SimulatedDocument): String =
+        if (current.deleted) canonicalPayloadHash(collection, "{}") else canonicalPayloadHash(collection, current.payloadJson)
+
+    private fun documentStateHash(collection: String, current: LocalDocumentEntity): String =
+        if (current.deleted) canonicalPayloadHash(collection, "{}") else canonicalPayloadHash(collection, current.payloadJson)
+
+    private suspend fun mutationBaseOrResolutionMatches(current: SimulatedDocument?, mutation: LocalMutationEntity): Boolean {
+        if (current == null) {
+            return mutation.baseRevision == 0L || resolutionLocalStateMatches(null, mutation)
+        }
+        return baseStateMatches(current, mutation) || resolutionLocalStateMatches(current, mutation)
+    }
+
+
+    private suspend fun deleteMutationMatches(current: SimulatedDocument?, mutation: LocalMutationEntity): Boolean {
+        if (!mutationBaseOrResolutionMatches(current, mutation)) return false
+        if (current?.deleted == true) return mutation.resolutionOfMutationId.isNotEmpty()
+        return true
+    }
+
+    private suspend fun clearResolvedConflicts(ownerId: String, mutation: LocalMutationEntity) {
+        if (mutation.resolutionOfMutationId.isEmpty()) return
+        val directConflict = dao.syncConflict(ownerId, mutation.collection, mutation.documentId, mutation.resolutionOfMutationId)
+        val resolvedConflict = directConflict ?: dao.syncConflictsForDocument(ownerId, mutation.collection, mutation.documentId)
+            .firstOrNull { row ->
+                row.remoteResultRevision == mutation.resolutionLocalRevision &&
+                    conflictRemoteStateHash(row) == mutation.resolutionLocalPayloadHash
+            }
+        if (resolvedConflict == null) return
+        if (resolvedConflict.remoteTransactionId.isNotEmpty()) {
+            dao.deleteSyncConflictsForTransaction(ownerId, resolvedConflict.remoteTransactionId)
+        } else {
+            dao.deleteSyncConflict(ownerId, resolvedConflict.collection, resolvedConflict.documentId, resolvedConflict.mutationId)
+        }
+    }
+
+    private fun conflictRemoteStateHash(conflict: SyncConflictEntity): String {
+        val payload = when (conflict.operation) {
+            LocalMutationOperations.UPSERT -> conflict.remotePayloadJson?.let {
+                LocalFinanceSerialization.canonicalPayloadJson(conflict.collection, it)
+            } ?: return ""
+            LocalMutationOperations.DELETE -> "{}"
+            else -> return ""
+        }
+        return canonicalPayloadHash(conflict.collection, payload)
+    }
+
     private suspend fun validateTransactionGroup(
         ownerId: String,
         group: List<LocalMutationEntity>,
@@ -860,11 +1066,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                     val payloadObject = JSONObject(payload)
                     requireValidPayload(payloadObject)
                     val current = currentFor(mutation)
-                    val canApply = if (current == null) {
-                        mutation.baseRevision == 0L
-                    } else {
-                        baseStateMatches(current, mutation)
-                    }
+                    val canApply = mutationBaseOrResolutionMatches(current, mutation)
                     if (canApply) {
                         overlay[mutation.collection to mutation.documentId] = SimulatedDocument(
                             revision = mutation.resultRevision,
@@ -881,7 +1083,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                 LocalMutationOperations.DELETE -> {
                     val current = currentFor(mutation)
                     if (current == null && mutation.baseRevision == 0L) return@forEach
-                    if (current == null || current.deleted || !baseStateMatches(current, mutation)) {
+                    if (!deleteMutationMatches(current, mutation)) {
                         return mutation to "DELETE_REVISION_MISMATCH"
                     }
                     overlay[mutation.collection to mutation.documentId] = SimulatedDocument(
@@ -905,17 +1107,14 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         val canonicalPayloadJson = LocalFinanceSerialization.canonicalPayloadJson(mutation.collection, payload)
         val storedPayloadJson = canonicalPayloadJson
         val current = dao.getDocument(ownerId, mutation.collection, mutation.documentId)
-        val canApply = if (current == null) {
-            mutation.baseRevision == 0L
-        } else {
-            baseStateMatches(SimulatedDocument(current.revision, current.payloadJson, current.deleted), mutation)
-        }
+        val canApply = mutationBaseOrResolutionMatches(current?.let { SimulatedDocument(it.revision, it.payloadJson, it.deleted) }, mutation)
         if (!canApply && current != null && !current.deleted &&
             LocalFinanceSerialization.canonicalPayloadJson(mutation.collection, current.payloadJson) == canonicalPayloadJson
         ) {
             if (current.syncState == LocalSyncStates.CONFLICT) {
                 dao.upsertDocument(current.copy(syncState = LocalSyncStates.SYNCED))
             }
+            clearResolvedConflicts(ownerId, mutation)
             return true
         }
         if (!canApply) {
@@ -938,26 +1137,43 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                 deleted = false,
             )
         )
+        clearResolvedConflicts(ownerId, mutation)
         return true
     }
 
     private suspend fun applyRemoteDelete(ownerId: String, mutation: LocalMutationEntity, nowMillis: Long): Boolean {
         val current = dao.getDocument(ownerId, mutation.collection, mutation.documentId)
         if (current == null && mutation.baseRevision == 0L) return true
-        if (current == null || current.deleted || !baseStateMatches(SimulatedDocument(current.revision, current.payloadJson, current.deleted), mutation)) {
+        val simulated = current?.let { SimulatedDocument(it.revision, it.payloadJson, it.deleted) }
+        if (!deleteMutationMatches(simulated, mutation)) {
             recordConflictSuspended(ownerId, mutation, current?.revision, "DELETE_REVISION_MISMATCH", nowMillis)
             current?.let { dao.upsertDocument(it.copy(syncState = LocalSyncStates.CONFLICT)) }
             return false
         }
-        dao.upsertDocument(
-            current.copy(
+        if (current == null) {
+            dao.upsertDocument(LocalDocumentEntity(
+                ownerId = ownerId,
+                collection = mutation.collection,
+                documentId = mutation.documentId,
                 payloadJson = "{}",
-                updatedAtMillis = maxOf(mutation.createdAtMillis, current.createdAtMillis, current.updatedAtMillis),
+                createdAtMillis = mutation.createdAtMillis,
+                updatedAtMillis = mutation.createdAtMillis,
                 revision = mutation.resultRevision,
                 syncState = LocalSyncStates.SYNCED,
                 deleted = true,
+            ))
+        } else {
+            dao.upsertDocument(
+                current.copy(
+                    payloadJson = "{}",
+                    updatedAtMillis = maxOf(mutation.createdAtMillis, current.createdAtMillis, current.updatedAtMillis),
+                    revision = mutation.resultRevision,
+                    syncState = LocalSyncStates.SYNCED,
+                    deleted = true,
+                )
             )
-        )
+        }
+        clearResolvedConflicts(ownerId, mutation)
         return true
     }
 
@@ -978,6 +1194,8 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                 remotePayloadJson = mutation.payloadJson,
                 baseRevision = mutation.baseRevision,
                 currentRevision = currentRevision,
+                remoteResultRevision = mutation.resultRevision,
+                remoteTransactionId = mutation.transactionId,
                 reason = reason,
                 detectedAtMillis = nowMillis,
             )
