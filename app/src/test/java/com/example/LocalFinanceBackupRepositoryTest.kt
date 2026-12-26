@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.BackupRestoreConflictException
 import com.example.data.KindBudgetBackupCodec
+import com.example.data.PassphraseBackupCrypto
 import com.example.data.local.LocalBackupDocument
 import com.example.data.local.LocalDocumentDelete
 import com.example.data.local.LocalDocumentWrite
@@ -215,10 +216,37 @@ class LocalFinanceBackupRepositoryTest {
       LocalFinanceBackup(SOURCE_OWNER, 1L, listOf(valid, valid.copy())).validate()
     }.isFailure)
     assertTrue(runCatching { valid.copy(payloadJson = JSONObject().put("name", "missing version").toString()).validate() }.isFailure)
-    val negativeAmount = JSONObject(valid.payloadJson).put("monthlyLimit", -1.0)
+    val negativeAmount = JSONObject(valid.payloadJson).put("monthlyLimitCents", -1L)
     assertTrue(runCatching {
       LocalFinanceBackup(SOURCE_OWNER, 1L, listOf(valid.copy(payloadJson = negativeAmount.toString()))).validate()
     }.isFailure)
+  }
+
+  @Test
+  fun `encrypted v1 backup migrates exact decimal money to payload v2`() {
+    val legacyPayload = LocalFinanceSerialization.legacyHashPayload(
+      LocalFinanceCollections.BUDGETS,
+      budgetPayload("budget1", SOURCE_OWNER, "Groceries"),
+    )
+    val encrypted = encryptLegacyLocalBackup(legacyPayload)
+
+    val decoded = LocalFinanceBackupCodec.decrypt(encrypted, password())
+
+    val migrated = JSONObject(decoded.documents.single().payloadJson)
+    assertEquals(2, migrated.getInt("payloadVersion"))
+    assertEquals(42575L, migrated.getLong("monthlyLimitCents"))
+    assertFalse(migrated.has("monthlyLimit"))
+  }
+
+  @Test
+  fun `encrypted v1 backup with fractional cents is rejected without rounding`() {
+    val legacyPayload = LocalFinanceSerialization.legacyHashPayload(
+      LocalFinanceCollections.BUDGETS,
+      budgetPayload("budget1", SOURCE_OWNER, "Groceries"),
+    ).put("monthlyLimit", 425.756)
+    val encrypted = encryptLegacyLocalBackup(legacyPayload)
+
+    assertTrue(runCatching { LocalFinanceBackupCodec.decrypt(encrypted, password()) }.isFailure)
   }
 
   private suspend fun seedSourceStore() {
@@ -264,6 +292,35 @@ class LocalFinanceBackupRepositoryTest {
     LocalFinanceSerialization.encodeRegisteredEntry(
       RegisteredEntry("entry1", "registered1", CanadianAccountType.TFSA, RegisteredEntryKind.CONTRIBUTION, 10_000L, LocalDate.of(2026, 1, 2))
     )
+
+  private fun encryptLegacyLocalBackup(payload: JSONObject): ByteArray {
+    val plain = JSONObject()
+      .put("version", 1)
+      .put("format", "kindbudget-local-documents")
+      .put("owner", SOURCE_OWNER)
+      .put("createdAtMillis", 1_000L)
+      .put("coverage", JSONObject()
+        .put("local_documents", "included_including_tombstones")
+        .put("local_mutations", "derived_on_restore")
+        .put("external_attachments", "excluded_not_in_local_database"))
+      .put("documents", org.json.JSONArray().put(JSONObject()
+        .put("collection", LocalFinanceCollections.BUDGETS)
+        .put("id", "budget1")
+        .put("payload", payload)
+        .put("createdAtMillis", 100L)
+        .put("updatedAtMillis", 100L)
+        .put("revision", 1L)
+        .put("deleted", false)))
+      .toString().toByteArray(Charsets.UTF_8)
+    return PassphraseBackupCrypto.encrypt(
+      plain,
+      password(),
+      "KINDBUDGET-LOCAL-BACKUP-1".toByteArray(Charsets.US_ASCII),
+      LocalFinanceBackupCodec.MAX_FILE_BYTES,
+    )
+  }
+
+  private fun password() = "correct portable passphrase".toCharArray()
 
   private fun timestamp(value: Long) = Timestamp(Date(value))
 

@@ -182,7 +182,7 @@ interface LocalFinanceDao {
         SyncConflictEntity::class,
         SyncStateEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class LocalFinanceDatabase : RoomDatabase() {
@@ -217,6 +217,67 @@ abstract class LocalFinanceDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `sync_conflicts` (`ownerId` TEXT NOT NULL, `collection` TEXT NOT NULL, `documentId` TEXT NOT NULL, `mutationId` TEXT NOT NULL, `operation` TEXT NOT NULL, `remotePayloadJson` TEXT, `baseRevision` INTEGER NOT NULL, `currentRevision` INTEGER, `reason` TEXT NOT NULL, `detectedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`ownerId`, `collection`, `documentId`, `mutationId`))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_conflicts_ownerId_detectedAtMillis` ON `sync_conflicts` (`ownerId`, `detectedAtMillis`)")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `sync_state` (`stateKey` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`stateKey`))")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                data class DocumentRow(
+                    val ownerId: String,
+                    val collection: String,
+                    val documentId: String,
+                    val payloadJson: String,
+                    val deleted: Boolean,
+                )
+                val rows = mutableListOf<DocumentRow>()
+                db.query("SELECT `ownerId`, `collection`, `documentId`, `payloadJson`, `deleted` FROM `local_documents`").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        rows.add(DocumentRow(
+                            ownerId = cursor.getString(0),
+                            collection = cursor.getString(1),
+                            documentId = cursor.getString(2),
+                            payloadJson = cursor.getString(3),
+                            deleted = cursor.getInt(4) != 0,
+                        ))
+                    }
+                }
+                var scanned = 0
+                var rewritten = 0
+                rows.forEach { row ->
+                    if (row.deleted) return@forEach
+                    scanned++
+                    val migrated = LocalFinanceSerialization.canonicalPayloadJson(row.collection, row.payloadJson)
+                    if (migrated != row.payloadJson) {
+                        val update = db.compileStatement(
+                            "UPDATE `local_documents` SET `payloadJson` = ? WHERE `ownerId` = ? AND `collection` = ? AND `documentId` = ?"
+                        )
+                        try {
+                            update.bindString(1, migrated)
+                            update.bindString(2, row.ownerId)
+                            update.bindString(3, row.collection)
+                            update.bindString(4, row.documentId)
+                            require(update.executeUpdateDelete() == 1) { "Exact-cent payload migration row count mismatch" }
+                        } finally {
+                            update.close()
+                        }
+                        rewritten++
+                    }
+                }
+                // The count is part of the transaction contract: every non-deleted document must have
+                // been examined, and every rewrite must affect exactly one row. Pending mutation payloads
+                // intentionally remain immutable legacy history; hash normalization keeps them valid and
+                // receivers canonicalize them when applying.
+                require(scanned == rows.count { !it.deleted }) { "Exact-cent payload migration scan count mismatch" }
+                require(rewritten <= scanned) { "Exact-cent payload migration rewrite count mismatch" }
+                val audit = JSONObject()
+                    .put("scannedDocuments", scanned)
+                    .put("rewrittenDocuments", rewritten)
+                    .put("skippedTombstones", rows.size - scanned)
+                    .toString()
+                db.execSQL(
+                    "INSERT OR REPLACE INTO `sync_state` (`stateKey`, `value`) VALUES (?, ?)",
+                    arrayOf("migration:exactMoneyPayloadV2", audit),
+                )
             }
         }
 
@@ -255,7 +316,7 @@ abstract class LocalFinanceDatabase : RoomDatabase() {
                 if (row.baseRevision > 0L && priorPayload != null) {
                     db.execSQL(
                         "UPDATE `local_mutations` SET `basePayloadHash` = ? WHERE `mutationId` = ?",
-                        arrayOf(canonicalPayloadHash(priorPayload), row.mutationId),
+                        arrayOf(canonicalPayloadHash(row.collection, priorPayload), row.mutationId),
                     )
                 }
                 payloadByDocument[key] = when (row.operation) {
@@ -273,7 +334,7 @@ abstract class LocalFinanceDatabase : RoomDatabase() {
                 "kindbudget-local.db",
             )
                 .openHelperFactory(LocalDatabaseEncryption.prepareAndCreateFactory(context.applicationContext))
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { instance = it }
         }
     }
@@ -392,7 +453,7 @@ class LocalFinanceTransaction internal constructor(
                 payloadJson = document.payloadJson,
                 baseRevision = existing?.revision ?: 0L,
                 createdAtMillis = nowMillis,
-                basePayloadHash = existing?.payloadJson?.let(::canonicalPayloadHash).orEmpty(),
+                basePayloadHash = existing?.payloadJson?.let { canonicalPayloadHash(collection, it) }.orEmpty(),
                 transactionId = transactionId,
                 resultRevision = (existing?.revision ?: 0L) + 1L,
             )
@@ -423,7 +484,7 @@ class LocalFinanceTransaction internal constructor(
                 payloadJson = null,
                 baseRevision = existing.revision,
                 createdAtMillis = nowMillis,
-                basePayloadHash = canonicalPayloadHash(existing.payloadJson),
+                basePayloadHash = canonicalPayloadHash(collection, existing.payloadJson),
                 transactionId = transactionId,
                 resultRevision = existing.revision + 1L,
             )
@@ -438,11 +499,11 @@ class LocalFinanceTransaction internal constructor(
  * vault boundary, so including device-specific values would make otherwise identical cross-device
  * payloads impossible to validate. Presence of those fields remains part of the canonical shape.
  */
-internal fun canonicalPayloadHash(payloadJson: String): String {
+internal fun canonicalPayloadHash(collection: String, payloadJson: String): String {
     val ownerIndependentPayload = JSONObject(payloadJson)
     if (ownerIndependentPayload.has("id")) ownerIndependentPayload.put("id", "<document-id>")
     if (ownerIndependentPayload.has("userId")) ownerIndependentPayload.put("userId", "<owner-id>")
-    val canonical = LocalBackupJson.canonical(ownerIndependentPayload)
+    val canonical = LocalBackupJson.canonical(LocalFinanceSerialization.legacyHashPayload(collection, ownerIndependentPayload))
     val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
     return digest.joinToString("") { byte -> "%02x".format(byte) }
 }
@@ -747,7 +808,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
     private fun baseStateMatches(current: SimulatedDocument, mutation: LocalMutationEntity): Boolean {
         if (current.revision != mutation.baseRevision) return false
         if (mutation.basePayloadHash.length != 64) return false
-        return canonicalPayloadHash(current.payloadJson) == mutation.basePayloadHash
+        return canonicalPayloadHash(mutation.collection, current.payloadJson) == mutation.basePayloadHash
     }
 
     private suspend fun validateTransactionGroup(
@@ -783,7 +844,8 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                         )
                     } else {
                         val identical = current != null && !current.deleted &&
-                            LocalBackupJson.canonical(JSONObject(current.payloadJson)) == LocalBackupJson.canonical(payloadObject)
+                            LocalFinanceSerialization.canonicalPayloadJson(mutation.collection, current.payloadJson) ==
+                            LocalFinanceSerialization.canonicalPayloadJson(mutation.collection, payload)
                         if (!identical) return mutation to "REVISION_MISMATCH"
                     }
                 }
@@ -811,6 +873,8 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         }
         val payloadObject = JSONObject(payload)
         requireValidPayload(payloadObject)
+        val canonicalPayloadJson = LocalFinanceSerialization.canonicalPayloadJson(mutation.collection, payload)
+        val storedPayloadJson = canonicalPayloadJson
         val current = dao.getDocument(ownerId, mutation.collection, mutation.documentId)
         val canApply = if (current == null) {
             mutation.baseRevision == 0L
@@ -818,7 +882,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
             baseStateMatches(SimulatedDocument(current.revision, current.payloadJson, current.deleted), mutation)
         }
         if (!canApply && current != null && !current.deleted &&
-            LocalBackupJson.canonical(JSONObject(current.payloadJson)) == LocalBackupJson.canonical(payloadObject)
+            LocalFinanceSerialization.canonicalPayloadJson(mutation.collection, current.payloadJson) == canonicalPayloadJson
         ) {
             if (current.syncState == LocalSyncStates.CONFLICT) {
                 dao.upsertDocument(current.copy(syncState = LocalSyncStates.SYNCED))
@@ -837,7 +901,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                 ownerId = ownerId,
                 collection = mutation.collection,
                 documentId = mutation.documentId,
-                payloadJson = payload,
+                payloadJson = storedPayloadJson,
                 createdAtMillis = createdAt,
                 updatedAtMillis = updatedAt,
                 revision = mutation.resultRevision,

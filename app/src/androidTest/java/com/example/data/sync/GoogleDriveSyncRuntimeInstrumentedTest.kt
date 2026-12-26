@@ -137,7 +137,9 @@ class GoogleDriveSyncRuntimeInstrumentedTest {
                 val imported = JSONObject(document.payloadJson)
                 assertEquals(OWNER, document.documentId)
                 assertEquals(OWNER, imported.getString("userId"))
-                assertEquals(4200.0, imported.getDouble("monthlyIncome"), 0.0001)
+                assertEquals(2, imported.getInt("payloadVersion"))
+                assertEquals(420000L, imported.getLong("monthlyIncomeCents"))
+                assertFalse(imported.has("monthlyIncome"))
                 assertEquals(0L, store.observePendingMutationCount(OWNER).first())
             }
         } finally {
@@ -255,7 +257,7 @@ class GoogleDriveSyncRuntimeInstrumentedTest {
                     wrappingKeyAlias = "kindbudget-drive-sync-runtime-wrap-test-$name",
                 )
             )
-            .addMigrations(LocalFinanceDatabase.MIGRATION_1_2)
+            .addMigrations(LocalFinanceDatabase.MIGRATION_1_2, LocalFinanceDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
