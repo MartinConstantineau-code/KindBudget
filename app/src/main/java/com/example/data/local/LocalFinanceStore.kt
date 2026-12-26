@@ -16,6 +16,7 @@ import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.UserProfile
+import com.example.data.sync.DosyncCodec
 import com.google.firebase.Timestamp
 import java.security.MessageDigest
 import java.util.Date
@@ -775,6 +776,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
             require(resolutionRows.size <= 10_000) { "Atomic conflict resolution exceeds the operation ceiling" }
             val keepRemote = resolution == SyncConflictResolution.KEEP_REMOTE
             val resolutionTransactionId = randomMutationId()
+            var resolutionOperationBytes = 0L
             resolutionRows.sortedWith(compareBy<SyncConflictEntity> { it.collection }.thenBy { it.documentId }).forEach { row ->
                 require(row.remoteResultRevision in 1L..999_999_999L) { "Conflict evidence cannot be resolved safely" }
                 val remotePayloadJson = when (row.operation) {
@@ -815,7 +817,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                     syncState = LocalSyncStates.PENDING_SYNC,
                     deleted = deleted,
                 ))
-                dao.insertMutation(LocalMutationEntity(
+                val mutation = LocalMutationEntity(
                     mutationId = randomMutationId(),
                     ownerId = ownerId,
                     collection = row.collection,
@@ -830,7 +832,12 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                     resolutionOfMutationId = row.mutationId,
                     resolutionLocalRevision = current?.revision ?: 0L,
                     resolutionLocalPayloadHash = current?.let { documentStateHash(row.collection, it) }.orEmpty(),
-                ))
+                )
+                resolutionOperationBytes += DosyncCodec.serializedOperationBytes(mutation).toLong()
+                require(resolutionOperationBytes <= DosyncCodec.MAX_ATOMIC_GROUP_PLAINTEXT_BYTES) {
+                    "Atomic conflict resolution exceeds the plaintext ceiling"
+                }
+                dao.insertMutation(mutation)
             }
             if (conflict.remoteTransactionId.isNotEmpty()) {
                 dao.deleteSyncConflictsForTransaction(ownerId, conflict.remoteTransactionId)

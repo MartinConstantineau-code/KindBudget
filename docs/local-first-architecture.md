@@ -128,7 +128,9 @@ Remote application is conflict-preserving rather than last-write-wins:
   resolved and also carries the exact local revision/payload hash shown in the review. Receivers may
   supersede either reviewed state, but not a third state;
   unresolved or concurrent competing resolutions therefore become new conflicts rather than being
-  silently merged. A successfully applied resolution clears superseded conflict rows for the resolved remote transaction (or the legacy singleton evidence row when no transaction identity exists).
+  silently merged. Resolution transactions inherit the same 10,000-operation and 32 MiB plaintext
+  ceilings and fail closed before any local resolution write if they exceed either ceiling. A
+  successfully applied resolution clears superseded conflict rows for the resolved remote transaction (or the legacy singleton evidence row when no transaction identity exists).
   The resolving device must still publish the operation: resolution is local-first, not a hidden
   cloud write. Epoch-3 batches carry this metadata so pre-resolution readers fail closed.
 

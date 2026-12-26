@@ -8,6 +8,8 @@ import com.example.data.local.LocalDocumentWrite
 import com.example.data.local.LocalFinanceCollections
 import com.example.data.local.LocalFinanceDatabase
 import com.example.data.local.LocalFinanceStore
+import com.example.data.local.LocalMutationOperations
+import com.example.data.local.SyncConflictEntity
 import com.example.data.local.SyncConflictResolution
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -474,6 +476,55 @@ class DosyncEngineTest {
 
     assertTrue(storeA.observeDocuments(OWNER, LocalFinanceCollections.RECURRING_RULES).first().isEmpty())
     assertEquals(0L, storeA.observeSyncConflictCount(OWNER).first())
+  }
+
+  @Test
+  fun `conflict resolution fails closed before exceeding the atomic plaintext ceiling`() = runTest {
+    val database = Room.inMemoryDatabaseBuilder(context, LocalFinanceDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    databases.add(database)
+    val store = LocalFinanceStore(database)
+    val largePayload = JSONObject()
+      .put("payloadVersion", 2)
+      .put("id", "oversized-conflict")
+      .put("userId", OWNER)
+      .put("name", "Oversized conflict")
+      .put("note", "x".repeat(64 * 1024))
+      .toString()
+
+    repeat(513) { index ->
+      database.dao().insertSyncConflict(SyncConflictEntity(
+        ownerId = OWNER,
+        collection = LocalFinanceCollections.BUDGETS,
+        documentId = "oversized-$index",
+        mutationId = "oversized-mutation-$index",
+        operation = LocalMutationOperations.UPSERT,
+        remotePayloadJson = largePayload,
+        baseRevision = 1L,
+        currentRevision = null,
+        remoteResultRevision = 2L,
+        remoteTransactionId = "oversized-resolution",
+        reason = "REVISION_MISMATCH",
+        detectedAtMillis = 1000L + index,
+      ))
+    }
+
+    val result = runCatching {
+      store.resolveSyncConflict(
+        OWNER,
+        LocalFinanceCollections.BUDGETS,
+        "oversized-0",
+        "oversized-mutation-0",
+        SyncConflictResolution.KEEP_REMOTE,
+        nowMillis = 3000L,
+      )
+    }
+
+    assertTrue(result.isFailure)
+    assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("plaintext ceiling"))
+    assertEquals(0L, store.observePendingMutationCount(OWNER).first())
+    assertEquals(513L, database.dao().syncConflictCount(OWNER))
   }
 
   @Test
