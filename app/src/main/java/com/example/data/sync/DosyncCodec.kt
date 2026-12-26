@@ -30,25 +30,13 @@ internal data class DosyncHead(
 internal object DosyncCodec {
     private const val MAX_OPERATIONS = 500
     private const val MAX_ID_CHARS = 128
-    private const val MAX_BATCH_JSON_CHARS = 14 * 1024 * 1024
+    private const val ROOT_METADATA_BYTES_UPPER_BOUND = 16 * 1024
+    internal const val MAX_BATCH_JSON_CHARS = 14 * 1024 * 1024
 
     fun encodeBatch(batch: DosyncBatch): ByteArray {
         validateBatch(batch)
         val operations = JSONArray()
-        batch.operations.forEach { op ->
-            operations.put(JSONObject()
-                .put("mutationId", op.mutationId)
-                .put("ownerId", op.ownerId)
-                .put("collection", op.collection)
-                .put("documentId", op.documentId)
-                .put("operation", op.operation)
-                .put("payloadJson", op.payloadJson ?: JSONObject.NULL)
-                .put("baseRevision", op.baseRevision)
-                .put("createdAtMillis", op.createdAtMillis)
-                .put("basePayloadHash", op.basePayloadHash)
-                .put("transactionId", op.transactionId)
-                .put("resultRevision", op.resultRevision))
-        }
+        batch.operations.forEach { op -> operations.put(operationJson(op)) }
         val root = JSONObject()
             .put("protocol", DOSYNC_PROTOCOL)
             .put("batchId", batch.batchId)
@@ -100,6 +88,18 @@ internal object DosyncCodec {
         ).also(::validateBatch)
     }
 
+
+    /** Conservative serialized-size ceiling used before allocating one large batch string. */
+    fun serializedSizeUpperBound(batch: DosyncBatch): Int {
+        validateBatch(batch)
+        var operationsBytes = 2
+        batch.operations.forEachIndexed { index, op ->
+            if (index > 0) operationsBytes += 1
+            operationsBytes += operationJson(op).toString().toByteArray(Charsets.UTF_8).size
+        }
+        return operationsBytes + ROOT_METADATA_BYTES_UPPER_BOUND
+    }
+
     fun encodeHead(head: DosyncHead): ByteArray {
         validateHead(head)
         return JSONObject()
@@ -124,6 +124,21 @@ internal object DosyncCodec {
             updatedAtMillis = root.getLong("updatedAtMillis"),
         ).also(::validateHead)
     }
+
+
+    private fun operationJson(op: LocalMutationEntity): JSONObject =
+        JSONObject()
+            .put("mutationId", op.mutationId)
+            .put("ownerId", op.ownerId)
+            .put("collection", op.collection)
+            .put("documentId", op.documentId)
+            .put("operation", op.operation)
+            .put("payloadJson", op.payloadJson ?: JSONObject.NULL)
+            .put("baseRevision", op.baseRevision)
+            .put("createdAtMillis", op.createdAtMillis)
+            .put("basePayloadHash", op.basePayloadHash)
+            .put("transactionId", op.transactionId)
+            .put("resultRevision", op.resultRevision)
 
     private fun validateBatch(batch: DosyncBatch) {
         validId(batch.batchId, "batch")

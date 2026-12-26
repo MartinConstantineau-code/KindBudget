@@ -72,8 +72,10 @@ internal class DosyncEngine(
             require(end > 0) { "Sync transaction group is too large for one operation batch" }
             mutations = pending.subList(0, end)
             batch = buildBatch(mutations, parent, lamport)
-            plaintext = DosyncCodec.encodeBatch(batch)
-            if (plaintext.size <= PUBLISH_PLAINTEXT_BUDGET_BYTES) break
+            if (DosyncCodec.serializedSizeUpperBound(batch) <= DosyncCodec.MAX_BATCH_JSON_CHARS) {
+                plaintext = DosyncCodec.encodeBatch(batch)
+                if (plaintext.size <= PUBLISH_PLAINTEXT_BUDGET_BYTES) break
+            }
             require(end > 1) { "Sync transaction group is too large for one operation batch" }
             end = (end / 2).coerceAtLeast(1)
         }

@@ -415,6 +415,30 @@ class DosyncEngineTest {
   }
 
   @Test
+  fun `large restore candidates are shrunk below the codec ceiling instead of stalling`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val largeName = "x".repeat(120 * 1024)
+
+    repeat(120) { index ->
+      storeA.upsert(
+        OWNER,
+        listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "large$index", payload(largeName))),
+        nowMillis = 1_000L + index,
+      )
+    }
+
+    val published = engineA.publish(OWNER)
+
+    assertNotNull(published)
+    assertTrue(published!!.operationCount in 1..119)
+    assertEquals((120 - published.operationCount).toLong(), storeA.observePendingMutationCount(OWNER).first())
+    assertTrue(File(root, DosyncEngine.batchPath(published.batchId)).length() < DosyncCrypto.MAX_BATCH_BYTES)
+  }
+
+  @Test
   fun `oversized atomic group fails closed instead of publishing a partial reset`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()
