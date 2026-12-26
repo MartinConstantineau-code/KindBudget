@@ -50,16 +50,16 @@ class FinanceBackupCodecTest {
     @Test fun cashAccountsRecurringRulesAndLinkedTransactionsRoundTrip() {
         val rows = listOf(
             BackupRecord(BackupCollection.CASH_ACCOUNTS, "cash", mapOf(
-                "name" to "Main Chequing", "accountType" to "CHEQUING", "balance" to 125.5,
-                "creditLimit" to 0.0, "defaultAccount" to true, "lastReconciledAtMillis" to 12L,
+                "name" to "Main Chequing", "accountType" to "CHEQUING", "balanceCents" to 12_550L,
+                "creditLimitCents" to 0L, "defaultAccount" to true, "lastReconciledAtMillis" to 12L,
                 "createdAt" to 1L, "updatedAt" to 2L)),
             BackupRecord(BackupCollection.RECURRING_RULES, "rule", mapOf(
-                "title" to "Rent", "amount" to 1200.0, "entryType" to "EXPENSE",
+                "title" to "Rent", "amountCents" to 120_000L, "entryType" to "EXPENSE",
                 "categoryId" to "housing", "categoryName" to "Housing", "accountId" to "cash",
                 "cadence" to "MONTHLY", "nextDueAtMillis" to 99L, "autoLogEnabled" to true,
                 "active" to true, "lastLoggedPeriodKey" to "", "createdAt" to 1L, "updatedAt" to 2L)),
             BackupRecord(BackupCollection.TRANSACTIONS, "tx", mapOf(
-                "title" to "Rent", "amount" to 1200.0, "categoryId" to "housing",
+                "title" to "Rent", "amountCents" to 120_000L, "categoryId" to "housing",
                 "categoryName" to "Housing", "moodTag" to "ESSENTIAL", "occurredAtMillis" to 88L,
                 "accountId" to "cash", "accountBalanceDeltaCents" to -120000L,
                 "createdAt" to 1L, "updatedAt" to 2L))

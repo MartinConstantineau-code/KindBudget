@@ -36,11 +36,11 @@ internal object LocalFinanceSerialization {
 
     fun encodeProfile(value: UserProfile): JSONObject = base(value.id, value.userId, value.createdAt, value.updatedAt)
         .put("displayName", value.displayName)
-        .put("monthlyIncomeCents", BudgetMoney.nonNegativeCents(value.monthlyIncome))
-        .put("incomeBaselineMonthlyCents", BudgetMoney.nonNegativeCents(value.incomeBaselineMonthly))
+        .put("monthlyIncomeCents", value.monthlyIncomeCents)
+        .put("incomeBaselineMonthlyCents", value.incomeBaselineMonthlyCents)
         .put("sparkTokens", value.sparkTokens)
         .put("totalTokensEarned", value.totalTokensEarned)
-        .put("totalImpulseSavedCents", BudgetMoney.nonNegativeCents(value.totalImpulseSaved))
+        .put("totalImpulseSavedCents", value.totalImpulseSavedCents)
         .put("activeAnimation", value.activeAnimation)
         .put("unlockedAnimations", strings(value.unlockedAnimations))
         .put("lowStimMode", value.lowStimMode)
@@ -67,7 +67,7 @@ internal object LocalFinanceSerialization {
         .put("recentCheckInDays", strings(value.recentCheckInDays))
         .put("gentleRemindersEnabled", value.gentleRemindersEnabled)
         .put("taxAwareEnabled", value.taxAwareEnabled)
-        .put("taxSetAsideBasisPoints", BudgetMoney.exactBasisPoints(java.math.BigDecimal.valueOf(value.taxSetAsidePercent)))
+        .put("taxSetAsideBasisPoints", value.taxSetAsideBasisPoints)
         .put("canadianProvinceCode", value.canadianProvinceCode)
 
     fun decodeProfile(json: JSONObject): UserProfile {
@@ -76,11 +76,11 @@ internal object LocalFinanceSerialization {
             id = json.getString("id"),
             userId = json.getString("userId"),
             displayName = json.optString("displayName"),
-            monthlyIncome = moneyDollars(json, "monthlyIncomeCents", "monthlyIncome"),
-            incomeBaselineMonthly = moneyDollars(json, "incomeBaselineMonthlyCents", "incomeBaselineMonthly"),
+            monthlyIncomeCents = moneyCents(json, "monthlyIncomeCents", "monthlyIncome"),
+            incomeBaselineMonthlyCents = moneyCents(json, "incomeBaselineMonthlyCents", "incomeBaselineMonthly"),
             sparkTokens = json.optLong("sparkTokens", 25L),
             totalTokensEarned = json.optLong("totalTokensEarned", 25L),
-            totalImpulseSaved = moneyDollars(json, "totalImpulseSavedCents", "totalImpulseSaved"),
+            totalImpulseSavedCents = moneyCents(json, "totalImpulseSavedCents", "totalImpulseSaved"),
             activeAnimation = json.optString("activeAnimation"),
             unlockedAnimations = stringList(json.optJSONArray("unlockedAnimations")).ifEmpty { listOf("STARBURST") },
             lowStimMode = json.optBoolean("lowStimMode"),
@@ -107,7 +107,7 @@ internal object LocalFinanceSerialization {
             recentCheckInDays = stringList(json.optJSONArray("recentCheckInDays")),
             gentleRemindersEnabled = json.optBoolean("gentleRemindersEnabled"),
             taxAwareEnabled = json.optBoolean("taxAwareEnabled"),
-            taxSetAsidePercent = percentValue(json, "taxSetAsideBasisPoints", "taxSetAsidePercent", 2500L),
+            taxSetAsideBasisPoints = percentBasisPoints(json, "taxSetAsideBasisPoints", "taxSetAsidePercent", 2500L),
             canadianProvinceCode = json.optString("canadianProvinceCode"),
             createdAt = timestamp(json, "createdAtMillis"),
             updatedAt = timestamp(json, "updatedAtMillis"),
@@ -118,7 +118,7 @@ internal object LocalFinanceSerialization {
         .put("name", value.name)
         .put("iconKey", value.iconKey)
         .put("colorKey", value.colorKey)
-        .put("monthlyLimitCents", BudgetMoney.nonNegativeCents(value.monthlyLimit))
+        .put("monthlyLimitCents", value.monthlyLimitCents)
 
     fun decodeBudget(json: JSONObject): BudgetCategory {
         requirePayloadVersion(json)
@@ -128,7 +128,7 @@ internal object LocalFinanceSerialization {
             name = json.optString("name"),
             iconKey = json.optString("iconKey", "groceries"),
             colorKey = json.optString("colorKey", "sage"),
-            monthlyLimit = moneyDollars(json, "monthlyLimitCents", "monthlyLimit", 30_000L),
+            monthlyLimitCents = moneyCents(json, "monthlyLimitCents", "monthlyLimit", 30_000L),
             createdAt = timestamp(json, "createdAtMillis"),
             updatedAt = timestamp(json, "updatedAtMillis"),
         )
@@ -136,7 +136,7 @@ internal object LocalFinanceSerialization {
 
     fun encodeTransaction(value: SpendTransaction): JSONObject = base(value.id, value.userId, value.createdAt, value.updatedAt)
         .put("title", value.title)
-        .put("amountCents", BudgetMoney.nonNegativeCents(value.amount))
+        .put("amountCents", value.amountCents)
         .put("categoryId", value.categoryId)
         .put("categoryName", value.categoryName)
         .put("moodTag", value.moodTag)
@@ -158,7 +158,7 @@ internal object LocalFinanceSerialization {
             id = json.getString("id"),
             userId = json.getString("userId"),
             title = json.optString("title"),
-            amount = moneyDollars(json, "amountCents", "amount"),
+            amountCents = moneyCents(json, "amountCents", "amount"),
             categoryId = json.optString("categoryId"),
             categoryName = json.optString("categoryName"),
             moodTag = json.optString("moodTag"),
@@ -181,8 +181,8 @@ internal object LocalFinanceSerialization {
     fun encodeSavingsGoal(value: SavingsGoal): JSONObject = base(value.id, value.userId, value.createdAt, value.updatedAt)
         .put("name", value.name)
         .put("iconKey", value.iconKey)
-        .put("targetAmountCents", BudgetMoney.nonNegativeCents(value.targetAmount))
-        .put("currentAmountCents", BudgetMoney.nonNegativeCents(value.currentAmount))
+        .put("targetAmountCents", value.targetAmountCents)
+        .put("currentAmountCents", value.currentAmountCents)
         .put("highestMilestonePct", value.highestMilestonePct)
         .put("targetDateMillis", value.targetDateMillis)
 
@@ -193,8 +193,8 @@ internal object LocalFinanceSerialization {
             userId = json.getString("userId"),
             name = json.optString("name"),
             iconKey = json.optString("iconKey", "savings"),
-            targetAmount = moneyDollars(json, "targetAmountCents", "targetAmount", 50_000L),
-            currentAmount = moneyDollars(json, "currentAmountCents", "currentAmount"),
+            targetAmountCents = moneyCents(json, "targetAmountCents", "targetAmount", 50_000L),
+            currentAmountCents = moneyCents(json, "currentAmountCents", "currentAmount"),
             highestMilestonePct = json.optLong("highestMilestonePct"),
             targetDateMillis = json.optLong("targetDateMillis"),
             createdAt = timestamp(json, "createdAtMillis"),
@@ -204,10 +204,10 @@ internal object LocalFinanceSerialization {
 
     fun encodeDebt(value: DebtItem): JSONObject = base(value.id, value.userId, value.createdAt, value.updatedAt)
         .put("name", value.name)
-        .put("originalBalanceCents", BudgetMoney.nonNegativeCents(value.originalBalance))
-        .put("currentBalanceCents", BudgetMoney.nonNegativeCents(value.currentBalance))
-        .put("aprBasisPoints", BudgetMoney.exactBasisPoints(java.math.BigDecimal.valueOf(value.aprPercent)))
-        .put("minimumPaymentCents", BudgetMoney.nonNegativeCents(value.minimumPayment))
+        .put("originalBalanceCents", value.originalBalanceCents)
+        .put("currentBalanceCents", value.currentBalanceCents)
+        .put("aprBasisPoints", value.aprBasisPoints)
+        .put("minimumPaymentCents", value.minimumPaymentCents)
         .put("dueDayOfMonth", value.dueDayOfMonth)
         .putNullableLong("statementClosedEpochDay", value.statementClosedEpochDay)
         .putNullableLong("statementDueEpochDay", value.statementDueEpochDay)
@@ -220,10 +220,10 @@ internal object LocalFinanceSerialization {
             id = json.getString("id"),
             userId = json.getString("userId"),
             name = json.optString("name"),
-            originalBalance = moneyDollars(json, "originalBalanceCents", "originalBalance", 100_000L),
-            currentBalance = moneyDollars(json, "currentBalanceCents", "currentBalance", 100_000L),
-            aprPercent = percentValue(json, "aprBasisPoints", "aprPercent", 1800L),
-            minimumPayment = moneyDollars(json, "minimumPaymentCents", "minimumPayment", 3_500L),
+            originalBalanceCents = moneyCents(json, "originalBalanceCents", "originalBalance", 100_000L),
+            currentBalanceCents = moneyCents(json, "currentBalanceCents", "currentBalance", 100_000L),
+            aprBasisPoints = percentBasisPoints(json, "aprBasisPoints", "aprPercent", 1800L),
+            minimumPaymentCents = moneyCents(json, "minimumPaymentCents", "minimumPayment", 3_500L),
             dueDayOfMonth = json.optLong("dueDayOfMonth", 15L),
             statementClosedEpochDay = json.optNullableLong("statementClosedEpochDay"),
             statementDueEpochDay = json.optNullableLong("statementDueEpochDay"),
@@ -236,7 +236,7 @@ internal object LocalFinanceSerialization {
 
     fun encodeImpulse(value: ImpulseItem): JSONObject = base(value.id, value.userId, value.createdAt, value.updatedAt)
         .put("itemName", value.itemName)
-        .put("estimatedPriceCents", BudgetMoney.nonNegativeCents(value.estimatedPrice))
+        .put("estimatedPriceCents", value.estimatedPriceCents)
         .put("categoryName", value.categoryName)
         .put("reasonOne", value.reasonOne)
         .put("reasonTwo", value.reasonTwo)
@@ -252,7 +252,7 @@ internal object LocalFinanceSerialization {
             id = json.getString("id"),
             userId = json.getString("userId"),
             itemName = json.optString("itemName"),
-            estimatedPrice = moneyDollars(json, "estimatedPriceCents", "estimatedPrice"),
+            estimatedPriceCents = moneyCents(json, "estimatedPriceCents", "estimatedPrice"),
             categoryName = json.optString("categoryName", "Fun & Dopamine"),
             reasonOne = json.optString("reasonOne"),
             reasonTwo = json.optString("reasonTwo"),
@@ -268,7 +268,7 @@ internal object LocalFinanceSerialization {
 
     fun encodeReminder(value: SubscriptionReminder): JSONObject = base(value.id, value.userId, value.createdAt, value.updatedAt)
         .put("name", value.name)
-        .put("amountCents", BudgetMoney.nonNegativeCents(value.amount))
+        .put("amountCents", value.amountCents)
         .put("dueDayOfMonth", value.dueDayOfMonth)
         .put("isFreeTrial", value.isFreeTrial)
         .put("trialEndMillis", value.trialEndMillis)
@@ -281,7 +281,7 @@ internal object LocalFinanceSerialization {
             id = json.getString("id"),
             userId = json.getString("userId"),
             name = json.optString("name"),
-            amount = moneyDollars(json, "amountCents", "amount"),
+            amountCents = moneyCents(json, "amountCents", "amount"),
             dueDayOfMonth = json.optLong("dueDayOfMonth", 1L),
             isFreeTrial = json.optBoolean("isFreeTrial"),
             trialEndMillis = json.optLong("trialEndMillis"),
@@ -297,7 +297,7 @@ internal object LocalFinanceSerialization {
         .put("text", value.text)
         .putNullable("actionType", value.actionType)
         .putNullable("actionTitle", value.actionTitle)
-        .putNullableLong("actionAmountCents", value.actionAmount?.let(BudgetMoney::nonNegativeCents))
+        .putNullableLong("actionAmountCents", value.actionAmountCents)
         .putNullable("actionCategory", value.actionCategory)
         .put("actionExecuted", value.actionExecuted)
         .put("sentAtMillis", value.sentAtMillis)
@@ -311,7 +311,7 @@ internal object LocalFinanceSerialization {
             text = json.optString("text"),
             actionType = json.optNullableString("actionType"),
             actionTitle = json.optNullableString("actionTitle"),
-            actionAmount = nullableMoneyDollars(json, "actionAmountCents", "actionAmount"),
+            actionAmountCents = nullableMoneyCents(json, "actionAmountCents", "actionAmount"),
             actionCategory = json.optNullableString("actionCategory"),
             actionExecuted = json.optBoolean("actionExecuted"),
             sentAtMillis = json.optLong("sentAtMillis"),
@@ -323,8 +323,8 @@ internal object LocalFinanceSerialization {
     fun encodeCashAccount(value: CashAccount): JSONObject = base(value.id, value.userId, value.createdAt, value.updatedAt)
         .put("name", value.name)
         .put("accountType", value.accountType)
-        .put("balanceCents", BudgetMoney.exactSignedCents(value.balance))
-        .put("creditLimitCents", BudgetMoney.nonNegativeCents(value.creditLimit))
+        .put("balanceCents", value.balanceCents)
+        .put("creditLimitCents", value.creditLimitCents)
         .put("defaultAccount", value.defaultAccount)
         .put("lastReconciledAtMillis", value.lastReconciledAtMillis)
 
@@ -335,8 +335,8 @@ internal object LocalFinanceSerialization {
             userId = json.getString("userId"),
             name = json.optString("name"),
             accountType = json.optString("accountType"),
-            balance = moneyDollars(json, "balanceCents", "balance", signed = true),
-            creditLimit = moneyDollars(json, "creditLimitCents", "creditLimit"),
+            balanceCents = moneyCents(json, "balanceCents", "balance", signed = true),
+            creditLimitCents = moneyCents(json, "creditLimitCents", "creditLimit"),
             defaultAccount = json.optBoolean("defaultAccount"),
             lastReconciledAtMillis = json.optLong("lastReconciledAtMillis"),
             createdAt = timestamp(json, "createdAtMillis"),
@@ -346,7 +346,7 @@ internal object LocalFinanceSerialization {
 
     fun encodeRecurringRule(value: RecurringRule): JSONObject = base(value.id, value.userId, value.createdAt, value.updatedAt)
         .put("title", value.title)
-        .put("amountCents", BudgetMoney.nonNegativeCents(value.amount))
+        .put("amountCents", value.amountCents)
         .put("entryType", value.entryType)
         .put("categoryId", value.categoryId)
         .put("categoryName", value.categoryName)
@@ -364,7 +364,7 @@ internal object LocalFinanceSerialization {
             id = json.getString("id"),
             userId = json.getString("userId"),
             title = json.optString("title"),
-            amount = moneyDollars(json, "amountCents", "amount"),
+            amountCents = moneyCents(json, "amountCents", "amount"),
             entryType = json.optString("entryType"),
             categoryId = json.optString("categoryId"),
             categoryName = json.optString("categoryName", "General"),
@@ -642,27 +642,26 @@ internal object LocalFinanceSerialization {
         require(json.optInt("payloadVersion") in 1..PAYLOAD_VERSION) { "Unsupported local payload version" }
     }
 
-    private fun moneyDollars(
+    private fun moneyCents(
         json: JSONObject,
         centsKey: String,
         legacyKey: String,
         defaultCents: Long = 0L,
         signed: Boolean = false,
-    ): Double {
-        val cents = if (json.has(centsKey) && !json.isNull(centsKey)) {
+    ): Long {
+        return if (json.has(centsKey) && !json.isNull(centsKey)) {
             json.getLong(centsKey)
         } else {
             val raw = if (json.has(legacyKey) && !json.isNull(legacyKey)) json.get(legacyKey) else null
             if (raw == null) defaultCents else legacyMoneyCents(raw, signed)
         }
-        return BudgetMoney.dollars(cents)
     }
 
-    private fun nullableMoneyDollars(json: JSONObject, centsKey: String, legacyKey: String): Double? {
+    private fun nullableMoneyCents(json: JSONObject, centsKey: String, legacyKey: String): Long? {
         if (!json.has(centsKey) && !json.has(legacyKey)) return null
         if (json.has(centsKey) && json.isNull(centsKey)) return null
         if (!json.has(centsKey) && json.has(legacyKey) && json.isNull(legacyKey)) return null
-        return moneyDollars(json, centsKey, legacyKey)
+        return moneyCents(json, centsKey, legacyKey)
     }
 
     private fun legacyMoneyCents(raw: Any, signed: Boolean): Long {
@@ -671,13 +670,13 @@ internal object LocalFinanceSerialization {
         return if (signed) BudgetMoney.exactSignedCents(decimal) else BudgetMoney.nonNegativeCents(decimal)
     }
 
-    private fun percentValue(
+    private fun percentBasisPoints(
         json: JSONObject,
         basisPointsKey: String,
         legacyKey: String,
         defaultBasisPoints: Long,
-    ): Double {
-        val basisPoints = if (json.has(basisPointsKey) && !json.isNull(basisPointsKey)) {
+    ): Long {
+        return if (json.has(basisPointsKey) && !json.isNull(basisPointsKey)) {
             json.getLong(basisPointsKey)
         } else {
             val raw = if (json.has(legacyKey) && !json.isNull(legacyKey)) json.get(legacyKey) else null
@@ -686,7 +685,6 @@ internal object LocalFinanceSerialization {
                 BudgetMoney.exactBasisPoints(java.math.BigDecimal(raw.toString()))
             }
         }
-        return BudgetMoney.percentFromBasisPoints(basisPoints)
     }
 
     private fun timestamp(json: JSONObject, key: String): Timestamp? =

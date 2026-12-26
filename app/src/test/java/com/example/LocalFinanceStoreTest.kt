@@ -65,7 +65,7 @@ class LocalFinanceStoreTest {
         id = "budget1",
         userId = OWNER,
         name = "Groceries",
-        monthlyLimit = 425.75,
+        monthlyLimitCents = testCents(425.75),
         createdAt = timestamp(1_000L),
         updatedAt = timestamp(2_000L),
       )
@@ -80,7 +80,7 @@ class LocalFinanceStoreTest {
     assertEquals(1, emitted.size)
     val decoded = LocalFinanceSerialization.decodeBudget(JSONObject(emitted.single().payloadJson))
     assertEquals("Groceries", decoded.name)
-    assertEquals(425.75, decoded.monthlyLimit, 0.0001)
+    assertEquals(42_575L, decoded.monthlyLimitCents)
     assertEquals(1L, store.observePendingMutationCount(OWNER).first())
     val mutation = store.pendingMutations(OWNER).single()
     assertEquals(LocalMutationOperations.UPSERT, mutation.operation)
@@ -147,7 +147,7 @@ class LocalFinanceStoreTest {
       id = OWNER,
       userId = OWNER,
       displayName = "Martin",
-      monthlyIncome = 4321.55,
+      monthlyIncomeCents = testCents(4321.55),
       sparkTokens = 77L,
       totalTokensEarned = 120L,
       onboardingCompleted = true,
@@ -160,7 +160,7 @@ class LocalFinanceStoreTest {
       id = "tx1",
       userId = OWNER,
       title = "Paycheque",
-      amount = 1234.56,
+      amountCents = testCents(1234.56),
       categoryId = "income",
       categoryName = "Income",
       occurredAtMillis = 1_700_000_100_000L,
@@ -182,13 +182,13 @@ class LocalFinanceStoreTest {
   @Test
   fun `remaining core payload codecs round trip`() {
     val created = timestamp(1_700_000_000_000L)
-    val goal = SavingsGoal(id = "goal", userId = OWNER, name = "Emergency", targetAmount = 2000.0, currentAmount = 250.25, targetDateMillis = 1_800_000_000_000L, createdAt = created, updatedAt = created)
-    val debt = DebtItem(id = "debt", userId = OWNER, name = "Card", originalBalance = 1000.0, currentBalance = 450.5, dueDayOfMonth = 12L, createdAt = created, updatedAt = created)
-    val impulse = ImpulseItem(id = "impulse", userId = OWNER, itemName = "Game", estimatedPrice = 89.99, startedAtMillis = 4L, unlockAtMillis = 5L, createdAt = created, updatedAt = created)
-    val reminder = SubscriptionReminder(id = "reminder", userId = OWNER, name = "Streaming", amount = 12.99, dueDayOfMonth = 9L, isFreeTrial = true, createdAt = created, updatedAt = created)
-    val coach = CoachChatEntry(id = "coach", userId = OWNER, isUser = true, text = "Log lunch", actionAmount = 14.5, sentAtMillis = 6L, createdAt = created, updatedAt = created)
-    val account = CashAccount(id = "acct", userId = OWNER, name = "Chequing", accountType = CashAccountType.CHEQUING.name, balance = 250.75, defaultAccount = true, lastReconciledAtMillis = 7L, createdAt = created, updatedAt = created)
-    val recurring = RecurringRule(id = "rule", userId = OWNER, title = "Rent", amount = 1200.0, categoryId = "home", categoryName = "Housing", accountId = "acct", cadence = RecurringCadence.MONTHLY.name, nextDueAtMillis = 8L, lastLoggedPeriodKey = "2026-11-01", anchorDayOfMonth = 1, createdAt = created, updatedAt = created)
+    val goal = SavingsGoal(id = "goal", userId = OWNER, name = "Emergency", targetAmountCents = testCents(2000.0), currentAmountCents = testCents(250.25), targetDateMillis = 1_800_000_000_000L, createdAt = created, updatedAt = created)
+    val debt = DebtItem(id = "debt", userId = OWNER, name = "Card", originalBalanceCents = testCents(1000.0), currentBalanceCents = testCents(450.5), dueDayOfMonth = 12L, createdAt = created, updatedAt = created)
+    val impulse = ImpulseItem(id = "impulse", userId = OWNER, itemName = "Game", estimatedPriceCents = testCents(89.99), startedAtMillis = 4L, unlockAtMillis = 5L, createdAt = created, updatedAt = created)
+    val reminder = SubscriptionReminder(id = "reminder", userId = OWNER, name = "Streaming", amountCents = testCents(12.99), dueDayOfMonth = 9L, isFreeTrial = true, createdAt = created, updatedAt = created)
+    val coach = CoachChatEntry(id = "coach", userId = OWNER, isUser = true, text = "Log lunch", actionAmountCents = testCents(14.5), sentAtMillis = 6L, createdAt = created, updatedAt = created)
+    val account = CashAccount(id = "acct", userId = OWNER, name = "Chequing", accountType = CashAccountType.CHEQUING.name, balanceCents = testCents(250.75), defaultAccount = true, lastReconciledAtMillis = 7L, createdAt = created, updatedAt = created)
+    val recurring = RecurringRule(id = "rule", userId = OWNER, title = "Rent", amountCents = testCents(1200.0), categoryId = "home", categoryName = "Housing", accountId = "acct", cadence = RecurringCadence.MONTHLY.name, nextDueAtMillis = 8L, lastLoggedPeriodKey = "2026-11-01", anchorDayOfMonth = 1, createdAt = created, updatedAt = created)
 
     assertEquals(goal, LocalFinanceSerialization.decodeSavingsGoal(LocalFinanceSerialization.encodeSavingsGoal(goal)))
     assertEquals(debt, LocalFinanceSerialization.decodeDebt(LocalFinanceSerialization.encodeDebt(debt)))
@@ -248,7 +248,7 @@ class LocalFinanceStoreTest {
       id = OWNER,
       userId = OWNER,
       displayName = "Friend",
-      monthlyIncome = 3200.0,
+      monthlyIncomeCents = testCents(3200.0),
       createdAt = timestamp(1_000L),
       updatedAt = timestamp(2_000L),
     ))
@@ -310,16 +310,16 @@ class LocalFinanceStoreTest {
   fun `exact cent migration preserves base hashes across financial collections`() {
     val created = timestamp(1_700_000_000_000L)
     val cases = listOf(
-      LocalFinanceCollections.PROFILE to LocalFinanceSerialization.encodeProfile(UserProfile(id = OWNER, userId = OWNER, monthlyIncome = 4321.55, totalImpulseSaved = 12.34, taxSetAsidePercent = 25.25, createdAt = created, updatedAt = created)),
-      LocalFinanceCollections.BUDGETS to LocalFinanceSerialization.encodeBudget(BudgetCategory(id = "budget", userId = OWNER, monthlyLimit = 425.75, createdAt = created, updatedAt = created)),
-      LocalFinanceCollections.TRANSACTIONS to LocalFinanceSerialization.encodeTransaction(SpendTransaction(id = "tx", userId = OWNER, amount = 12.99, createdAt = created, updatedAt = created)),
-      LocalFinanceCollections.SAVINGS_GOALS to LocalFinanceSerialization.encodeSavingsGoal(SavingsGoal(id = "goal", userId = OWNER, targetAmount = 2000.0, currentAmount = 250.25, createdAt = created, updatedAt = created)),
-      LocalFinanceCollections.DEBTS to LocalFinanceSerialization.encodeDebt(DebtItem(id = "debt", userId = OWNER, originalBalance = 1000.0, currentBalance = 450.5, aprPercent = 19.99, minimumPayment = 35.0, createdAt = created, updatedAt = created)),
-      LocalFinanceCollections.IMPULSE_ITEMS to LocalFinanceSerialization.encodeImpulse(ImpulseItem(id = "impulse", userId = OWNER, estimatedPrice = 89.99, createdAt = created, updatedAt = created)),
-      LocalFinanceCollections.REMINDERS to LocalFinanceSerialization.encodeReminder(SubscriptionReminder(id = "reminder", userId = OWNER, amount = 12.99, createdAt = created, updatedAt = created)),
-      LocalFinanceCollections.COACH_MESSAGES to LocalFinanceSerialization.encodeCoachMessage(CoachChatEntry(id = "coach", userId = OWNER, actionAmount = 14.5, createdAt = created, updatedAt = created)),
-      LocalFinanceCollections.CASH_ACCOUNTS to LocalFinanceSerialization.encodeCashAccount(CashAccount(id = "acct", userId = OWNER, balance = -250.75, creditLimit = 500.0, createdAt = created, updatedAt = created)),
-      LocalFinanceCollections.RECURRING_RULES to LocalFinanceSerialization.encodeRecurringRule(RecurringRule(id = "rule", userId = OWNER, amount = 1200.0, createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.PROFILE to LocalFinanceSerialization.encodeProfile(UserProfile(id = OWNER, userId = OWNER, monthlyIncomeCents = testCents(4321.55), totalImpulseSavedCents = testCents(12.34), taxSetAsideBasisPoints = testBasisPoints(25.25), createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.BUDGETS to LocalFinanceSerialization.encodeBudget(BudgetCategory(id = "budget", userId = OWNER, monthlyLimitCents = testCents(425.75), createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.TRANSACTIONS to LocalFinanceSerialization.encodeTransaction(SpendTransaction(id = "tx", userId = OWNER, amountCents = testCents(12.99), createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.SAVINGS_GOALS to LocalFinanceSerialization.encodeSavingsGoal(SavingsGoal(id = "goal", userId = OWNER, targetAmountCents = testCents(2000.0), currentAmountCents = testCents(250.25), createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.DEBTS to LocalFinanceSerialization.encodeDebt(DebtItem(id = "debt", userId = OWNER, originalBalanceCents = testCents(1000.0), currentBalanceCents = testCents(450.5), aprBasisPoints = testBasisPoints(19.99), minimumPaymentCents = testCents(35.0), createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.IMPULSE_ITEMS to LocalFinanceSerialization.encodeImpulse(ImpulseItem(id = "impulse", userId = OWNER, estimatedPriceCents = testCents(89.99), createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.REMINDERS to LocalFinanceSerialization.encodeReminder(SubscriptionReminder(id = "reminder", userId = OWNER, amountCents = testCents(12.99), createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.COACH_MESSAGES to LocalFinanceSerialization.encodeCoachMessage(CoachChatEntry(id = "coach", userId = OWNER, actionAmountCents = testCents(14.5), createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.CASH_ACCOUNTS to LocalFinanceSerialization.encodeCashAccount(CashAccount(id = "acct", userId = OWNER, balanceCents = testCents(-250.75), creditLimitCents = testCents(500.0), createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.RECURRING_RULES to LocalFinanceSerialization.encodeRecurringRule(RecurringRule(id = "rule", userId = OWNER, amountCents = testCents(1200.0), createdAt = created, updatedAt = created)),
     )
 
     cases.forEach { (collection, currentPayload) ->
