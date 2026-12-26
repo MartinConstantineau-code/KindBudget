@@ -492,6 +492,7 @@ class DosyncEngineTest {
     val documentB = storeB.observeDocuments(ownerB, LocalFinanceCollections.PROFILE).first().single()
     assertEquals(ownerB, documentB.documentId)
     assertEquals(ownerB, JSONObject(documentB.payloadJson).getString("userId"))
+    assertEquals(2, JSONObject(documentB.payloadJson).getInt("payloadVersion"))
 
     val editB = JSONObject(documentB.payloadJson).put("displayName", "B edit")
     storeB.upsert(ownerB, listOf(LocalDocumentWrite(LocalFinanceCollections.PROFILE, ownerB, editB)), nowMillis = 2000L)
@@ -638,7 +639,11 @@ class DosyncEngineTest {
     }
   }
 
-  private fun payload(name: String): JSONObject = JSONObject().put("name", name)
+  private fun payload(name: String): JSONObject = JSONObject()
+    .put("payloadVersion", 2)
+    .put("id", "budget1")
+    .put("userId", OWNER)
+    .put("name", name)
 
   private fun store(): LocalFinanceStore {
     val database = Room.inMemoryDatabaseBuilder(context, LocalFinanceDatabase::class.java)

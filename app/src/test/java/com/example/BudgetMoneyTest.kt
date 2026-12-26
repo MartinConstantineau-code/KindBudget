@@ -27,6 +27,9 @@ class BudgetMoneyTest {
         assertEquals(-101L, BudgetMoney.signedCents(-1.005))
         assertTrue(runCatching { BudgetMoney.exactSignedCents(-1.251) }.isFailure)
         assertTrue(runCatching { BudgetMoney.nonNegativeCents(-0.01) }.isFailure)
+        assertEquals(2525L, BudgetMoney.exactBasisPoints(java.math.BigDecimal("25.25")))
+        assertEquals(25.25, BudgetMoney.percentFromBasisPoints(2525L), 0.0001)
+        assertTrue(runCatching { BudgetMoney.exactBasisPoints(java.math.BigDecimal("25.255")) }.isFailure)
     }
 
     @Test fun pendingAndCachedDataAreNeverConfirmed() {
