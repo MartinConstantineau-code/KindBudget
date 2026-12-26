@@ -6,7 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val DOSYNC_PROTOCOL = "dosync/1"
-internal const val DOSYNC_EPOCH = 1L
+internal const val DOSYNC_EPOCH = 2L
+internal const val DOSYNC_MIN_READ_EPOCH = 1L
 
 internal data class DosyncAtomicGroup(
     val groupId: String,
@@ -172,7 +173,7 @@ internal object DosyncCodec {
     private fun validateBatch(batch: DosyncBatch) {
         validId(batch.batchId, "batch")
         validId(batch.deviceId, "device")
-        require(batch.epoch == DOSYNC_EPOCH) { "Unsupported sync epoch" }
+        require(batch.epoch in DOSYNC_MIN_READ_EPOCH..DOSYNC_EPOCH) { "Unsupported sync epoch" }
         require(batch.lamport in 1..1_000_000_000_000L) { "Invalid sync clock" }
         require(batch.createdAtMillis > 0L) { "Invalid sync timestamp" }
         require(batch.parents.size <= 4 && batch.parents.all { it.length in 1..MAX_ID_CHARS }) { "Invalid sync parents" }

@@ -123,6 +123,13 @@ Remote application is conflict-preserving rather than last-write-wins:
   restored from the same backup converge on the same revision rather than diverging merely
   because revision history is not portable.
 
+Batch format epoch 2 is the current writer epoch. Epoch-1 batches remain readable so a vault can
+upgrade in place, but exact-cent payload schema 3 and multi-batch atomic groups are not safe for
+pre-upgrade readers to interpret. Because those readers reject any epoch-2 batch before applying a
+chain, they fail closed until upgraded rather than silently ignoring metadata or financial precision.
+The `epochs/1` object-layout prefix is unchanged; the batch epoch is a reader-compatibility gate,
+not a vault layout generation.
+
 Atomic transaction groups that cannot fit in one operation batch are published as consecutive
 pure part batches rather than as a partial prefix. The publisher materializes the complete local
 transaction group in outbox order, publishes ordinary operations ahead of it separately, splits
