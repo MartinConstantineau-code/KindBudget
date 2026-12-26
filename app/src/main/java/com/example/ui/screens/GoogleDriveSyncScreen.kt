@@ -57,6 +57,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 import org.json.JSONObject
 import java.math.BigDecimal
 import java.text.NumberFormat
@@ -101,7 +103,7 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
     var pendingAuthorization by remember(userId) { mutableStateOf<DrivePendingAuthorization?>(null) }
     var pendingConflictResolution by remember(userId) { mutableStateOf<DriveConflictChoice?>(null) }
     val authorizationLauncherState = remember(userId) { mutableStateOf<((IntentSenderRequest) -> Unit)?>(null) }
-    val conflicts by remember(userId, runtime) { runtime.observeSyncConflicts(userId) }.collectAsState(initial = emptyList())
+    val conflicts by remember(userId, runtime, settings?.vaultOwnerId) { runtime.observeSyncConflicts(userId) }.collectAsState(initial = emptyList())
     val conflictDocuments: suspend (SyncConflictEntity) -> LocalDocumentEntity? = remember(runtime, userId) {
         { conflict: SyncConflictEntity -> runtime.conflictDocument(userId, conflict.collection, conflict.documentId) }
     }
@@ -423,6 +425,7 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
                     PairedContent(
                         settings = settings!!,
                         conflicts = latestConflicts(conflicts),
+                        conflictRows = conflicts,
                         busy = busy,
                         loadDocument = conflictDocuments,
                         onSyncNow = { scope.launch { runManualSync() } },
@@ -596,6 +599,7 @@ private fun NotPairedContent(
 private fun PairedContent(
     settings: GoogleDriveSyncSettings,
     conflicts: List<DriveConflictGroup>,
+    conflictRows: List<SyncConflictEntity>,
     busy: Boolean,
     loadDocument: suspend (SyncConflictEntity) -> LocalDocumentEntity?,
     onSyncNow: () -> Unit,
@@ -630,12 +634,15 @@ private fun PairedContent(
             fontWeight = FontWeight.SemiBold
         )
         conflicts.forEach { group ->
-            ConflictCard(
-                group = group,
-                busy = busy,
-                loadDocument = loadDocument,
-                onResolveConflict = onResolveConflict,
-            )
+            key(group.key, conflictRows) {
+                ConflictCard(
+                    group = group,
+                    busy = busy,
+                    loadDocument = loadDocument,
+                    conflictRows = conflictRows,
+                    onResolveConflict = onResolveConflict,
+                )
+            }
         }
     }
     Button(
@@ -671,9 +678,10 @@ private fun ConflictCard(
     group: DriveConflictGroup,
     busy: Boolean,
     loadDocument: suspend (SyncConflictEntity) -> LocalDocumentEntity?,
+    conflictRows: List<SyncConflictEntity>,
     onResolveConflict: (SyncConflictEntity, SyncConflictResolution) -> Unit,
 ) {
-    val loadedDocuments by produceState<Pair<Boolean, Map<String, LocalDocumentEntity?>>>(false to emptyMap(), group.key) {
+    val loadedDocuments by produceState<Pair<Boolean, Map<String, LocalDocumentEntity?>>>(false to emptyMap(), group.key, conflictRows) {
         val documents = mutableMapOf<String, LocalDocumentEntity?>()
         group.rows.forEach { conflict -> documents[conflictKey(conflict)] = loadDocument(conflict) }
         value = true to documents
@@ -717,12 +725,12 @@ private fun ConflictCard(
             if (group.rows.all { it.remoteResultRevision > 0L }) {
                 OutlinedButton(
                     onClick = { onResolveConflict(representative, SyncConflictResolution.KEEP_LOCAL) },
-                    enabled = !busy,
+                    enabled = !busy && loadedDocuments.first,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("drive_sync_conflict_keep_local")
                 ) { Text(stringResource(R.string.drive_sync_conflict_keep_local)) }
                 Button(
                     onClick = { onResolveConflict(representative, SyncConflictResolution.KEEP_REMOTE) },
-                    enabled = !busy,
+                    enabled = !busy && loadedDocuments.first,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("drive_sync_conflict_keep_remote")
                 ) { Text(stringResource(R.string.drive_sync_conflict_keep_remote)) }
@@ -821,6 +829,7 @@ private fun conflictFieldLabels(): Map<String, String> = mapOf(
     "status" to stringResource(R.string.drive_sync_field_status),
     "cadence" to stringResource(R.string.drive_sync_field_cadence),
     "dueDayOfMonth" to stringResource(R.string.drive_sync_field_due_day),
+    "nextDueAtMillis" to stringResource(R.string.drive_sync_field_next_due_date),
     "aprBasisPoints" to stringResource(R.string.drive_sync_field_apr),
     "taxSetAsideBasisPoints" to stringResource(R.string.drive_sync_field_tax_set_aside),
 )
@@ -832,6 +841,7 @@ private fun summarizeConflictPayload(payloadJson: String, labels: Map<String, St
         "name", "title", "displayName", "merchant", "description", "note",
         "amountCents", "monthlyLimitCents", "balanceCents", "currentBalanceCents",
         "targetAmountCents", "originalBalanceCents", "minimumPaymentCents", "estimatedPriceCents",
+        "nextDueAtMillis",
     )
     val keys = payload.keys().asSequence()
         .filter { it !in excluded && it in labels && !payload.isNull(it) }
@@ -848,6 +858,10 @@ private fun formatConflictValue(key: String, value: Any): String = when {
     key.endsWith("BasisPoints") && value is Number -> NumberFormat.getPercentInstance().apply {
         maximumFractionDigits = 2
     }.format(value.toLong() / 10_000.0)
+    key.endsWith("AtMillis") && value is Number -> DateFormat.getDateInstance(
+        DateFormat.MEDIUM,
+        if (Locale.getDefault().language == "fr") Locale.CANADA_FRENCH else Locale.CANADA,
+    ).format(Date(value.toLong()))
     else -> value.toString()
 }
 

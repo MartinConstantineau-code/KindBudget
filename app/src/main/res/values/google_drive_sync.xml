@@ -103,6 +103,7 @@
     <string name="drive_sync_field_status">Status</string>
     <string name="drive_sync_field_cadence">Cadence</string>
     <string name="drive_sync_field_due_day">Due day of month</string>
+    <string name="drive_sync_field_next_due_date">Next due date</string>
     <string name="drive_sync_field_apr">APR</string>
     <string name="drive_sync_field_tax_set_aside">Tax set-aside</string>
 </resources>

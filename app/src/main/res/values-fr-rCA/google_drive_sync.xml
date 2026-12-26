@@ -103,6 +103,7 @@
     <string name="drive_sync_field_status">État</string>
     <string name="drive_sync_field_cadence">Fréquence</string>
     <string name="drive_sync_field_due_day">Jour d’échéance du mois</string>
+    <string name="drive_sync_field_next_due_date">Prochaine date d’échéance</string>
     <string name="drive_sync_field_apr">Taux annuel</string>
     <string name="drive_sync_field_tax_set_aside">Mise de côté pour impôts</string>
 </resources>
