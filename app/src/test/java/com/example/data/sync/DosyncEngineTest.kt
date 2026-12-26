@@ -606,11 +606,13 @@ class DosyncEngineTest {
   }
 
   @Test
-  fun `oversized atomic group fails closed instead of publishing a partial reset`() = runTest {
+  fun `multi batch atomic group publishes complete parts and applies exactly once`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
+    val storeB = store()
     val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.transact(OWNER) { tx ->
       repeat(501) { index ->
@@ -618,12 +620,214 @@ class DosyncEngineTest {
       }
     }
 
+    val published = engineA.publish(OWNER)!!
+
+    assertEquals(501, published.operationCount)
+    assertEquals(2, published.batchCount)
+    assertEquals(0L, storeA.observePendingMutationCount(OWNER).first())
+    val batchFiles = File(root, "epochs/1/batches").listFiles().orEmpty()
+    assertEquals(2, batchFiles.size)
+    val parts = batchFiles
+      .map { DosyncCodec.decodeBatch(DosyncCrypto.decrypt(it.readBytes(), key)) }
+      .sortedBy { it.lamport }
+    assertEquals(listOf(0, 1), parts.map { it.atomicGroup!!.partIndex })
+    assertTrue(parts.all { it.atomicGroup!!.partCount == 2 })
+    assertTrue(parts.all { it.atomicGroup!!.operationCount == 501 })
+    assertTrue(parts.all { it.atomicGroup!!.groupId == parts.first().atomicGroup!!.groupId })
+    assertEquals(500, parts[0].operations.size)
+    assertEquals(1, parts[1].operations.size)
+    assertEquals(listOf(parts[0].batchId), parts[1].parents)
+    val head = DosyncCodec.decodeHead(
+      DosyncCrypto.decrypt(transport.read(DosyncEngine.headPath("device-a-test"))!!, key, 64 * 1024)
+    )
+    assertEquals(2L, head.sequence)
+    assertEquals(parts[1].batchId, head.batchId)
+    assertEquals(parts[1].lamport, head.lamport)
+
+    val pull = engineB.pull(OWNER)
+
+    assertEquals(501, pull.applied)
+    assertEquals(0, pull.conflicts)
+    assertEquals(501, storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().size)
+    assertTrue(engineB.pull(OWNER).skippedDuplicates > 0)
+  }
+
+  @Test
+  fun `interrupted multi batch publish reuses immutable part objects`() = runTest {
+    val delegate = LocalFilesystemSyncTransport(root)
+    val transport = FailFirstHeadWriteTransport(delegate)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "prior", payload("prior"))), nowMillis = 500L)
+    DosyncEngine(storeA, delegate, key, "device-a-test").publish(OWNER)
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    storeA.transact(OWNER) { tx ->
+      repeat(501) { index ->
+        tx.upsertDocument(LocalFinanceCollections.BUDGETS, "retry$index", payload("retry $index"))
+      }
+    }
+
+    try {
+      engineA.publish(OWNER)
+      fail("Expected first head write failure")
+    } catch (_: java.io.IOException) {
+    }
+    val orphaned = File(root, "epochs/1/batches").listFiles().orEmpty().map { it.name }.toSet()
+    assertEquals(3, orphaned.size)
+
+    val published = engineA.publish(OWNER)!!
+
+    assertEquals(501, published.operationCount)
+    assertEquals(2, published.batchCount)
+    assertTrue("${published.batchId}.op" in orphaned)
+    assertEquals(orphaned, File(root, "epochs/1/batches").listFiles().orEmpty().map { it.name }.toSet())
+    assertEquals(0L, storeA.observePendingMutationCount(OWNER).first())
+  }
+
+  @Test
+  fun `visible multi batch head proves completion after missing acknowledgement`() = runTest {
+    val delegate = LocalFilesystemSyncTransport(root)
+    val transport = WriteThenFailFirstHeadTransport(delegate)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "prior", payload("prior"))), nowMillis = 500L)
+    DosyncEngine(storeA, delegate, key, "device-a-test").publish(OWNER)
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    storeA.transact(OWNER) { tx ->
+      repeat(501) { index ->
+        tx.upsertDocument(LocalFinanceCollections.BUDGETS, "ack$index", payload("ack $index"))
+      }
+    }
+
+    try {
+      engineA.publish(OWNER)
+      fail("Expected post-write head acknowledgement failure")
+    } catch (_: java.io.IOException) {
+    }
+    assertTrue(delegate.read(DosyncEngine.headPath("device-a-test")) != null)
+    assertEquals(501L, storeA.observePendingMutationCount(OWNER).first())
+    val batchNames = File(root, "epochs/1/batches").listFiles().orEmpty().map { it.name }.toSet()
+    assertEquals(3, batchNames.size)
+
+    val published = engineA.publish(OWNER)!!
+
+    assertEquals(501, published.operationCount)
+    assertEquals(2, published.batchCount)
+    assertEquals(batchNames, File(root, "epochs/1/batches").listFiles().orEmpty().map { it.name }.toSet())
+    assertEquals(0L, storeA.observePendingMutationCount(OWNER).first())
+  }
+
+  @Test
+  fun `concurrent operations do not interleave inside a multi batch atomic group`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val storeC = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineC = DosyncEngine(storeC, transport, key, "device-c-test")
+
+    storeA.transact(OWNER) { tx ->
+      repeat(501) { index ->
+        tx.upsertDocument(LocalFinanceCollections.BUDGETS, "atomic$index", payload("atomic $index"))
+      }
+    }
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "independent", payload("independent"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.publish(OWNER)
+
+    val pull = engineC.pull(OWNER)
+
+    assertEquals(502, pull.applied)
+    assertEquals(0, pull.conflicts)
+    assertEquals(502, storeC.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().size)
+  }
+
+  @Test
+  fun `ordinary operations stay outside multi batch atomic group parts`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "before", payload("before"))), nowMillis = 1000L)
+    storeA.transact(OWNER, nowMillis = 2000L) { tx ->
+      repeat(501) { index ->
+        tx.upsertDocument(LocalFinanceCollections.BUDGETS, "ordered$index", payload("ordered $index"))
+      }
+    }
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "after", payload("after"))), nowMillis = 3000L)
+
+    val result = engineA.syncOnce(OWNER)
+
+    assertEquals(503, result.publish!!.operationCount)
+    assertEquals(4, result.publish.batchCount)
+    val chain = File(root, "epochs/1/batches").listFiles().orEmpty()
+      .map { DosyncCodec.decodeBatch(DosyncCrypto.decrypt(it.readBytes(), key)) }
+      .sortedBy { it.lamport }
+    assertEquals(4, chain.size)
+    assertEquals(null, chain[0].atomicGroup)
+    assertEquals(listOf("before"), chain[0].operations.map { it.documentId })
+    assertEquals(listOf(0, 1), chain.subList(1, 3).map { it.atomicGroup!!.partIndex })
+    assertTrue(chain.subList(1, 3).all { batch -> batch.operations.all { it.documentId.startsWith("ordered") } })
+    assertEquals(null, chain[3].atomicGroup)
+    assertEquals(listOf("after"), chain[3].operations.map { it.documentId })
+    assertEquals(listOf(chain[2].batchId), chain[3].parents)
+  }
+
+  @Test
+  fun `inconsistent multi batch group metadata fails closed`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    storeA.transact(OWNER) { tx ->
+      repeat(501) { index ->
+        tx.upsertDocument(LocalFinanceCollections.BUDGETS, "metadata$index", payload("metadata $index"))
+      }
+    }
+    engineA.publish(OWNER)
+    val firstPart = File(root, "epochs/1/batches").listFiles().orEmpty()
+      .map { it to DosyncCodec.decodeBatch(DosyncCrypto.decrypt(it.readBytes(), key)) }
+      .minByOrNull { it.second.lamport }!!
+    val corrupted = firstPart.second.copy(
+      atomicGroup = firstPart.second.atomicGroup!!.copy(operationCount = 500)
+    )
+    firstPart.first.writeBytes(DosyncCrypto.encrypt(DosyncCodec.encodeBatch(corrupted), key))
+
+    try {
+      engineB.pull(OWNER)
+      fail("inconsistent atomic group metadata should fail closed")
+    } catch (expected: IllegalArgumentException) {
+      assertTrue(expected.message.orEmpty().contains("Atomic transaction group"))
+    }
+    assertTrue(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().isEmpty())
+  }
+
+  @Test
+  fun `atomic group above plaintext aggregate ceiling fails closed`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val largeName = "x".repeat(120 * 1024)
+
+    storeA.transact(OWNER) { tx ->
+      repeat(300) { index ->
+        tx.upsertDocument(LocalFinanceCollections.BUDGETS, "ceiling$index", payload(largeName))
+      }
+    }
+
     try {
       engineA.publish(OWNER)
       fail("oversized transaction group should fail closed")
-    } catch (_: IllegalArgumentException) {
+    } catch (expected: IllegalArgumentException) {
+      assertTrue(expected.message.orEmpty().contains("plaintext ceiling"))
     }
-    assertEquals(501L, storeA.observePendingMutationCount(OWNER).first())
+    assertEquals(300L, storeA.observePendingMutationCount(OWNER).first())
     assertTrue(File(root, "epochs/1/batches").listFiles().orEmpty().isEmpty())
   }
 
@@ -667,6 +871,28 @@ class DosyncEngineTest {
       if (!failed && path.endsWith(".head")) {
         failed = true
         throw java.io.IOException("injected head write failure")
+      }
+      return delegate.write(path, bytes)
+    }
+    override suspend fun writeIfMatch(path: String, expectedToken: String, bytes: ByteArray): SyncWriteResult =
+      delegate.writeIfMatch(path, expectedToken, bytes)
+    override suspend fun delete(path: String): Boolean = delegate.delete(path)
+  }
+
+  private class WriteThenFailFirstHeadTransport(
+    private val delegate: LocalFilesystemSyncTransport,
+  ) : SyncObjectTransport {
+    private var failed = false
+    override val conditionalWriteScope = delegate.conditionalWriteScope
+
+    override suspend fun list(prefix: String, cursor: String?, limit: Int): SyncObjectPage = delegate.list(prefix, cursor, limit)
+    override suspend fun read(path: String): ByteArray? = delegate.read(path)
+    override suspend fun writeIfAbsent(path: String, bytes: ByteArray): Boolean = delegate.writeIfAbsent(path, bytes)
+    override suspend fun write(path: String, bytes: ByteArray): String {
+      if (!failed && path.endsWith(".head")) {
+        failed = true
+        delegate.write(path, bytes)
+        throw java.io.IOException("injected post-write head acknowledgement failure")
       }
       return delegate.write(path, bytes)
     }

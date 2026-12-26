@@ -62,15 +62,52 @@ internal class DosyncEngine(
     suspend fun publish(ownerId: String): DosyncPublishResult? = publishMutex.withLock {
         withContext(Dispatchers.IO) {
         initializeVault()
-        val pending = store.pendingMutations(ownerId, PUBLISH_MAX_OPERATIONS + 1)
+        var pending = store.pendingMutations(ownerId, PUBLISH_MAX_OPERATIONS + 1)
         if (pending.isEmpty()) return@withContext null
-        val sharedPending = pending.map { DosyncOwnerMapping.mapMutation(it, ownerId, sharedOwnerId) }
+        var sharedPending = pending.map { DosyncOwnerMapping.mapMutation(it, ownerId, sharedOwnerId) }
+        var firstGroupEnd = firstTransactionGroupEnd(sharedPending)
+        if (sharedPending.first().transactionId.isNotEmpty() &&
+            firstGroupEnd == pending.size &&
+            pending.size == PUBLISH_MAX_OPERATIONS + 1
+        ) {
+            pending = store.pendingMutations(ownerId, ATOMIC_GROUP_PUBLISH_LIMIT)
+            sharedPending = pending.map { DosyncOwnerMapping.mapMutation(it, ownerId, sharedOwnerId) }
+            firstGroupEnd = firstTransactionGroupEnd(sharedPending)
+            require(!(firstGroupEnd == pending.size && pending.size == ATOMIC_GROUP_PUBLISH_LIMIT)) {
+                "Sync transaction group exceeds the atomic operation ceiling"
+            }
+        }
+        require(firstGroupEnd <= DosyncCodec.MAX_ATOMIC_GROUP_OPERATIONS) {
+            "Sync transaction group exceeds the atomic operation ceiling"
+        }
+
         val currentHead = readOwnHead()
         val localLamport = store.syncStateValue(ownerId, "lastLamport", sharedOwnerId)?.toLongOrNull() ?: 0L
         val storedParentBatchId = store.syncStateValue(ownerId, "parentBatchId", sharedOwnerId)
         val storedParentDeviceId = store.syncStateValue(ownerId, "parentDeviceId", sharedOwnerId)
-        val parent = currentHead?.batchId ?: storedParentBatchId.takeIf { storedParentDeviceId == deviceId }
+        val durableParent = storedParentBatchId.takeIf { storedParentDeviceId == deviceId }
+        val parent = currentHead?.batchId ?: durableParent
         val lamport = maxOf(localLamport, currentHead?.lamport ?: 0L) + 1L
+        val firstTransactionId = sharedPending.first().transactionId
+        if (firstTransactionId.isNotEmpty()) {
+            val localGroup = pending.subList(0, firstGroupEnd)
+            val sharedGroup = sharedPending.subList(0, firstGroupEnd)
+            val oneBatch = buildBatch(sharedGroup, parent, lamport)
+            val fitsOneBatch = firstGroupEnd <= PUBLISH_MAX_OPERATIONS &&
+                DosyncCodec.serializedSizeUpperBound(oneBatch) <= DosyncCodec.MAX_BATCH_JSON_CHARS &&
+                DosyncCodec.encodeBatch(oneBatch).size <= PUBLISH_PLAINTEXT_BUDGET_BYTES
+            if (!fitsOneBatch) {
+                return@withContext publishAtomicGroup(
+                    ownerId = ownerId,
+                    localGroup = localGroup,
+                    sharedGroup = sharedGroup,
+                    durableParent = durableParent,
+                    localLamport = localLamport,
+                    currentHead = currentHead,
+                )
+            }
+        }
+
         var end = minOf(pending.size, PUBLISH_MAX_OPERATIONS)
         var mutations: List<LocalMutationEntity>
         var sharedMutations: List<LocalMutationEntity>
@@ -78,7 +115,7 @@ internal class DosyncEngine(
         var plaintext: ByteArray
         while (true) {
             end = trimToCompleteTransactionGroups(sharedPending, end)
-            require(end > 0) { "Sync transaction group is too large for one operation batch" }
+            if (end == 0) end = firstGroupEnd
             mutations = pending.subList(0, end)
             sharedMutations = sharedPending.subList(0, end)
             batch = buildBatch(sharedMutations, parent, lamport)
@@ -89,20 +126,113 @@ internal class DosyncEngine(
             require(end > 1) { "Sync transaction group is too large for one operation batch" }
             end = (end / 2).coerceAtLeast(1)
         }
-        val batchId = batch.batchId
-        val path = batchPath(batchId)
+        writeImmutableBatch(batch, plaintext)
+
+        val head = writeHead(batch, System.currentTimeMillis())
+        store.recordObservedSyncHeads(ownerId, mapOf(deviceId to (head.sequence to head.batchId)), sharedOwnerId)
+        store.markMutationsPublished(ownerId, mutations, lamport, batch.batchId, deviceId, sharedOwnerId)
+        DosyncPublishResult(batch.batchId, mutations.size)
+        }
+    }
+
+    private suspend fun publishAtomicGroup(
+        ownerId: String,
+        localGroup: List<LocalMutationEntity>,
+        sharedGroup: List<LocalMutationEntity>,
+        durableParent: String?,
+        localLamport: Long,
+        currentHead: DosyncHead?,
+    ): DosyncPublishResult {
+        val operationBytes = sharedGroup.sumOf { DosyncCodec.serializedOperationBytes(it).toLong() }
+        require(sharedGroup.size <= DosyncCodec.MAX_ATOMIC_GROUP_OPERATIONS) {
+            "Sync transaction group exceeds the atomic operation ceiling"
+        }
+        require(operationBytes <= DosyncCodec.MAX_ATOMIC_GROUP_PLAINTEXT_BYTES) {
+            "Sync transaction group exceeds the atomic plaintext ceiling"
+        }
+
+        val retryPlans = buildAtomicPartPlans(sharedGroup, durableParent, localLamport + 1L)
+        val retryFinal = retryPlans.last().batch
+        if (currentHead != null && currentHead.batchId == retryFinal.batchId && currentHead.lamport == retryFinal.lamport) {
+            store.recordObservedSyncHeads(ownerId, mapOf(deviceId to (currentHead.sequence to currentHead.batchId)), sharedOwnerId)
+            store.markMutationsPublished(ownerId, localGroup, retryFinal.lamport, retryFinal.batchId, deviceId, sharedOwnerId)
+            return DosyncPublishResult(retryFinal.batchId, localGroup.size, retryPlans.size)
+        }
+        if (currentHead != null && currentHead.batchId != durableParent) {
+            throw IllegalStateException("Visible sync head does not prove interrupted atomic group publication")
+        }
+
+        val parent = currentHead?.batchId ?: durableParent
+        val startLamport = maxOf(localLamport, currentHead?.lamport ?: 0L) + 1L
+        val plans = buildAtomicPartPlans(sharedGroup, parent, startLamport)
+        plans.forEach { plan -> writeImmutableBatch(plan.batch, plan.plaintext) }
+        val finalBatch = plans.last().batch
+        val head = writeHead(finalBatch, System.currentTimeMillis(), plans.size.toLong())
+        store.recordObservedSyncHeads(ownerId, mapOf(deviceId to (head.sequence to head.batchId)), sharedOwnerId)
+        store.markMutationsPublished(ownerId, localGroup, finalBatch.lamport, finalBatch.batchId, deviceId, sharedOwnerId)
+        return DosyncPublishResult(finalBatch.batchId, localGroup.size, plans.size)
+    }
+
+    private data class AtomicPartPlan(
+        val batch: DosyncBatch,
+        val plaintext: ByteArray,
+    )
+
+    private fun buildAtomicPartPlans(
+        sharedGroup: List<LocalMutationEntity>,
+        parent: String?,
+        startLamport: Long,
+    ): List<AtomicPartPlan> {
+        val ranges = mutableListOf<Pair<Int, Int>>()
+        var start = 0
+        var operationBytes = 2L
+        var index = 0
+        while (index < sharedGroup.size) {
+            val operation = sharedGroup[index]
+            val additional = DosyncCodec.serializedOperationBytes(operation).toLong() + if (index > start) 1L else 0L
+            val count = index - start
+            if (count > 0 && (count >= PUBLISH_MAX_OPERATIONS || operationBytes + additional > ATOMIC_PART_OPERATION_BUDGET_BYTES)) {
+                ranges.add(start to index)
+                start = index
+                operationBytes = 2L
+            }
+            operationBytes += DosyncCodec.serializedOperationBytes(operation).toLong() + if (index > start) 1L else 0L
+            index++
+        }
+        if (start < sharedGroup.size) ranges.add(start to sharedGroup.size)
+        require(ranges.size >= 2) { "Atomic transaction group does not require multiple batches" }
+
+        val plans = mutableListOf<AtomicPartPlan>()
+        var partParent = parent
+        ranges.forEachIndexed { partIndex, range ->
+            val operations = sharedGroup.subList(range.first, range.second)
+            val batch = buildBatch(
+                operations,
+                partParent,
+                startLamport + partIndex,
+                DosyncAtomicGroup(
+                    groupId = operations.first().transactionId,
+                    partIndex = partIndex,
+                    partCount = ranges.size,
+                    operationCount = sharedGroup.size,
+                ),
+            )
+            val plaintext = DosyncCodec.encodeBatch(batch)
+            require(plaintext.size <= PUBLISH_PLAINTEXT_BUDGET_BYTES) { "Atomic group part is too large" }
+            plans.add(AtomicPartPlan(batch, plaintext))
+            partParent = batch.batchId
+        }
+        return plans
+    }
+
+    private suspend fun writeImmutableBatch(batch: DosyncBatch, plaintext: ByteArray) {
+        val path = batchPath(batch.batchId)
         val encrypted = DosyncCrypto.encrypt(plaintext, vaultKey)
         val written = transport.writeIfAbsent(path, encrypted)
         if (!written) {
             val existingBytes = transport.read(path) ?: throw IllegalStateException("Sync batch disappeared during publish.")
             val existingPlaintext = DosyncCrypto.decrypt(existingBytes, vaultKey)
             require(existingPlaintext.contentEquals(plaintext)) { "Conflicting immutable sync batch object" }
-        }
-
-        val head = writeHead(batch, System.currentTimeMillis())
-        store.recordObservedSyncHeads(ownerId, mapOf(deviceId to (head.sequence to head.batchId)), sharedOwnerId)
-        store.markMutationsPublished(ownerId, mutations, lamport, batchId, deviceId, sharedOwnerId)
-        DosyncPublishResult(batchId, mutations.size)
         }
     }
 
@@ -125,11 +255,7 @@ internal class DosyncEngine(
             }
         }
         val batches = heads.flatMap { head -> collectBatchChain(head) }
-        val orderedOperations = batches
-            .sortedWith(compareBy<DosyncBatch> { it.lamport }.thenBy { it.deviceId }.thenBy { it.batchId })
-            .flatMap { batch -> batch.operations.mapIndexed { index, operation -> OrderedOperation(batch, index, operation) } }
-            .sortedWith(compareBy<OrderedOperation> { it.batch.lamport }.thenBy { it.batch.deviceId }.thenBy { it.batch.batchId }.thenBy { it.index })
-            .map { it.operation }
+        val orderedOperations = orderOperationsAtomically(batches)
         val result = if (orderedOperations.isEmpty()) {
             com.example.data.local.LocalMutationApplyResult(0, 0, 0)
         } else {
@@ -157,7 +283,7 @@ internal class DosyncEngine(
         while (operationCount < initiallyPending) {
             val published = publish(ownerId) ?: break
             operationCount += published.operationCount
-            batchCount++
+            batchCount += published.batchCount
             lastBatchId = published.batchId
         }
         val publish = lastBatchId?.let { DosyncPublishResult(it, operationCount, batchCount) }
@@ -169,14 +295,14 @@ internal class DosyncEngine(
             DosyncCodec.decodeHead(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_HEAD_BYTES))
         }
 
-    private suspend fun writeHead(batch: DosyncBatch, nowMillis: Long): DosyncHead {
+    private suspend fun writeHead(batch: DosyncBatch, nowMillis: Long, sequenceAdvance: Long = 1L): DosyncHead {
         val path = headPath(deviceId)
         val prior = readOwnHead()
         if (prior != null && prior.batchId == batch.batchId) return prior
         val head = DosyncHead(
             deviceId = deviceId,
             batchId = batch.batchId,
-            sequence = (prior?.sequence ?: 0L) + 1L,
+            sequence = (prior?.sequence ?: 0L) + sequenceAdvance,
             lamport = batch.lamport,
             updatedAtMillis = nowMillis,
         )
@@ -200,7 +326,7 @@ internal class DosyncEngine(
             if (childLamport == null) {
                 require(batch.lamport == head.lamport) { "Sync head clock mismatch" }
             } else {
-                require(batch.lamport < childLamport!!) { "Sync batch chain clock is not increasing" }
+                require(batch.lamport < childLamport) { "Sync batch chain clock is not increasing" }
             }
             childLamport = batch.lamport
             batches.add(batch)
@@ -208,6 +334,7 @@ internal class DosyncEngine(
             current = batch.parents.firstOrNull()
         }
         require(batches.size.toLong() == head.sequence) { "Sync head sequence does not match batch chain" }
+        validateAtomicGroupChain(batches)
         return batches
     }
 
@@ -222,6 +349,100 @@ internal class DosyncEngine(
         return output
     }
 
+    private fun validateAtomicGroupChain(newestFirst: List<DosyncBatch>) {
+        val chronological = newestFirst.asReversed()
+        val seenGroups = mutableSetOf<String>()
+        var index = 0
+        while (index < chronological.size) {
+            val first = chronological[index]
+            val firstGroup = first.atomicGroup
+            if (firstGroup == null) {
+                index++
+                continue
+            }
+            require(seenGroups.add(firstGroup.groupId)) { "Atomic transaction group is reused outside its contiguous part run" }
+            require(firstGroup.partIndex == 0) { "Atomic transaction group is missing its first part" }
+            var expectedPart = 0
+            var totalOperations = 0
+            var totalOperationBytes = 0L
+            val firstLamport = first.lamport
+            while (index < chronological.size) {
+                val batch = chronological[index]
+                val group = batch.atomicGroup
+                if (group == null || group.groupId != firstGroup.groupId) break
+                require(group.partIndex == expectedPart) { "Atomic transaction group part sequence is incomplete" }
+                require(group.partCount == firstGroup.partCount && group.operationCount == firstGroup.operationCount) {
+                    "Atomic transaction group metadata is inconsistent"
+                }
+                require(batch.lamport == firstLamport + expectedPart) { "Atomic transaction group clocks are not consecutive" }
+                totalOperations += batch.operations.size
+                totalOperationBytes += batch.operations.sumOf { DosyncCodec.serializedOperationBytes(it).toLong() }
+                expectedPart++
+                index++
+            }
+            require(expectedPart == firstGroup.partCount) { "Atomic transaction group is missing a part" }
+            require(totalOperations == firstGroup.operationCount) { "Atomic transaction group operation count mismatch" }
+            require(totalOperationBytes <= DosyncCodec.MAX_ATOMIC_GROUP_PLAINTEXT_BYTES) {
+                "Atomic transaction group exceeds the plaintext ceiling"
+            }
+        }
+    }
+
+    private data class OperationUnit(
+        val lamport: Long,
+        val deviceId: String,
+        val batchId: String,
+        val index: Int,
+        val operations: List<LocalMutationEntity>,
+    )
+
+    private fun orderOperationsAtomically(batches: List<DosyncBatch>): List<LocalMutationEntity> {
+        val units = mutableListOf<OperationUnit>()
+        val atomicBatches = batches.filter { it.atomicGroup != null }
+        atomicBatches
+            .groupBy { batch -> batch.deviceId to batch.atomicGroup!!.groupId }
+            .values
+            .forEach { parts ->
+                val orderedParts = parts.sortedBy { it.atomicGroup!!.partIndex }
+                val first = orderedParts.first()
+                units.add(
+                    OperationUnit(
+                        lamport = first.lamport,
+                        deviceId = first.deviceId,
+                        batchId = first.batchId,
+                        index = 0,
+                        operations = orderedParts.flatMap { it.operations },
+                    ),
+                )
+            }
+        batches
+            .filter { it.atomicGroup == null }
+            .forEach { batch ->
+                batch.operations.forEachIndexed { index, operation ->
+                    units.add(
+                        OperationUnit(
+                            lamport = batch.lamport,
+                            deviceId = batch.deviceId,
+                            batchId = batch.batchId,
+                            index = index,
+                            operations = listOf(operation),
+                        ),
+                    )
+                }
+            }
+        return units
+            .sortedWith(compareBy<OperationUnit> { it.lamport }.thenBy { it.deviceId }.thenBy { it.batchId }.thenBy { it.index })
+            .flatMap { it.operations }
+    }
+
+    private fun firstTransactionGroupEnd(pending: List<LocalMutationEntity>): Int {
+        val first = pending.firstOrNull() ?: return 0
+        if (first.transactionId.isEmpty()) return 1
+        var end = 1
+        while (end < pending.size && pending[end].transactionId == first.transactionId) end++
+        return end
+    }
+
     private fun transactionGroupKey(mutation: LocalMutationEntity): String =
         mutation.transactionId.ifEmpty { mutation.mutationId }
 
@@ -234,8 +455,13 @@ internal class DosyncEngine(
         return trimmed
     }
 
-    private fun buildBatch(mutations: List<LocalMutationEntity>, parent: String?, lamport: Long): DosyncBatch {
-        val batchId = batchIdFor(mutations, parent, lamport)
+    private fun buildBatch(
+        mutations: List<LocalMutationEntity>,
+        parent: String?,
+        lamport: Long,
+        atomicGroup: DosyncAtomicGroup? = null,
+    ): DosyncBatch {
+        val batchId = batchIdFor(mutations, parent, lamport, atomicGroup)
         return DosyncBatch(
             batchId = batchId,
             deviceId = deviceId,
@@ -244,16 +470,32 @@ internal class DosyncEngine(
             parents = listOfNotNull(parent),
             createdAtMillis = mutations.maxOf { it.createdAtMillis },
             operations = mutations,
+            atomicGroup = atomicGroup,
         )
     }
 
-    private fun batchIdFor(mutations: List<LocalMutationEntity>, parent: String?, lamport: Long): String {
+    private fun batchIdFor(
+        mutations: List<LocalMutationEntity>,
+        parent: String?,
+        lamport: Long,
+        atomicGroup: DosyncAtomicGroup?,
+    ): String {
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(deviceId.toByteArray(Charsets.UTF_8))
         digest.update(0)
         digest.update(lamport.toString().toByteArray(Charsets.US_ASCII))
         digest.update(0)
         digest.update((parent ?: "root").toByteArray(Charsets.UTF_8))
+        atomicGroup?.let { group ->
+            digest.update(0)
+            digest.update(group.groupId.toByteArray(Charsets.UTF_8))
+            digest.update(0)
+            digest.update(group.partIndex.toString().toByteArray(Charsets.US_ASCII))
+            digest.update(0)
+            digest.update(group.partCount.toString().toByteArray(Charsets.US_ASCII))
+            digest.update(0)
+            digest.update(group.operationCount.toString().toByteArray(Charsets.US_ASCII))
+        }
         mutations.forEach { mutation ->
             digest.update(0)
             digest.update(mutation.mutationId.toByteArray(Charsets.UTF_8))
@@ -261,18 +503,14 @@ internal class DosyncEngine(
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
-    private data class OrderedOperation(
-        val batch: DosyncBatch,
-        val index: Int,
-        val operation: LocalMutationEntity,
-    )
-
     companion object {
         private const val PROTOCOL_PATH = "protocol.txt"
         private const val HEADS_PREFIX = "epochs/1/heads"
         private const val MAX_HEAD_BYTES = 64 * 1024
         private const val PUBLISH_MAX_OPERATIONS = 500
         private const val PUBLISH_PLAINTEXT_BUDGET_BYTES = 12 * 1024 * 1024
+        private const val ATOMIC_PART_OPERATION_BUDGET_BYTES = 10L * 1024L * 1024L
+        private const val ATOMIC_GROUP_PUBLISH_LIMIT = DosyncCodec.MAX_ATOMIC_GROUP_OPERATIONS + 1
 
         fun batchPath(batchId: String): String = "epochs/1/batches/$batchId.op"
         fun headPath(deviceId: String): String = "epochs/1/heads/$deviceId.head"

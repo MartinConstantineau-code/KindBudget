@@ -8,6 +8,13 @@ import org.json.JSONObject
 internal const val DOSYNC_PROTOCOL = "dosync/1"
 internal const val DOSYNC_EPOCH = 1L
 
+internal data class DosyncAtomicGroup(
+    val groupId: String,
+    val partIndex: Int,
+    val partCount: Int,
+    val operationCount: Int,
+)
+
 internal data class DosyncBatch(
     val batchId: String,
     val deviceId: String,
@@ -16,6 +23,7 @@ internal data class DosyncBatch(
     val parents: List<String>,
     val createdAtMillis: Long,
     val operations: List<LocalMutationEntity>,
+    val atomicGroup: DosyncAtomicGroup? = null,
 )
 
 internal data class DosyncHead(
@@ -32,6 +40,8 @@ internal object DosyncCodec {
     private const val MAX_ID_CHARS = 128
     private const val ROOT_METADATA_BYTES_UPPER_BOUND = 16 * 1024
     internal const val MAX_BATCH_JSON_CHARS = 14 * 1024 * 1024
+    internal const val MAX_ATOMIC_GROUP_OPERATIONS = 10_000
+    internal const val MAX_ATOMIC_GROUP_PLAINTEXT_BYTES = 32 * 1024 * 1024
 
     fun encodeBatch(batch: DosyncBatch): ByteArray {
         validateBatch(batch)
@@ -47,6 +57,13 @@ internal object DosyncCodec {
             .put("schemaVersions", JSONObject().put("kindbudget-local", 3))
             .put("createdAtMillis", batch.createdAtMillis)
             .put("operations", operations)
+        batch.atomicGroup?.let { group ->
+            root.put("atomicGroup", JSONObject()
+                .put("groupId", group.groupId)
+                .put("partIndex", group.partIndex)
+                .put("partCount", group.partCount)
+                .put("operationCount", group.operationCount))
+        }
         val encoded = root.toString().toByteArray(Charsets.UTF_8)
         require(encoded.size <= MAX_BATCH_JSON_CHARS) { "Sync batch is too large" }
         return encoded
@@ -77,6 +94,14 @@ internal object DosyncCodec {
                 )
             }
         }
+        val atomicGroup = root.optJSONObject("atomicGroup")?.let { group ->
+            DosyncAtomicGroup(
+                groupId = group.getString("groupId"),
+                partIndex = group.getInt("partIndex"),
+                partCount = group.getInt("partCount"),
+                operationCount = group.getInt("operationCount"),
+            )
+        }
         return DosyncBatch(
             batchId = root.getString("batchId"),
             deviceId = root.getString("deviceId"),
@@ -85,6 +110,7 @@ internal object DosyncCodec {
             parents = parents,
             createdAtMillis = root.getLong("createdAtMillis"),
             operations = operations,
+            atomicGroup = atomicGroup,
         ).also(::validateBatch)
     }
 
@@ -95,7 +121,7 @@ internal object DosyncCodec {
         var operationsBytes = 2
         batch.operations.forEachIndexed { index, op ->
             if (index > 0) operationsBytes += 1
-            operationsBytes += operationJson(op).toString().toByteArray(Charsets.UTF_8).size
+            operationsBytes += serializedOperationBytes(op)
         }
         return operationsBytes + ROOT_METADATA_BYTES_UPPER_BOUND
     }
@@ -125,6 +151,9 @@ internal object DosyncCodec {
         ).also(::validateHead)
     }
 
+
+    fun serializedOperationBytes(op: LocalMutationEntity): Int =
+        operationJson(op).toString().toByteArray(Charsets.UTF_8).size
 
     private fun operationJson(op: LocalMutationEntity): JSONObject =
         JSONObject()
@@ -175,6 +204,16 @@ internal object DosyncCodec {
                 require(!op.payloadJson.isNullOrBlank()) { "Upsert is missing a payload" }
             } else {
                 require(op.payloadJson == null) { "Delete must not carry a payload" }
+            }
+        }
+        batch.atomicGroup?.let { group ->
+            validId(group.groupId, "atomic transaction group")
+            require(group.partCount in 2..MAX_ATOMIC_GROUP_OPERATIONS) { "Invalid atomic group part count" }
+            require(group.partIndex in 0 until group.partCount) { "Invalid atomic group part index" }
+            require(group.operationCount in 1..MAX_ATOMIC_GROUP_OPERATIONS) { "Invalid atomic group operation count" }
+            require(batch.operations.isNotEmpty()) { "Atomic group part is empty" }
+            require(batch.operations.all { it.transactionId == group.groupId }) {
+                "Atomic group part must contain only its own transaction group"
             }
         }
     }
