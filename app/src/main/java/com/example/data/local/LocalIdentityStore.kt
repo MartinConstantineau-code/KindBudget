@@ -48,6 +48,10 @@ class LocalIdentityStore(context: Context) {
         prefs.edit().putBoolean(KEY_ENTRY_ENABLED, true).apply()
     }
 
+    fun markEntryDisabled() {
+        prefs.edit().putBoolean(KEY_ENTRY_ENABLED, false).apply()
+    }
+
     fun rename(displayName: String) {
         val clean = displayName.trim().take(60).ifBlank { DEFAULT_DISPLAY_NAME }
         prefs.edit().putString(KEY_DISPLAY_NAME, clean).apply()

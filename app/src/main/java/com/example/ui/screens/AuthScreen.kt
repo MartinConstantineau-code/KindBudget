@@ -64,7 +64,8 @@ fun AuthScreen(
     onAuthSuccess: () -> Unit,
     onUseDevice: () -> Unit,
     modifier: Modifier = Modifier,
-    autoSignInEnabled: Boolean = true
+    autoSignInEnabled: Boolean = true,
+    onCloudSignInStarted: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -251,6 +252,7 @@ fun AuthScreen(
 
             OutlinedButton(
                 onClick = {
+                    onCloudSignInStarted()
                     errorMessage = null
                     isLoading = true
                     onGoogleSignInClicked(

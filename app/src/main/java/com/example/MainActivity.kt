@@ -81,6 +81,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -297,12 +298,21 @@ private fun KindBudgetRoot(
         mutableStateOf(localIdentityStore.isEntryEnabled() || !firebaseReady)
     }
     var localEntrySuppressed by rememberSaveable { mutableStateOf(false) }
+    val currentLocalEntrySuppressed by rememberUpdatedState(localEntrySuppressed)
 
     DisposableEffect(firebaseReady) {
         if (!firebaseReady) return@DisposableEffect onDispose {}
         val listener = FirebaseAuth.AuthStateListener { auth ->
+            val signedInUser = auth.currentUser
+            if (signedInUser != null && localIdentityStore.isEntryEnabled() && !currentLocalEntrySuppressed) {
+                // A Google auto-sign-in task cannot be cancelled once credential retrieval starts.
+                // If the person chose device-local entry while that task was still completing,
+                // undo the cloud sign-in instead of letting it override the newer choice.
+                Firebase.auth.signOut()
+                return@AuthStateListener
+            }
             val previousUid = currentUser?.uid
-            if (previousUid != null && auth.currentUser?.uid != previousUid) {
+            if (previousUid != null && signedInUser?.uid != previousUid) {
                 SafeToSpendWidgetStore.clear(rootContext)
                 GentleReminderManager.cancelAll(rootContext)
                 RecurringAutoLogScheduler.cancel(rootContext)
@@ -347,7 +357,11 @@ private fun KindBudgetRoot(
                     localEntrySuppressed = false
                     localAccount = localIdentityStore.getOrCreateAccount()
                 },
-                autoSignInEnabled = !localEntrySuppressed
+                autoSignInEnabled = !localEntrySuppressed,
+                onCloudSignInStarted = {
+                    localIdentityStore.markEntryDisabled()
+                    localEntryEnabled = false
+                }
             )
         }
     } else {
