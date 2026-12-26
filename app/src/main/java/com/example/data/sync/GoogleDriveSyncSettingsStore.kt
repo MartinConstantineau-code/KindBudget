@@ -95,6 +95,21 @@ internal class GoogleDriveSyncSettingsStore(context: Context) {
         prefs.edit().remove(KEY_CONFIG).apply()
     }
 
+    /**
+     * Stable random identity for this app installation. It intentionally survives unpairing because
+     * unpairing is not remote revocation and the local mutation lineage belongs to the same device.
+     */
+    fun getOrCreateDeviceId(): String {
+        prefs.getString(KEY_DEVICE_ID, null)?.takeIf { it.matches(Regex("syncdev_[a-f0-9]{32}")) }?.let { return it }
+        val migrated = runCatching { loadMetadata()?.deviceId }.getOrNull()
+            ?.takeIf { it.matches(Regex("syncdev_[a-f0-9]{32}")) }
+        val deviceId = migrated ?: newDeviceId()
+        check(prefs.edit().putString(KEY_DEVICE_ID, deviceId).commit()) {
+            "Could not persist Google Drive sync device identity"
+        }
+        return deviceId
+    }
+
     fun newDeviceId(): String {
         val bytes = ByteArray(16).also(SecureRandom()::nextBytes)
         return "syncdev_" + bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
@@ -170,6 +185,7 @@ internal class GoogleDriveSyncSettingsStore(context: Context) {
     private companion object {
         const val PREFS = "kindbudget_google_drive_sync"
         const val KEY_CONFIG = "configuration"
+        const val KEY_DEVICE_ID = "device_id"
         const val KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "kindbudget-drive-sync-wrap-v1"
         const val GCM_TAG_BITS = 128

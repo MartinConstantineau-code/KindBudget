@@ -22,12 +22,12 @@ class GoogleDriveSyncSettingsStoreInstrumentedTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         store = GoogleDriveSyncSettingsStore(context)
-        store.clear()
+        clearAll()
     }
 
     @After
     fun tearDown() {
-        store.clear()
+        clearAll()
     }
 
     @Test
@@ -54,6 +54,24 @@ class GoogleDriveSyncSettingsStoreInstrumentedTest {
         store.clear()
         assertNull(store.loadMetadata())
         assertNull(store.loadFull())
+    }
+
+
+    @Test
+    fun deviceIdentitySurvivesUnpairing() {
+        val first = store.getOrCreateDeviceId()
+        store.save(settings().copy(deviceId = first), ByteArray(DosyncCrypto.VAULT_KEY_BYTES) { 1 })
+
+        store.clear()
+        val second = store.getOrCreateDeviceId()
+
+        assertEquals(first, second)
+    }
+
+    private fun clearAll() {
+        store.clear()
+        context.getSharedPreferences("kindbudget_google_drive_sync", Context.MODE_PRIVATE)
+            .edit().remove("device_id").commit()
     }
 
     private fun settings(): GoogleDriveSyncSettings = GoogleDriveSyncSettings(

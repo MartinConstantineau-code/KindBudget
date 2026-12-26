@@ -70,7 +70,10 @@ Publishing drains `local_mutations` in creation order, chunks them without split
 atomic transaction group, writes the immutable batch before the per-device head, uses a
 deterministic batch ID derived from device/Lamport clock/parent/mutation IDs, and acknowledges outbox rows
 only after the head write. A new publish extends the visible provider head when one exists, even if a previous
-local acknowledgement was interrupted. If a head write fails before becoming visible, the unreferenced batch may
+local acknowledgement was interrupted. Interrupted-chain recovery may reuse a local parent only when that parent
+was written by the same device identity; a genuinely new device identity starts its own root chain rather than
+linking through another device's batches. A manual sync cycle drains the mutation queue present when it starts,
+across as many bounded batches as necessary. If a head write fails before becoming visible, the unreferenced batch may
 remain as object garbage; retrying the unchanged outbox and unchanged sync clock reuses the same batch plaintext
 and object ID rather than duplicating financial operations. If the head did become visible but acknowledgement
 failed, retry extends that visible chain with the same idempotent operation IDs and receivers skip duplicates
@@ -114,7 +117,13 @@ resumable encrypted-object uploads, paging, checksum validation, duplicate fail-
 token invalidation/retry and Play-services OAuth authorization plumbing. A local-owner pairing
 screen now distinguishes explicit vault creation from joining, binds the selected Google account,
 stores the vault key only in Android-Keystore-wrapped device configuration, and exposes manual
-synchronization. It has not yet run against a real Google account, automatic background sync is
+synchronization. The random sync device identity is stable for the app installation and intentionally
+survives unpairing, because unpairing is not remote revocation and the local mutation lineage belongs
+to the same device. When a joining device first imports a remote profile lineage, one narrow bootstrap
+case is resolved atomically: an untouched, unpublished, exactly default system-generated local profile
+is superseded so the existing budget settings can import. Any user edit, additional local document or
+previously published local lineage remains conflict-preserving rather than being overwritten. It has not
+yet run against a real Google account, automatic background sync is
 not enabled, and device registration/signing, revocation, conflict-resolution UI,
 snapshot/compaction and multi-batch atomic transaction groups remain absent. The reference
 filesystem transport's conditional writes are process-local test semantics, and Google Drive provides no documented

@@ -15,7 +15,10 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.data.UserProfile
+import com.google.firebase.Timestamp
 import java.security.MessageDigest
+import java.util.Date
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONObject
@@ -127,6 +130,9 @@ interface LocalFinanceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDocument(document: LocalDocumentEntity)
+
+    @Query("DELETE FROM local_documents WHERE ownerId = :ownerId AND collection = :collection AND documentId = :documentId")
+    suspend fun hardDeleteDocument(ownerId: String, collection: String, documentId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMutation(mutation: LocalMutationEntity)
@@ -490,6 +496,68 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         return database.withTransaction { dao.listAllDocuments(ownerId) }
     }
 
+    /**
+     * Removes only the untouched, unpublished system-created onboarding profile when a remote
+     * profile lineage is imported. User-edited or multi-document state returns false so normal
+     * conflict preservation applies.
+     */
+    suspend fun discardUnpublishedSystemGeneratedProfile(ownerId: String): Boolean {
+        validateOwner(ownerId)
+        return database.withTransaction { discardUnpublishedSystemGeneratedProfileLocked(ownerId) }
+    }
+
+    private suspend fun discardUnpublishedSystemGeneratedProfileLocked(ownerId: String): Boolean {
+        val documents = dao.listAllDocuments(ownerId)
+        val document = documents.singleOrNull() ?: return false
+        if (document.collection != LocalFinanceCollections.PROFILE ||
+            document.documentId != ownerId ||
+            document.deleted ||
+            document.revision != 1L
+        ) return false
+
+        val mutation = dao.pendingMutations(ownerId, 2).singleOrNull() ?: return false
+        if (mutation.ownerId != ownerId ||
+            mutation.collection != LocalFinanceCollections.PROFILE ||
+            mutation.documentId != ownerId ||
+            mutation.operation != LocalMutationOperations.UPSERT ||
+            mutation.baseRevision != 0L ||
+            mutation.resultRevision != 1L ||
+            mutation.payloadJson == null
+        ) return false
+
+        val documentPayload = JSONObject(document.payloadJson)
+        val mutationPayload = JSONObject(mutation.payloadJson)
+        if (LocalBackupJson.canonical(documentPayload) != LocalBackupJson.canonical(mutationPayload)) {
+            return false
+        }
+        val systemGenerated = isExactSystemGeneratedProfile(documentPayload, ownerId)
+        if (!systemGenerated) return false
+
+        check(dao.hardDeleteDocument(ownerId, LocalFinanceCollections.PROFILE, ownerId) == 1) {
+            "Could not remove unpublished system-generated profile"
+        }
+        dao.acknowledgeMutation(mutation.mutationId)
+        return true
+    }
+
+    private fun isExactSystemGeneratedProfile(payload: JSONObject, ownerId: String): Boolean {
+        val createdAtMillis = payload.optLong("createdAtMillis")
+        if (createdAtMillis <= 0L || createdAtMillis != payload.optLong("updatedAtMillis")) return false
+        val normalized = JSONObject(payload.toString())
+        normalized.put("displayName", "")
+        normalized.put("createdAtMillis", 1L)
+        normalized.put("updatedAtMillis", 1L)
+        val timestamp = Timestamp(Date(1L))
+        val expected = LocalFinanceSerialization.encodeProfile(UserProfile(
+            id = ownerId,
+            userId = ownerId,
+            displayName = "",
+            createdAt = timestamp,
+            updatedAt = timestamp,
+        ))
+        return LocalBackupJson.canonical(normalized) == LocalBackupJson.canonical(expected)
+    }
+
     suspend fun upsert(
         ownerId: String,
         writes: List<LocalDocumentWrite>,
@@ -558,9 +626,11 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         mutations: List<LocalMutationEntity>,
         lamport: Long,
         batchId: String,
+        deviceId: String,
         nowMillis: Long = System.currentTimeMillis(),
     ) {
         validateOwner(ownerId)
+        require(deviceId.matches(Regex("[a-zA-Z0-9_-]{8,128}"))) { "Invalid sync device id" }
         require(lamport > 0L) { "Invalid lamport clock" }
         database.withTransaction {
             mutations.forEach { mutation ->
@@ -570,6 +640,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
             }
             putSyncStateLocked(ownerId, "lastLamport", lamport.toString())
             putSyncStateLocked(ownerId, "parentBatchId", batchId)
+            putSyncStateLocked(ownerId, "parentDeviceId", deviceId)
         }
     }
 
@@ -593,6 +664,16 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
             }
         }
         return database.withTransaction {
+            val importsProfileLineage = mutations.any {
+                it.operation == LocalMutationOperations.UPSERT &&
+                    it.collection == LocalFinanceCollections.PROFILE &&
+                    it.documentId == ownerId &&
+                    it.baseRevision == 0L &&
+                    it.payloadJson != null
+            }
+            if (importsProfileLineage) {
+                discardUnpublishedSystemGeneratedProfileLocked(ownerId)
+            }
             var applied = 0
             var skipped = 0
             var conflicted = 0

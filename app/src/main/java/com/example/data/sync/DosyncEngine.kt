@@ -4,6 +4,7 @@ import com.example.data.local.LocalFinanceStore
 import com.example.data.local.LocalMutationEntity
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -11,6 +12,7 @@ import kotlinx.coroutines.withContext
 internal data class DosyncPublishResult(
     val batchId: String,
     val operationCount: Int,
+    val batchCount: Int = 1,
 )
 
 internal data class DosyncPullResult(
@@ -65,7 +67,9 @@ internal class DosyncEngine(
         val sharedPending = pending.map { DosyncOwnerMapping.mapMutation(it, ownerId, sharedOwnerId) }
         val currentHead = readOwnHead()
         val localLamport = store.syncStateValue(ownerId, "lastLamport")?.toLongOrNull() ?: 0L
-        val parent = currentHead?.batchId ?: store.syncStateValue(ownerId, "parentBatchId")
+        val storedParentBatchId = store.syncStateValue(ownerId, "parentBatchId")
+        val storedParentDeviceId = store.syncStateValue(ownerId, "parentDeviceId")
+        val parent = currentHead?.batchId ?: storedParentBatchId.takeIf { storedParentDeviceId == deviceId }
         val lamport = maxOf(localLamport, currentHead?.lamport ?: 0L) + 1L
         var end = minOf(pending.size, PUBLISH_MAX_OPERATIONS)
         var mutations: List<LocalMutationEntity>
@@ -97,7 +101,7 @@ internal class DosyncEngine(
 
         val head = writeHead(batch, System.currentTimeMillis())
         store.recordObservedSyncHeads(ownerId, mapOf(deviceId to (head.sequence to head.batchId)))
-        store.markMutationsPublished(ownerId, mutations, lamport, batchId)
+        store.markMutationsPublished(ownerId, mutations, lamport, batchId, deviceId)
         DosyncPublishResult(batchId, mutations.size)
         }
     }
@@ -145,7 +149,17 @@ internal class DosyncEngine(
 
     suspend fun syncOnce(ownerId: String): DosyncCycleResult {
         val pull = pull(ownerId)
-        val publish = publish(ownerId)
+        val initiallyPending = store.observePendingMutationCount(ownerId).first()
+        var operationCount = 0
+        var batchCount = 0
+        var lastBatchId: String? = null
+        while (operationCount < initiallyPending) {
+            val published = publish(ownerId) ?: break
+            operationCount += published.operationCount
+            batchCount++
+            lastBatchId = published.batchId
+        }
+        val publish = lastBatchId?.let { DosyncPublishResult(it, operationCount, batchCount) }
         return DosyncCycleResult(pull, publish)
     }
 

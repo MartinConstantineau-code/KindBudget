@@ -8,8 +8,10 @@ import com.example.data.local.LocalDocumentWrite
 import com.example.data.local.LocalFinanceCollections
 import com.example.data.local.LocalFinanceDatabase
 import com.example.data.local.LocalFinanceStore
+import com.example.data.local.LocalKindBudgetRepository
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -24,11 +26,14 @@ import org.junit.runner.RunWith
 class GoogleDriveSyncRuntimeInstrumentedTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val databaseName = "kindbudget-drive-sync-runtime-test.db"
+    private val remoteDatabaseName = "kindbudget-drive-sync-runtime-remote-test.db"
 
     @After
     fun cleanup() {
         GoogleDriveSyncSettingsStore(context).clear()
+        context.getSharedPreferences("kindbudget_google_drive_sync", 0).edit().remove("device_id").commit()
         deleteWithSidecars(context.getDatabasePath(databaseName))
+        deleteWithSidecars(context.getDatabasePath(remoteDatabaseName))
         context.getSharedPreferences("kindbudget-drive-sync-runtime-security-test", 0).edit().clear().commit()
     }
 
@@ -70,6 +75,74 @@ class GoogleDriveSyncRuntimeInstrumentedTest {
             }
         } finally {
             database.close()
+        }
+    }
+
+
+    @Test
+    fun rejoinAfterUnpairKeepsStableDeviceIdentity() {
+        cleanup()
+        val database = encryptedDatabase()
+        val store = LocalFinanceStore(database)
+        val transport = MemorySyncTransport()
+        val settingsStore = GoogleDriveSyncSettingsStore(context)
+        val runtime = GoogleDriveSyncRuntime(context, settingsStore, store) { transport }
+        try {
+            runBlocking {
+                val first = runtime.pair(OWNER, "owner@example.com", "runtime vault passphrase".toCharArray(), createVault = true)
+                runtime.unpair()
+                val second = runtime.pair(OWNER, "owner@example.com", "runtime vault passphrase".toCharArray(), createVault = false)
+
+                assertEquals(first.deviceId, second.deviceId)
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun joiningVaultImportsRemoteProfileAfterDiscardingSystemGeneratedDefault() {
+        cleanup()
+        val database = encryptedDatabase()
+        val remoteDatabase = encryptedDatabase(remoteDatabaseName)
+        val store = LocalFinanceStore(database)
+        val remoteStore = LocalFinanceStore(remoteDatabase)
+        val transport = MemorySyncTransport()
+        val settingsStore = GoogleDriveSyncSettingsStore(context)
+        val runtime = GoogleDriveSyncRuntime(context, settingsStore, store) { transport }
+        try {
+            runBlocking {
+                val passphrase = "runtime vault passphrase".toCharArray()
+                val identity = DosyncPairing.createVaultIdentity(transport, passphrase)
+                val remoteOwner = "local_ffffffffffffffffffffffffffffffff"
+                val remoteProfile = JSONObject()
+                    .put("payloadVersion", 1)
+                    .put("id", remoteOwner)
+                    .put("userId", remoteOwner)
+                    .put("displayName", "Original device")
+                    .put("monthlyIncome", 4200.0)
+                    .put("onboardingCompleted", true)
+                remoteStore.upsert(remoteOwner, listOf(LocalDocumentWrite(LocalFinanceCollections.PROFILE, remoteOwner, remoteProfile)), nowMillis = 1000L)
+                val remoteEngine = DosyncEngine(remoteStore, transport, identity.vaultKey, "device-remote-import-test", identity.ownerId)
+                assertNotNull(remoteEngine.publish(remoteOwner))
+
+                assertTrue(LocalKindBudgetRepository(store).ensureUserProfile(OWNER, "Friend").isSuccess)
+
+                runtime.pair(OWNER, "owner@example.com", passphrase, createVault = false)
+                val result = runtime.syncNow(OWNER)
+
+                assertEquals(1, result.pull.applied)
+                assertEquals(0, result.pull.conflicts)
+                val document = store.observeDocuments(OWNER, LocalFinanceCollections.PROFILE).first().single()
+                val imported = JSONObject(document.payloadJson)
+                assertEquals(OWNER, document.documentId)
+                assertEquals(OWNER, imported.getString("userId"))
+                assertEquals(4200.0, imported.getDouble("monthlyIncome"), 0.0001)
+                assertEquals(0L, store.observePendingMutationCount(OWNER).first())
+            }
+        } finally {
+            database.close()
+            remoteDatabase.close()
         }
     }
 
@@ -172,14 +245,14 @@ class GoogleDriveSyncRuntimeInstrumentedTest {
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
-    private fun encryptedDatabase(): LocalFinanceDatabase =
-        Room.databaseBuilder(context, LocalFinanceDatabase::class.java, databaseName)
+    private fun encryptedDatabase(name: String = databaseName): LocalFinanceDatabase =
+        Room.databaseBuilder(context, LocalFinanceDatabase::class.java, name)
             .openHelperFactory(
                 LocalDatabaseEncryption.prepareAndCreateFactory(
                     context,
-                    databaseName = databaseName,
-                    prefsName = "kindbudget-drive-sync-runtime-security-test",
-                    wrappingKeyAlias = "kindbudget-drive-sync-runtime-wrap-test",
+                    databaseName = name,
+                    prefsName = "kindbudget-drive-sync-runtime-security-test-$name",
+                    wrappingKeyAlias = "kindbudget-drive-sync-runtime-wrap-test-$name",
                 )
             )
             .addMigrations(LocalFinanceDatabase.MIGRATION_1_2)
