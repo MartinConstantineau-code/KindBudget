@@ -30,8 +30,9 @@ remain a separate cloud-owner path; local-owner portable encrypted backup/restor
 A tested `dosync/1` object-sync foundation now provides encrypted immutable operation batches,
 exact retry, atomic transaction-group application, conflict preservation and vault-boundary
 owner linking, plus a Google Drive object-storage adapter with just-in-time OAuth authorization
-support. Sync is not yet wired to a pairing UI or background worker, and real-account Drive
-validation requires the OAuth setup in `docs/google-drive-sync-setup.md`.
+support. Local-owner devices can explicitly create or join an encrypted sync vault and run manual
+sync; automatic background sync, device revocation and conflict-resolution UI are not enabled yet.
+Real-account Drive validation requires the OAuth setup in `docs/google-drive-sync-setup.md`.
 See `docs/local-first-architecture.md` for the current degradation boundaries.
 
 ## Developer documentation

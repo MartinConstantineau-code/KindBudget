@@ -632,6 +632,7 @@ private fun KindBudgetAuthenticatedShell(
         showForecast = true
     }
     var showFinanceBackup by remember { mutableStateOf(false) }
+    var showGoogleDriveSync by remember { mutableStateOf(false) }
     var showDailyCheckInSheet by remember { mutableStateOf(false) }
     var showActionHistorySheet by remember { mutableStateOf(false) }
     var showAccountsScreen by rememberSaveable { mutableStateOf(false) }
@@ -976,6 +977,9 @@ private fun KindBudgetAuthenticatedShell(
                                 .statusBarsPadding()
                                 .navigationBarsPadding()
                         )
+                    } else if (showGoogleDriveSync) {
+                        com.example.ui.screens.GoogleDriveSyncScreen(currentUserId, onBack = { showGoogleDriveSync = false },
+                            modifier = Modifier.fillMaxSize())
                     } else if (showFinanceBackup) {
                         com.example.ui.screens.FinanceBackupScreen(currentUserId, onBack = { showFinanceBackup = false },
                             modifier = Modifier.fillMaxSize())
@@ -1054,6 +1058,7 @@ private fun KindBudgetAuthenticatedShell(
                             },
                             onOpenFreshStartPayday = { showPaydayPlan = true },
                             onOpenFinanceBackup = { showFinanceBackup = true },
+                            onOpenGoogleDriveSync = { showGoogleDriveSync = true },
                             financeBackupAvailable = true,
                             localAccountMode = isLocalAccount,
                             onResetMonthlyEstimate = { showFreshStartSheet = true },

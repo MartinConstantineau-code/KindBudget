@@ -111,19 +111,21 @@ Remote application is conflict-preserving rather than last-write-wins:
 This is a foundation, not production sync. Vault-boundary owner linking is implemented and
 cross-owner convergence/conflict tests pass. A Google Drive object-storage adapter now implements
 resumable encrypted-object uploads, paging, checksum validation, duplicate fail-closed behavior,
-token invalidation/retry and Play-services OAuth authorization plumbing, but it is not wired to a
-user-facing pairing screen or background worker and has not yet run against a real Google account.
-Device registration/signing, revocation, conflict-resolution UI, snapshot/compaction and
-multi-batch atomic transaction groups remain absent. The reference filesystem transport's
-conditional writes are process-local test semantics, and Google Drive provides no documented
+token invalidation/retry and Play-services OAuth authorization plumbing. A local-owner pairing
+screen now distinguishes explicit vault creation from joining, binds the selected Google account,
+stores the vault key only in Android-Keystore-wrapped device configuration, and exposes manual
+synchronization. It has not yet run against a real Google account, automatic background sync is
+not enabled, and device registration/signing, revocation, conflict-resolution UI,
+snapshot/compaction and multi-batch atomic transaction groups remain absent. The reference
+filesystem transport's conditional writes are process-local test semantics, and Google Drive provides no documented
 create-if-absent or compare-and-swap guarantee for this design. The shared vault key authenticates
-ciphertext but does not
-yet attribute individual writes to a device signature. A fresh device that has never observed
+ciphertext but does
+not yet attribute individual writes to a device signature. A fresh device that has never observed
 a head cannot detect that the provider already rolled that head back. A backup restored into
 an existing synchronization lineage is a new fork when that lineage has advanced after the
 backup; revision numbers are preserved for fresh-vault convergence, not as proof of missing
-intervening history. Financial records remain
-non-collaborative: concurrent revision forks require review rather than automatic merging.
+intervening history. Financial records
+remain non-collaborative: concurrent revision forks require review rather than automatic merging.
 Wall-clock timestamps in synchronized document metadata are monotonic compatibility values,
 not causal ordering proof; Lamport clocks carry sync ordering. Schema v1 mutation rows created
 before base-payload hashes existed are backfilled from intact local mutation chains during the

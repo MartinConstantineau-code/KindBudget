@@ -59,7 +59,7 @@ the user chooses to pair or enable synchronization, not during first app sign-in
 
 ## Consent and privacy copy requirements
 
-When the pairing UI is implemented, it must say before consent that:
+The pairing UI must say before consent that:
 
 - synchronization is optional and local-only use remains available;
 - KindBudget stores encrypted operation objects in the user's own Google Drive;
@@ -77,12 +77,18 @@ zero metadata exposure.
 The adapter is tested against a stateful fake Drive HTTP API for object round trips, path listing,
 pagination, resumable multi-chunk uploads, server-acknowledged partial-upload resume, checksums,
 conflicting duplicates, expired-token retry, persistent authorization failure, quota failure and an
-end-to-end encrypted `DosyncEngine` exchange. It has not yet been validated against real Google Drive
-because OAuth client/cloud setup requires account-specific console configuration.
+end-to-end encrypted `DosyncEngine` exchange. The explicit pairing/runtime layer is tested on an
+Android emulator with encrypted device-local configuration, create-versus-join failure behavior,
+manual publication, wrong-passphrase non-destruction and unpaired fail-closed behavior. It has not
+yet been validated against real Google Drive because OAuth client/cloud setup requires
+account-specific console configuration.
 
-Remaining production work is the explicit pairing/join UI, background worker, device registration
-and revocation, real-account OAuth validation, conflict-resolution UX, compaction/snapshots and
-multi-batch atomic groups. Because `AuthorizationResult` intentionally does not identify the Google
-account, the pairing UI must first let the user choose an account through Credential Manager or
-equivalent account UX, persist that choice locally, pass it to `GoogleDriveAccessTokenProvider`'s
-bound-account support, and fail closed rather than silently switching accounts on later syncs.
+The pairing screen now chooses the Google account locally, distinguishes vault creation from joining,
+stores the account binding and vault key only in Android-Keystore-wrapped device configuration, and
+supports manual synchronization. Because `AuthorizationResult` intentionally does not identify the
+Google account, the selected account is passed to `GoogleDriveAccessTokenProvider`'s bound-account
+support; later token requests must fail closed rather than silently switching accounts.
+
+Remaining production work is the background worker, device registration and revocation, real-account
+OAuth validation, conflict-resolution UX, compaction/snapshots, multi-batch atomic groups and
+provider migration. Automatic background synchronization is intentionally not enabled yet.
