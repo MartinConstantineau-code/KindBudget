@@ -127,9 +127,18 @@ cloud fallbacks.
 
 ## Security and privacy boundaries
 
-- Local rows live in app-private SQLite storage. Android device encryption and the app
-  sandbox are the first boundary; application-layer encryption can be added later without
-  changing the repository contract.
+- Local rows live in a SQLCipher-encrypted Room database. The database passphrase is a random
+  high-entropy value generated on device, wrapped with Android Keystore, and never stored as
+  plaintext application data. Existing plaintext local databases are exported into the encrypted
+  store with `sqlcipher_export`, full schema/table-count/`user_version` fingerprint verification,
+  integrity-checked crash recovery and removal of the verified plaintext migration source.
+  SQLCipher 4.22.0 is used because it is the latest stable SQLCipher for Android release with
+  Room 2 integration. File deletion removes the plaintext migration source from the filesystem
+  namespace; it is not a hardware guarantee that every stale flash block was erased.
+- Android Keystore wrapping is device-bound protection, not a recovery system. A wiped keystore
+  or lost device can make the local database unreadable until the portable backup/recovery-key
+  phase exists. The encrypted store also does not claim protection from an already-unlocked or
+  compromised device.
 - The local owner ID is not suitable for server authorization. Cloud writes still require
   Firebase Auth and the existing Firestore rules.
 - Export/restore remains user-initiated and passphrase-encrypted through the existing
