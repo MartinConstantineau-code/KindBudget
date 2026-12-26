@@ -864,32 +864,55 @@ class KindBudgetRepository(
                     val accountRef = existing.accountId?.takeIf { it.isNotBlank() }?.let {
                         userDoc(uid).collection("cashAccounts").document(it)
                     }
-                    val accountSnapshot = accountRef?.let(tx::get)
-                    val account = accountSnapshot?.takeIf { it.exists() }?.toObject(CashAccount::class.java)
-                    val writeUpdates = if (accountRef == null || account == null) {
-                        updates
-                    } else {
-                        val reversedBalance = existing.accountBalanceDeltaCents?.let {
-                            reverseTransactionAccountDelta(account, it)
-                        } ?: account.balance
-                        val reversedAccount = account.copy(balance = reversedBalance)
-                        val nextDelta = transactionAccountBalanceDeltaCents(reversedAccount, exactAmount, entryType)
-                        updates + ("accountBalanceDeltaCents" to nextDelta)
+                    val transferRef = existing.transferToAccountId?.takeIf { it.isNotBlank() }?.let {
+                        userDoc(uid).collection("cashAccounts").document(it)
                     }
-                    tx.update(transactionRef, writeUpdates)
-                    if (accountRef != null && account != null) {
-                        val reversedBalance = existing.accountBalanceDeltaCents?.let {
-                            reverseTransactionAccountDelta(account, it)
-                        } ?: account.balance
-                        val reversedAccount = account.copy(balance = reversedBalance)
-                        val nextDelta = transactionAccountBalanceDeltaCents(reversedAccount, exactAmount, entryType)
-                        tx.update(
-                            accountRef,
-                            mapOf(
-                                "balance" to BudgetMoney.dollars(BudgetMoney.signedCents(reversedAccount.balance) + nextDelta),
-                                "updatedAt" to FieldValue.serverTimestamp()
+                    val accountSnapshot = accountRef?.let(tx::get)
+                    val transferSnapshot = transferRef?.let(tx::get)
+                    val account = accountSnapshot?.takeIf { it.exists() }?.toObject(CashAccount::class.java)
+                    val transferAccount = transferSnapshot?.takeIf { it.exists() }?.toObject(CashAccount::class.java)
+                    var writeUpdates: Map<String, Any> = updates
+                    if (!existing.transferToAccountId.isNullOrBlank()) {
+                        require(existing.entryType == TransactionEntryType.TRANSFER.name && entryType == TransactionEntryType.TRANSFER) {
+                            "Linked card payments must stay transfers. Reverse or reconcile the payment instead."
+                        }
+                        require(accountRef != null && account != null && transferRef != null && transferAccount != null) {
+                            "A linked payment account is missing. Reconcile it manually instead of editing."
+                        }
+                        val accountState = planEditedTransactionAccountState(account, existing, exactAmount, entryType, occurredAtMillis)
+                        val transferState = planEditedTransactionAccountState(transferAccount, existing, exactAmount, entryType, occurredAtMillis)
+                        require(accountState.nextDeltaCents == transferState.nextDeltaCents) {
+                            "This payment crosses different reconciliation dates. Reconcile the accounts instead of editing it."
+                        }
+                        writeUpdates = accountState.nextDeltaCents?.let {
+                            updates + ("accountBalanceDeltaCents" to it)
+                        } ?: (updates + ("accountBalanceDeltaCents" to FieldValue.delete()))
+                        tx.update(transactionRef, writeUpdates)
+                        accountState.nextBalance?.let { balance ->
+                            tx.update(accountRef, mapOf("balance" to balance, "updatedAt" to FieldValue.serverTimestamp()))
+                        }
+                        transferState.nextBalance?.let { balance ->
+                            tx.update(transferRef, mapOf("balance" to balance, "updatedAt" to FieldValue.serverTimestamp()))
+                        }
+                    } else {
+                        val accountState = if (account != null) {
+                            planEditedTransactionAccountState(account, existing, exactAmount, entryType, occurredAtMillis)
+                        } else null
+                        if (accountState != null) {
+                            writeUpdates = accountState.nextDeltaCents?.let {
+                                updates + ("accountBalanceDeltaCents" to it)
+                            } ?: (updates + ("accountBalanceDeltaCents" to FieldValue.delete()))
+                        }
+                        tx.update(transactionRef, writeUpdates)
+                        if (accountRef != null && accountState?.nextBalance != null) {
+                            tx.update(
+                                accountRef,
+                                mapOf(
+                                    "balance" to accountState.nextBalance,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
                             )
-                        )
+                        }
                     }
                 }.await()
             }
@@ -917,11 +940,35 @@ class KindBudgetRepository(
                 val accountRef = existing.accountId?.takeIf { it.isNotBlank() }?.let {
                     userDoc(uid).collection("cashAccounts").document(it)
                 }
+                val transferRef = existing.transferToAccountId?.takeIf { it.isNotBlank() }?.let {
+                    userDoc(uid).collection("cashAccounts").document(it)
+                }
                 val accountSnapshot = accountRef?.let(tx::get)
+                val transferSnapshot = transferRef?.let(tx::get)
                 val account = accountSnapshot?.takeIf { it.exists() }?.toObject(CashAccount::class.java)
+                val transferAccount = transferSnapshot?.takeIf { it.exists() }?.toObject(CashAccount::class.java)
                 tx.delete(transactionRef)
                 val delta = existing.accountBalanceDeltaCents
-                if (accountRef != null && account != null && delta != null) {
+                if (!existing.transferToAccountId.isNullOrBlank()) {
+                    require(account != null && transferAccount != null) {
+                        "A linked payment account is missing. Reconcile it manually instead of deleting."
+                    }
+                    val accountHasEffect = transactionHasPostReconciliationBalanceEffect(account, existing)
+                    val transferHasEffect = transactionHasPostReconciliationBalanceEffect(transferAccount, existing)
+                    require(accountHasEffect == transferHasEffect) {
+                        "This payment crosses different reconciliation dates. Reconcile the accounts instead of deleting it."
+                    }
+                    if (accountHasEffect && delta != null) {
+                        tx.update(accountRef, mapOf(
+                            "balance" to reverseTransactionAccountDelta(account, delta),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ))
+                        tx.update(transferRef, mapOf(
+                            "balance" to reverseTransactionAccountDelta(transferAccount, delta),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ))
+                    }
+                } else if (accountRef != null && account != null && delta != null && transactionHasPostReconciliationBalanceEffect(account, existing)) {
                     tx.update(
                         accountRef,
                         mapOf(
