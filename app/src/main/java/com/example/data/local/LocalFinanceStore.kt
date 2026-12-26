@@ -679,14 +679,16 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
             current?.let { dao.upsertDocument(it.copy(syncState = LocalSyncStates.CONFLICT)) }
             return false
         }
+        val createdAt = current?.createdAtMillis ?: mutation.createdAtMillis
+        val updatedAt = maxOf(mutation.createdAtMillis, createdAt, current?.updatedAtMillis ?: Long.MIN_VALUE)
         dao.upsertDocument(
             LocalDocumentEntity(
                 ownerId = ownerId,
                 collection = mutation.collection,
                 documentId = mutation.documentId,
                 payloadJson = payload,
-                createdAtMillis = current?.createdAtMillis ?: mutation.createdAtMillis,
-                updatedAtMillis = mutation.createdAtMillis,
+                createdAtMillis = createdAt,
+                updatedAtMillis = updatedAt,
                 revision = mutation.resultRevision,
                 syncState = LocalSyncStates.SYNCED,
                 deleted = false,
@@ -706,7 +708,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         dao.upsertDocument(
             current.copy(
                 payloadJson = "{}",
-                updatedAtMillis = mutation.createdAtMillis,
+                updatedAtMillis = maxOf(mutation.createdAtMillis, current.createdAtMillis, current.updatedAtMillis),
                 revision = mutation.resultRevision,
                 syncState = LocalSyncStates.SYNCED,
                 deleted = true,

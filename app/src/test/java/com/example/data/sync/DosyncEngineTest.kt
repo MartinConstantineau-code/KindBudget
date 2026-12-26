@@ -219,6 +219,33 @@ class DosyncEngineTest {
   }
 
   @Test
+  fun `clock skewed remote edits keep backup timestamp ordering`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("created"))), nowMillis = 5000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("skewed update"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+
+    val updated = storeB.backupDocuments(OWNER).single()
+    assertTrue(updated.createdAtMillis <= updated.updatedAtMillis)
+
+    storeA.delete(OWNER, listOf(LocalDocumentDelete(LocalFinanceCollections.BUDGETS, "budget1")), nowMillis = 500L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+
+    val deleted = storeB.backupDocuments(OWNER).single()
+    assertTrue(deleted.createdAtMillis <= deleted.updatedAtMillis)
+  }
+
+  @Test
   fun `provider rollback of an authenticated device head fails closed`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()
