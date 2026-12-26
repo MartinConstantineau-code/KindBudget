@@ -94,6 +94,7 @@ class LocalDatabaseEncryptionMigrationTest {
   private fun assertMigratedRoomReadable(factory: SupportSQLiteOpenHelper.Factory) {
     val encryptedRoom = Room.databaseBuilder(context, LocalFinanceDatabase::class.java, databaseName)
       .openHelperFactory(factory)
+      .addMigrations(LocalFinanceDatabase.MIGRATION_1_2)
       .allowMainThreadQueries()
       .build()
     try {
