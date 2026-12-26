@@ -43,10 +43,11 @@ cannot discover. Multi-document financial writes must use one store transaction.
 
 JSON payloads are versioned and bounded. Current writers emit `payloadVersion = 2`, in
 which user-entered money is integer cents and user-entered percentages are integer basis
-points; runtime models may still use their existing decimal-facing types, but persistence
-and synchronization must cross one exact conversion boundary. Version-1 payloads used
-decimal dollars/percentages. Live migration to schema version 3 rewrites non-deleted
-version-1 documents in place, records scanned/rewritten/tombstone counts in
+points. Runtime models, public repository APIs, calculations, backup payloads, cloud
+representation and UI state use the same exact integer fields; decimal conversion occurs
+only at input, display, prompt, CSV and legacy hash/migration compatibility boundaries.
+Version-1 payloads used decimal dollars/percentages. Live migration to schema version 3
+rewrites non-deleted version-1 documents in place, records scanned/rewritten/tombstone counts in
 `migration:exactMoneyPayloadV2`, and fails closed rather than rounding fractional cents.
 Unpublished mutation payloads are immutable history and are not rewritten; receivers
 canonicalize legacy payloads when applying them. The document-store schema therefore need
