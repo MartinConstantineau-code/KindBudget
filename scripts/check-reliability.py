@@ -49,6 +49,14 @@ codec = (java / "data/FinanceBackupCodec.kt").read_text()
 assert '"AES/GCM/NoPadding"' in codec and "600_000" in codec and 'cipher.updateAAD' in codec
 assert 'FORECAST_EVENTS("plannedEvents"' in codec and '"reviewed", "revision", "editToken"' in codec
 assert '"revision" to 1L' in backup
+local_store = (java / "data/local/LocalFinanceStore.kt").read_text()
+local_encryption = (java / "data/local/LocalDatabaseEncryption.kt").read_text()
+gradle = (root / "app/build.gradle.kts").read_text()
+assert "implementation(libs.sqlcipher.android)" in gradle
+assert "openHelperFactory(LocalDatabaseEncryption.prepareAndCreateFactory" in local_store
+assert "exportSchema = true" in local_store
+assert "sqlcipher_export" in local_encryption and "PRAGMA encrypted.user_version" in local_encryption
+assert "AndroidKeyStore" in local_encryption and "randomHex(32)" in local_encryption
 assert "android:allowBackup=\"false\"" in (root / "app/src/main/AndroidManifest.xml").read_text()
 for path in ["backup_rules.xml", "data_extraction_rules.xml"]:
     ET.parse(res / "xml" / path)
