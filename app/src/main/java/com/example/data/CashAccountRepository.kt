@@ -64,7 +64,7 @@ class CashAccountRepository(private val db: FirebaseFirestore) : CashAccountStor
                 FinancialSnapshot(value, snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())
             }
             .catch { error ->
-                Log.w(TAG, "Cash accounts stream paused", error)
+                Log.w(TAG, "Cash accounts stream paused: " + error.javaClass.simpleName)
                 emit(FinancialSnapshot(emptyList(), true, false))
             }
 
@@ -315,13 +315,13 @@ class CashAccountRepository(private val db: FirebaseFirestore) : CashAccountStor
 
     private fun handleFirestoreError(e: Exception, op: String): Exception {
         if (e is FirebaseFirestoreException) {
-            Log.e(TAG, "Firestore error in $op: ${e.code}", e)
+            Log.e(TAG, "Firestore error in $op: ${e.code}")
             return when (e.code) {
                 FirebaseFirestoreException.Code.PERMISSION_DENIED ->
                     IllegalStateException("Account sync permissions are updating. Please retry in a moment.")
                 FirebaseFirestoreException.Code.UNAVAILABLE ->
                     IllegalStateException("Connection paused. Your account update will retry when online.")
-                else -> IllegalStateException(e.message ?: "Could not update account right now.")
+                else -> IllegalStateException("Could not update account right now.")
             }
         }
         return e

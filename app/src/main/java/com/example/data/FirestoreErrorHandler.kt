@@ -4,7 +4,6 @@ import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
-import org.json.JSONArray
 import org.json.JSONObject
 
 enum class OperationType(val value: String) {
@@ -21,36 +20,30 @@ fun handleFirestoreError(
     operationType: OperationType,
     path: String?
 ): String {
-    val causes = generateSequence(exception) { it.cause }
-    val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
+    val causes = generateSequence(exception) { it.cause }.toList()
+    val firestoreError = causes.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+    val rootError = firestoreError
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val currentUser = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
-
-    val providerInfoList = currentUser?.providerData?.map { provider ->
-        JSONObject().apply {
-            put("providerId", provider.providerId)
-            put("email", provider.email)
-        }
-    } ?: emptyList()
-
-    val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
-    }
-
+    val signedIn = runCatching { FirebaseAuth.getInstance().currentUser != null }.getOrDefault(false)
     val errorInfoJson = JSONObject().apply {
-        put("error", rootError.message ?: rootError.toString())
+        put("errorType", rootError.javaClass.simpleName.ifBlank { "Throwable" })
+        put("errorCode", firestoreError?.code?.name)
         put("operationType", operationType.value)
-        put("path", path)
-        put("authInfo", authInfoJson)
+        put("pathShape", redactedPathShape(path))
+        put("signedIn", signedIn)
     }
 
     val jsonString = errorInfoJson.toString()
     Log.e("FirestoreError", "Firestore Error: $jsonString")
     return jsonString
+}
+
+private fun redactedPathShape(path: String?): String? {
+    if (path.isNullOrBlank()) return null
+    return path.split('/')
+        .filter { it.isNotBlank() }
+        .mapIndexed { index, segment -> if (index % 2 == 0) segment else "<id>" }
+        .joinToString("/")
 }
