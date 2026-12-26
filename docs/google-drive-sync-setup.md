@@ -85,9 +85,11 @@ account-specific console configuration.
 
 The pairing screen now chooses the Google account locally, distinguishes vault creation from joining,
 stores the account binding and vault key only in Android-Keystore-wrapped device configuration, and
-supports manual synchronization. Because `AuthorizationResult` intentionally does not identify the
-Google account, the selected account is passed to `GoogleDriveAccessTokenProvider`'s bound-account
-support; later token requests must fail closed rather than silently switching accounts.
+supports manual synchronization. Google documents `AuthorizationRequest.setAccount` as binding
+authorization to a device account. `AuthorizationResult.toGoogleSignInAccount()` exists only as a
+deprecated compatibility conversion, so it is not the forward-compatible binding mechanism. The
+selected account is therefore passed to `GoogleDriveAccessTokenProvider`'s bound-account support;
+later token requests must fail closed rather than silently switching accounts.
 
 Remaining production work is the background worker, device registration and revocation, real-account
 OAuth validation, conflict-resolution UX, compaction/snapshots, multi-batch atomic groups and
