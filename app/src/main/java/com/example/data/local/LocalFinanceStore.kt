@@ -15,7 +15,10 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.data.UserProfile
+import com.google.firebase.Timestamp
 import java.security.MessageDigest
+import java.util.Date
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONObject
@@ -127,6 +130,9 @@ interface LocalFinanceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDocument(document: LocalDocumentEntity)
+
+    @Query("DELETE FROM local_documents WHERE ownerId = :ownerId AND collection = :collection AND documentId = :documentId")
+    suspend fun hardDeleteDocument(ownerId: String, collection: String, documentId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMutation(mutation: LocalMutationEntity)
@@ -490,6 +496,68 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         return database.withTransaction { dao.listAllDocuments(ownerId) }
     }
 
+    /**
+     * Removes only the untouched, unpublished system-created onboarding profile when a remote
+     * profile lineage is imported. User-edited or multi-document state returns false so normal
+     * conflict preservation applies.
+     */
+    suspend fun discardUnpublishedSystemGeneratedProfile(ownerId: String): Boolean {
+        validateOwner(ownerId)
+        return database.withTransaction { discardUnpublishedSystemGeneratedProfileLocked(ownerId) }
+    }
+
+    private suspend fun discardUnpublishedSystemGeneratedProfileLocked(ownerId: String): Boolean {
+        val documents = dao.listAllDocuments(ownerId)
+        val document = documents.singleOrNull() ?: return false
+        if (document.collection != LocalFinanceCollections.PROFILE ||
+            document.documentId != ownerId ||
+            document.deleted ||
+            document.revision != 1L
+        ) return false
+
+        val mutation = dao.pendingMutations(ownerId, 2).singleOrNull() ?: return false
+        if (mutation.ownerId != ownerId ||
+            mutation.collection != LocalFinanceCollections.PROFILE ||
+            mutation.documentId != ownerId ||
+            mutation.operation != LocalMutationOperations.UPSERT ||
+            mutation.baseRevision != 0L ||
+            mutation.resultRevision != 1L ||
+            mutation.payloadJson == null
+        ) return false
+
+        val documentPayload = JSONObject(document.payloadJson)
+        val mutationPayload = JSONObject(mutation.payloadJson)
+        if (LocalBackupJson.canonical(documentPayload) != LocalBackupJson.canonical(mutationPayload)) {
+            return false
+        }
+        val systemGenerated = isExactSystemGeneratedProfile(documentPayload, ownerId)
+        if (!systemGenerated) return false
+
+        check(dao.hardDeleteDocument(ownerId, LocalFinanceCollections.PROFILE, ownerId) == 1) {
+            "Could not remove unpublished system-generated profile"
+        }
+        dao.acknowledgeMutation(mutation.mutationId)
+        return true
+    }
+
+    private fun isExactSystemGeneratedProfile(payload: JSONObject, ownerId: String): Boolean {
+        val createdAtMillis = payload.optLong("createdAtMillis")
+        if (createdAtMillis <= 0L || createdAtMillis != payload.optLong("updatedAtMillis")) return false
+        val normalized = JSONObject(payload.toString())
+        normalized.put("displayName", "")
+        normalized.put("createdAtMillis", 1L)
+        normalized.put("updatedAtMillis", 1L)
+        val timestamp = Timestamp(Date(1L))
+        val expected = LocalFinanceSerialization.encodeProfile(UserProfile(
+            id = ownerId,
+            userId = ownerId,
+            displayName = "",
+            createdAt = timestamp,
+            updatedAt = timestamp,
+        ))
+        return LocalBackupJson.canonical(normalized) == LocalBackupJson.canonical(expected)
+    }
+
     suspend fun upsert(
         ownerId: String,
         writes: List<LocalDocumentWrite>,
@@ -523,10 +591,11 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         }
     }
 
-    suspend fun syncStateValue(ownerId: String, key: String): String? {
+    suspend fun syncStateValue(ownerId: String, key: String, syncVaultId: String? = null): String? {
         validateOwner(ownerId)
-        require(key.matches(Regex("[a-zA-Z][a-zA-Z0-9_]{1,63}"))) { "Invalid sync state key" }
-        return dao.syncState("$ownerId:$key")?.value
+        val scopedKey = scopedSyncStateKey(key, syncVaultId)
+        require(scopedKey.matches(Regex("[a-zA-Z][a-zA-Z0-9_]{1,63}"))) { "Invalid sync state key" }
+        return dao.syncState("$ownerId:$scopedKey")?.value
     }
 
     fun observeSyncConflictCount(ownerId: String): Flow<Long> {
@@ -534,21 +603,25 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         return dao.observeSyncConflictCount(ownerId)
     }
 
-    suspend fun observedSyncHead(ownerId: String, deviceId: String): Pair<Long, String?>? {
+    suspend fun observedSyncHead(ownerId: String, deviceId: String, syncVaultId: String? = null): Pair<Long, String?>? {
         validateOwner(ownerId)
         require(deviceId.matches(Regex("[a-zA-Z0-9_-]{8,128}"))) { "Invalid sync device id" }
-        val sequence = dao.syncState("$ownerId:syncHead:$deviceId:sequence")?.value?.toLongOrNull() ?: return null
-        val batchId = dao.syncState("$ownerId:syncHead:$deviceId:batchId")?.value
+        val sequenceKey = scopedSyncStateKey("syncHead_${deviceId}_sequence", syncVaultId)
+        val batchKey = scopedSyncStateKey("syncHead_${deviceId}_batchId", syncVaultId)
+        val sequence = dao.syncState("$ownerId:$sequenceKey")?.value?.toLongOrNull() ?: return null
+        val batchId = dao.syncState("$ownerId:$batchKey")?.value
         return sequence to batchId
     }
 
-    suspend fun recordObservedSyncHeads(ownerId: String, heads: Map<String, Pair<Long, String>>) {
+    suspend fun recordObservedSyncHeads(ownerId: String, heads: Map<String, Pair<Long, String>>, syncVaultId: String? = null) {
         validateOwner(ownerId)
         database.withTransaction {
             heads.forEach { (deviceId, head) ->
                 require(deviceId.matches(Regex("[a-zA-Z0-9_-]{8,128}"))) { "Invalid sync device id" }
-                dao.putSyncState(SyncStateEntity("$ownerId:syncHead:$deviceId:sequence", head.first.toString()))
-                dao.putSyncState(SyncStateEntity("$ownerId:syncHead:$deviceId:batchId", head.second))
+                val sequenceKey = scopedSyncStateKey("syncHead_${deviceId}_sequence", syncVaultId)
+                val batchKey = scopedSyncStateKey("syncHead_${deviceId}_batchId", syncVaultId)
+                dao.putSyncState(SyncStateEntity("$ownerId:$sequenceKey", head.first.toString()))
+                dao.putSyncState(SyncStateEntity("$ownerId:$batchKey", head.second))
             }
         }
     }
@@ -558,9 +631,12 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         mutations: List<LocalMutationEntity>,
         lamport: Long,
         batchId: String,
+        deviceId: String,
+        syncVaultId: String? = null,
         nowMillis: Long = System.currentTimeMillis(),
     ) {
         validateOwner(ownerId)
+        require(deviceId.matches(Regex("[a-zA-Z0-9_-]{8,128}"))) { "Invalid sync device id" }
         require(lamport > 0L) { "Invalid lamport clock" }
         database.withTransaction {
             mutations.forEach { mutation ->
@@ -568,8 +644,9 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                 dao.insertProcessedMutation(SyncProcessedMutationEntity(mutation.mutationId, ownerId, nowMillis))
                 dao.acknowledgeMutation(mutation.mutationId)
             }
-            putSyncStateLocked(ownerId, "lastLamport", lamport.toString())
-            putSyncStateLocked(ownerId, "parentBatchId", batchId)
+            putSyncStateLocked(ownerId, scopedSyncStateKey("lastLamport", syncVaultId), lamport.toString())
+            putSyncStateLocked(ownerId, scopedSyncStateKey("parentBatchId", syncVaultId), batchId)
+            putSyncStateLocked(ownerId, scopedSyncStateKey("parentDeviceId", syncVaultId), deviceId)
         }
     }
 
@@ -577,6 +654,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         ownerId: String,
         mutations: List<LocalMutationEntity>,
         lamportHighWater: Long,
+        syncVaultId: String? = null,
         nowMillis: Long = System.currentTimeMillis(),
     ): LocalMutationApplyResult {
         validateOwner(ownerId)
@@ -593,6 +671,16 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
             }
         }
         return database.withTransaction {
+            val importsProfileLineage = mutations.any {
+                it.operation == LocalMutationOperations.UPSERT &&
+                    it.collection == LocalFinanceCollections.PROFILE &&
+                    it.documentId == ownerId &&
+                    it.baseRevision == 0L &&
+                    it.payloadJson != null
+            }
+            if (importsProfileLineage) {
+                discardUnpublishedSystemGeneratedProfileLocked(ownerId)
+            }
             var applied = 0
             var skipped = 0
             var conflicted = 0
@@ -641,9 +729,10 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                 }
                 index = end
             }
-            val currentLamport = dao.syncState("$ownerId:lastLamport")?.value?.toLongOrNull() ?: 0L
+            val lamportKey = scopedSyncStateKey("lastLamport", syncVaultId)
+            val currentLamport = dao.syncState("$ownerId:$lamportKey")?.value?.toLongOrNull() ?: 0L
             if (lamportHighWater > currentLamport) {
-                putSyncStateLocked(ownerId, "lastLamport", lamportHighWater.toString())
+                putSyncStateLocked(ownerId, lamportKey, lamportHighWater.toString())
             }
             LocalMutationApplyResult(applied, skipped, conflicted)
         }
@@ -800,6 +889,12 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
                 detectedAtMillis = nowMillis,
             )
         )
+    }
+
+    private fun scopedSyncStateKey(key: String, syncVaultId: String?): String {
+        if (syncVaultId == null) return key
+        require(syncVaultId.matches(Regex("sync_[a-f0-9]{32}"))) { "Invalid sync vault id" }
+        return key + "_vault_" + syncVaultId.removePrefix("sync_")
     }
 
     private suspend fun putSyncStateLocked(ownerId: String, key: String, value: String) {

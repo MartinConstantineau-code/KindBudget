@@ -215,6 +215,50 @@ class LocalFinanceStoreTest {
     assertEquals(null, identities.currentAccount()?.linkedCloudUserId)
   }
 
+
+  @Test
+  fun `unpublished system generated profile can be discarded for vault join`() = runTest {
+    val payload = LocalFinanceSerialization.encodeProfile(UserProfile(
+      id = OWNER,
+      userId = OWNER,
+      displayName = "Friend",
+      createdAt = timestamp(1_000L),
+      updatedAt = timestamp(1_000L),
+    ))
+    store.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.PROFILE, OWNER, payload)), nowMillis = 1_000L)
+
+    assertTrue(store.discardUnpublishedSystemGeneratedProfile(OWNER))
+
+    assertTrue(store.observeDocuments(OWNER, LocalFinanceCollections.PROFILE).first().isEmpty())
+    assertEquals(0L, store.observePendingMutationCount(OWNER).first())
+  }
+
+  @Test
+  fun `user edited profile is never silently discarded for vault join`() = runTest {
+    val payload = LocalFinanceSerialization.encodeProfile(UserProfile(
+      id = OWNER,
+      userId = OWNER,
+      displayName = "Friend",
+      createdAt = timestamp(1_000L),
+      updatedAt = timestamp(1_000L),
+    ))
+    store.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.PROFILE, OWNER, payload)), nowMillis = 1_000L)
+    val edited = LocalFinanceSerialization.encodeProfile(UserProfile(
+      id = OWNER,
+      userId = OWNER,
+      displayName = "Friend",
+      monthlyIncome = 3200.0,
+      createdAt = timestamp(1_000L),
+      updatedAt = timestamp(2_000L),
+    ))
+    store.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.PROFILE, OWNER, edited)), nowMillis = 2_000L)
+
+    assertFalse(store.discardUnpublishedSystemGeneratedProfile(OWNER))
+
+    assertEquals(1, store.observeDocuments(OWNER, LocalFinanceCollections.PROFILE).first().size)
+    assertEquals(2L, store.observePendingMutationCount(OWNER).first())
+  }
+
   @Test
   fun `invalid owner and oversized payloads are rejected`() = runTest {
     var ownerRejected = false

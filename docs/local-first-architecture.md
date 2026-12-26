@@ -35,7 +35,7 @@ financial-safety rules in `docs/personal-reliability-phase-6.md` or the Canada p
   received operation IDs.
 - `sync_conflicts`: conflict evidence preserved for user review instead of silent
   last-write-wins resolution.
-- `sync_state`: per-owner sync clock, parent batch and observed device-head state.
+- `sync_state`: per-owner, per-vault sync clock, parent batch and observed device-head state.
 
 The same-transaction document+outbox rule is the core invariant: a crash may lose an
 in-flight UI action, but it must not create a committed local write that future cloud sync
@@ -70,7 +70,10 @@ Publishing drains `local_mutations` in creation order, chunks them without split
 atomic transaction group, writes the immutable batch before the per-device head, uses a
 deterministic batch ID derived from device/Lamport clock/parent/mutation IDs, and acknowledges outbox rows
 only after the head write. A new publish extends the visible provider head when one exists, even if a previous
-local acknowledgement was interrupted. If a head write fails before becoming visible, the unreferenced batch may
+local acknowledgement was interrupted. Interrupted-chain recovery may reuse a local parent only when that parent
+was written by the same device identity; a genuinely new device identity starts its own root chain rather than
+linking through another device's batches. A manual sync cycle drains the mutation queue present when it starts,
+across as many bounded batches as necessary. If a head write fails before becoming visible, the unreferenced batch may
 remain as object garbage; retrying the unchanged outbox and unchanged sync clock reuses the same batch plaintext
 and object ID rather than duplicating financial operations. If the head did become visible but acknowledgement
 failed, retry extends that visible chain with the same idempotent operation IDs and receivers skip duplicates
@@ -111,19 +114,30 @@ Remote application is conflict-preserving rather than last-write-wins:
 This is a foundation, not production sync. Vault-boundary owner linking is implemented and
 cross-owner convergence/conflict tests pass. A Google Drive object-storage adapter now implements
 resumable encrypted-object uploads, paging, checksum validation, duplicate fail-closed behavior,
-token invalidation/retry and Play-services OAuth authorization plumbing, but it is not wired to a
-user-facing pairing screen or background worker and has not yet run against a real Google account.
-Device registration/signing, revocation, conflict-resolution UI, snapshot/compaction and
-multi-batch atomic transaction groups remain absent. The reference filesystem transport's
-conditional writes are process-local test semantics, and Google Drive provides no documented
+token invalidation/retry and Play-services OAuth authorization plumbing. A local-owner pairing
+screen now distinguishes explicit vault creation from joining, binds the selected Google account,
+stores the vault key only in Android-Keystore-wrapped device configuration, and exposes manual
+synchronization. The random sync device identity is stable for the app installation and intentionally
+survives unpairing, because unpairing is not remote revocation and the local mutation lineage belongs
+to the same device. Sync clocks, parent batches and observed head checkpoints are scoped by vault-owner
+identity, so reusing that stable device identity in an independent vault cannot overwrite another vault's
+rollback/fork evidence. When a joining device first imports a remote profile lineage, one narrow bootstrap
+case is resolved atomically: an untouched, unpublished, exactly default system-generated local profile
+is superseded so the existing budget settings can import. Any user edit, additional local document or
+previously published local lineage remains conflict-preserving rather than being overwritten. It has not
+yet run against a real Google account, automatic background sync is
+not enabled, and device registration/signing, revocation, conflict-resolution UI,
+snapshot/compaction, vault migration/reset republishing and multi-batch atomic transaction
+groups remain absent. The reference
+filesystem transport's conditional writes are process-local test semantics, and Google Drive provides no documented
 create-if-absent or compare-and-swap guarantee for this design. The shared vault key authenticates
-ciphertext but does not
-yet attribute individual writes to a device signature. A fresh device that has never observed
+ciphertext but does
+not yet attribute individual writes to a device signature. A fresh device that has never observed
 a head cannot detect that the provider already rolled that head back. A backup restored into
 an existing synchronization lineage is a new fork when that lineage has advanced after the
 backup; revision numbers are preserved for fresh-vault convergence, not as proof of missing
-intervening history. Financial records remain
-non-collaborative: concurrent revision forks require review rather than automatic merging.
+intervening history. Financial records
+remain non-collaborative: concurrent revision forks require review rather than automatic merging.
 Wall-clock timestamps in synchronized document metadata are monotonic compatibility values,
 not causal ordering proof; Lamport clocks carry sync ordering. Schema v1 mutation rows created
 before base-payload hashes existed are backfilled from intact local mutation chains during the
