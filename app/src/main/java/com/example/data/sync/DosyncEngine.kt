@@ -493,11 +493,12 @@ internal class DosyncEngine(
         lamport: Long,
         atomicGroup: DosyncAtomicGroup? = null,
     ): DosyncBatch {
+        val epoch = epochFor(mutations)
         val batchId = batchIdFor(mutations, parent, lamport, atomicGroup)
         return DosyncBatch(
             batchId = batchId,
             deviceId = deviceId,
-            epoch = DOSYNC_EPOCH,
+            epoch = epoch,
             lamport = lamport,
             parents = listOfNotNull(parent),
             createdAtMillis = mutations.maxOf { it.createdAtMillis },
@@ -505,6 +506,9 @@ internal class DosyncEngine(
             atomicGroup = atomicGroup,
         )
     }
+
+    private fun epochFor(mutations: List<LocalMutationEntity>): Long =
+        if (mutations.any { it.resolutionOfMutationId.isNotEmpty() }) DOSYNC_RESOLUTION_EPOCH else DOSYNC_EPOCH
 
     private fun batchIdFor(
         mutations: List<LocalMutationEntity>,
@@ -515,7 +519,7 @@ internal class DosyncEngine(
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(deviceId.toByteArray(Charsets.UTF_8))
         digest.update(0)
-        digest.update(DOSYNC_EPOCH.toString().toByteArray(Charsets.US_ASCII))
+        digest.update(epochFor(mutations).toString().toByteArray(Charsets.US_ASCII))
         digest.update(0)
         digest.update(lamport.toString().toByteArray(Charsets.US_ASCII))
         digest.update(0)

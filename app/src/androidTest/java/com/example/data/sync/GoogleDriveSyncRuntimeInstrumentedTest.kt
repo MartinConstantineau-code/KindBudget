@@ -257,7 +257,7 @@ class GoogleDriveSyncRuntimeInstrumentedTest {
                     wrappingKeyAlias = "kindbudget-drive-sync-runtime-wrap-test-$name",
                 )
             )
-            .addMigrations(LocalFinanceDatabase.MIGRATION_1_2, LocalFinanceDatabase.MIGRATION_2_3)
+            .addMigrations(LocalFinanceDatabase.MIGRATION_1_2, LocalFinanceDatabase.MIGRATION_2_3, LocalFinanceDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 

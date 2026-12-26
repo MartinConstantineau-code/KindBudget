@@ -8,6 +8,7 @@ import com.example.data.local.LocalDocumentWrite
 import com.example.data.local.LocalFinanceCollections
 import com.example.data.local.LocalFinanceDatabase
 import com.example.data.local.LocalFinanceStore
+import com.example.data.local.SyncConflictResolution
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -129,6 +130,350 @@ class DosyncEngineTest {
     assertEquals("B local edit", JSONObject(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single().payloadJson).getString("name"))
     assertEquals(1L, storeA.observeSyncConflictCount(OWNER).first())
     assertEquals(1L, storeB.observeSyncConflictCount(OWNER).first())
+  }
+
+  @Test
+  fun `keeping the local conflict version republishes an exact resolution and converges devices`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("A local edit"))), nowMillis = 2000L)
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("B local edit"))), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+    engineB.pull(OWNER)
+
+    val conflict = storeB.observeSyncConflicts(OWNER).first().single()
+    assertTrue(storeB.resolveSyncConflict(
+      OWNER,
+      conflict.collection,
+      conflict.documentId,
+      conflict.mutationId,
+      SyncConflictResolution.KEEP_LOCAL,
+      nowMillis = 3000L,
+    ))
+
+    assertEquals(0L, storeB.observeSyncConflictCount(OWNER).first())
+    val resolution = storeB.pendingMutations(OWNER, 10).single()
+    assertEquals(conflict.mutationId, resolution.resolutionOfMutationId)
+    assertEquals(conflict.remoteResultRevision, resolution.baseRevision)
+    assertEquals(conflict.remoteResultRevision + 1L, resolution.resultRevision)
+    assertEquals(2L, resolution.resolutionLocalRevision)
+    assertTrue(resolution.resolutionLocalPayloadHash.length == 64)
+
+    val resolutionPublish = engineB.publish(OWNER)
+    assertNotNull(resolutionPublish)
+    val resolutionBatch = DosyncCodec.decodeBatch(DosyncCrypto.decrypt(
+      File(root, DosyncEngine.batchPath(resolutionPublish!!.batchId)).readBytes(),
+      key,
+    ))
+    assertEquals(DOSYNC_RESOLUTION_EPOCH, resolutionBatch.epoch)
+    val pullA = engineA.pull(OWNER)
+
+    assertEquals(1, pullA.applied)
+    assertEquals(0L, storeA.observeSyncConflictCount(OWNER).first())
+    val documentA = storeA.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single()
+    val documentB = storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single()
+    assertEquals("B local edit", JSONObject(documentA.payloadJson).getString("name"))
+    assertEquals(documentA.payloadJson, documentB.payloadJson)
+    assertEquals(3L, documentA.revision)
+    assertEquals(3L, documentB.revision)
+  }
+
+  @Test
+  fun `keeping the remote conflict version still publishes explicit convergence`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("A remote edit"))), nowMillis = 2000L)
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("B local edit"))), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+    engineB.pull(OWNER)
+
+    val conflict = storeB.observeSyncConflicts(OWNER).first().single()
+    assertTrue(storeB.resolveSyncConflict(
+      OWNER,
+      conflict.collection,
+      conflict.documentId,
+      conflict.mutationId,
+      SyncConflictResolution.KEEP_REMOTE,
+      nowMillis = 3000L,
+    ))
+    assertEquals("A remote edit", JSONObject(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single().payloadJson).getString("name"))
+
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+
+    assertEquals(0L, storeA.observeSyncConflictCount(OWNER).first())
+    val documentA = storeA.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single()
+    assertEquals("A remote edit", JSONObject(documentA.payloadJson).getString("name"))
+    assertEquals(3L, documentA.revision)
+  }
+
+  @Test
+  fun `conflict resolution preserves the remote transaction as one atomic unit`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(
+      OWNER,
+      listOf(
+        LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("one")),
+        LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget2", payload("two")),
+      ),
+      nowMillis = 1000L,
+    )
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    storeA.upsert(
+      OWNER,
+      listOf(
+        LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("remote one")),
+        LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget2", payload("remote two")),
+      ),
+      nowMillis = 2000L,
+    )
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget2", payload("local fork"))), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+    engineB.pull(OWNER)
+
+    assertEquals(2L, storeB.observeSyncConflictCount(OWNER).first())
+    val conflict = storeB.observeSyncConflicts(OWNER).first().first { it.documentId == "budget1" }
+    assertTrue(storeB.resolveSyncConflict(
+      OWNER,
+      conflict.collection,
+      conflict.documentId,
+      conflict.mutationId,
+      SyncConflictResolution.KEEP_REMOTE,
+      nowMillis = 3000L,
+    ))
+
+    assertEquals(0L, storeB.observeSyncConflictCount(OWNER).first())
+    val resolutions = storeB.pendingMutations(OWNER, 10)
+    assertEquals(2, resolutions.size)
+    assertEquals(1, resolutions.map { it.transactionId }.distinct().size)
+    assertEquals(setOf("budget1", "budget2"), resolutions.map { it.documentId }.toSet())
+    assertTrue(resolutions.all { it.resolutionOfMutationId.isNotEmpty() })
+
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+
+    val documents = storeA.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().associateBy { it.documentId }
+    assertEquals("remote one", JSONObject(documents.getValue("budget1").payloadJson).getString("name"))
+    assertEquals("remote two", JSONObject(documents.getValue("budget2").payloadJson).getString("name"))
+    assertEquals(0L, storeA.observeSyncConflictCount(OWNER).first())
+  }
+
+  @Test
+  fun `resolution coalesces repeated remote writes to one final document state`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("shared"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    storeA.upsert(
+      OWNER,
+      listOf(
+        LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("remote intermediate")),
+        LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("remote final")),
+      ),
+      nowMillis = 2000L,
+    )
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("local fork"))), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    engineB.publish(OWNER)
+    engineB.pull(OWNER)
+
+    assertEquals(2L, storeB.observeSyncConflictCount(OWNER).first())
+    val conflict = storeB.observeSyncConflicts(OWNER).first().maxByOrNull { it.remoteResultRevision }!!
+    assertTrue(storeB.resolveSyncConflict(
+      OWNER,
+      conflict.collection,
+      conflict.documentId,
+      conflict.mutationId,
+      SyncConflictResolution.KEEP_REMOTE,
+      nowMillis = 3000L,
+    ))
+
+    val resolutions = storeB.pendingMutations(OWNER, 10)
+    assertEquals(1, resolutions.size)
+    assertEquals("remote final", JSONObject(resolutions.single().payloadJson!!).getString("name"))
+    assertEquals(0L, storeB.observeSyncConflictCount(OWNER).first())
+  }
+
+  @Test
+  fun `resolving one transaction preserves independent unreviewed conflict evidence`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("shared"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("local fork"))), nowMillis = 2000L)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("remote first"))), nowMillis = 2000L)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("remote second"))), nowMillis = 3000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+
+    assertEquals(2L, storeB.observeSyncConflictCount(OWNER).first())
+    val firstConflict = storeB.observeSyncConflicts(OWNER).first().minByOrNull { it.remoteResultRevision }!!
+    assertTrue(storeB.resolveSyncConflict(
+      OWNER,
+      firstConflict.collection,
+      firstConflict.documentId,
+      firstConflict.mutationId,
+      SyncConflictResolution.KEEP_REMOTE,
+      nowMillis = 4000L,
+    ))
+
+    assertEquals(1L, storeB.observeSyncConflictCount(OWNER).first())
+    assertEquals("remote second", JSONObject(storeB.observeSyncConflicts(OWNER).first().single().remotePayloadJson!!).getString("name"))
+  }
+
+  @Test
+  fun `resolution does not overwrite a third unreviewed state`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val storeC = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineC = DosyncEngine(storeC, transport, key, "device-c-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("shared"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    engineC.pull(OWNER)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("A edit"))), nowMillis = 2000L)
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("B edit"))), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    engineB.publish(OWNER)
+    engineB.pull(OWNER)
+    engineC.pull(OWNER)
+
+    storeC.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("C later edit"))), nowMillis = 3000L)
+    val conflict = storeB.observeSyncConflicts(OWNER).first().single()
+    assertTrue(storeB.resolveSyncConflict(
+      OWNER,
+      conflict.collection,
+      conflict.documentId,
+      conflict.mutationId,
+      SyncConflictResolution.KEEP_REMOTE,
+      nowMillis = 3000L,
+    ))
+    engineB.publish(OWNER)
+
+    engineC.pull(OWNER)
+
+    val documentC = storeC.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single()
+    assertEquals("C later edit", JSONObject(documentC.payloadJson).getString("name"))
+    assertTrue(storeC.observeSyncConflictCount(OWNER).first() > 0L)
+  }
+
+  @Test
+  fun `keeping a remote delete resolution converges tombstones`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.RECURRING_RULES, "rule1", payload("shared rule"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    storeA.delete(OWNER, listOf(LocalDocumentDelete(LocalFinanceCollections.RECURRING_RULES, "rule1")), nowMillis = 2000L)
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.RECURRING_RULES, "rule1", payload("local edit"))), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+    engineB.pull(OWNER)
+
+    val conflict = storeB.observeSyncConflicts(OWNER).first().single()
+    assertTrue(storeB.resolveSyncConflict(
+      OWNER,
+      conflict.collection,
+      conflict.documentId,
+      conflict.mutationId,
+      SyncConflictResolution.KEEP_REMOTE,
+      nowMillis = 3000L,
+    ))
+    assertTrue(storeB.observeDocuments(OWNER, LocalFinanceCollections.RECURRING_RULES).first().isEmpty())
+
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+
+    assertTrue(storeA.observeDocuments(OWNER, LocalFinanceCollections.RECURRING_RULES).first().isEmpty())
+    assertEquals(0L, storeA.observeSyncConflictCount(OWNER).first())
+  }
+
+  @Test
+  fun `keeping a local delete resolution clears the opposite delete conflict evidence`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.RECURRING_RULES, "rule1", payload("shared rule"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.RECURRING_RULES, "rule1", payload("remote edit"))), nowMillis = 2000L)
+    storeB.delete(OWNER, listOf(LocalDocumentDelete(LocalFinanceCollections.RECURRING_RULES, "rule1")), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+    engineB.pull(OWNER)
+
+    val conflict = storeB.observeSyncConflicts(OWNER).first().single()
+    assertTrue(storeB.resolveSyncConflict(
+      OWNER,
+      conflict.collection,
+      conflict.documentId,
+      conflict.mutationId,
+      SyncConflictResolution.KEEP_LOCAL,
+      nowMillis = 3000L,
+    ))
+
+    engineB.publish(OWNER)
+    engineA.pull(OWNER)
+
+    assertTrue(storeA.observeDocuments(OWNER, LocalFinanceCollections.RECURRING_RULES).first().isEmpty())
+    assertEquals(0L, storeA.observeSyncConflictCount(OWNER).first())
   }
 
   @Test
