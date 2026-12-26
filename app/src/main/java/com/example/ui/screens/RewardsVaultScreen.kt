@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import com.example.ui.components.parseCanadianAmountCents
+import com.example.ui.components.formatCurrency
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -573,7 +574,7 @@ fun RewardsVaultScreen(
                     val nudgeLabel = if (profile.gentleRemindersEnabled) "Nudges on" else "Nudges off"
                     CollapsibleSettingsSection(
                         title = "Budget, Nudges & Widget",
-                        subtitle = "$${profile.monthlyIncomeCents.toInt()}/mo • ${profile.defaultCoolingHours}h pause • $nudgeLabel",
+                        subtitle = "${formatCurrency(profile.monthlyIncomeCents, false)}/mo • ${profile.defaultCoolingHours}h pause • $nudgeLabel",
                         icon = Icons.Rounded.Tune,
                         expanded = expandedSection == "budget",
                         onToggle = {

@@ -63,6 +63,7 @@ import com.example.data.KindBudgetCoreRepository
 import com.example.data.MoodTag
 import com.example.data.ParsedInteracEntry
 import com.example.data.PaydayCadence
+import com.example.finance.CanadianLocale
 import com.example.data.RecurringCadence
 import com.example.data.RecurringRule
 import com.example.data.RecurringRuleStore
@@ -894,7 +895,7 @@ class KindBudgetViewModel(
                         accountId = null // Balance already reconciled to exact figure
                     )
                 } else {
-                    emitToast("Matched ${account.name} to $${"%.2f".format(actualBalanceCents / 100.0)}.")
+                    emitToast("Matched ${account.name} to ${CanadianLocale.formatCurrency(actualBalanceCents)}.")
                 }
             } catch (e: CancellationException) {
                 throw e

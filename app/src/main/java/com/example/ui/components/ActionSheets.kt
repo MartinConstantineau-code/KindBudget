@@ -263,15 +263,15 @@ fun QuickSpendLogSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        "÷2 Split" to (parsedAmount / 2.0),
-                        "+10%" to (parsedAmount * 1.10),
-                        "+15% Tip" to (parsedAmount * 1.15),
-                        "+20%" to (parsedAmount * 1.20)
+                        "÷2 Split" to scaledAmountCents(parsedAmount, 1L, 2L),
+                        "+10%" to scaledAmountCents(parsedAmount, 110L, 100L),
+                        "+15% Tip" to scaledAmountCents(parsedAmount, 115L, 100L),
+                        "+20%" to scaledAmountCents(parsedAmount, 120L, 100L)
                     ).forEach { (label, result) ->
                         FilterChip(
                             selected = false,
                             onClick = {
-                                amountText = String.format(Locale.US, "%.2f", result)
+                                if (result != null) amountText = amountInputString(result)
                             },
                             label = { Text(label, maxLines = 1, softWrap = false) },
                             modifier = Modifier.heightIn(min = 48.dp)

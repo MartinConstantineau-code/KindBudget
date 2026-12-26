@@ -39,7 +39,7 @@ fun evaluateAmountExpressionCents(raw: String, locale: Locale = CanadianLocale.c
 
     // Fast path for a plain decimal number
     runCatching { BigDecimal(cleaned) }.getOrNull()?.let { plain ->
-        return exactInputCents(plain)
+        return exactPlainInputCents(plain)
     }
 
     // Only allow digits, decimal point, and +, -, *, /
@@ -99,7 +99,7 @@ fun evaluateAmountExpressionCents(raw: String, locale: Locale = CanadianLocale.c
         }
         i += 2
     }
-    return exactInputCents(total)
+    return roundedExpressionCents(total)
 }
 
 /** Locale-aware amount field without arithmetic. */
@@ -117,9 +117,26 @@ fun isMathExpression(raw: String): Boolean {
     return trimmed.drop(1).any { it in "+-*/xX×÷" }
 }
 
-private fun exactInputCents(value: BigDecimal): Long? = runCatching {
+private fun exactPlainInputCents(value: BigDecimal): Long? = runCatching {
+    value.movePointRight(2).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
+}.getOrNull()
+
+private fun roundedExpressionCents(value: BigDecimal): Long? = runCatching {
     value.setScale(2, RoundingMode.HALF_UP).movePointRight(2).longValueExact()
 }.getOrNull()
+
+
+/** Scales exact cents by an exact rational UI helper ratio, rounding only the final half-cent half-up. */
+internal fun scaledAmountCents(amountCents: Long, numerator: Long, denominator: Long): Long? = runCatching {
+    require(denominator > 0L)
+    BigDecimal.valueOf(amountCents)
+        .multiply(BigDecimal.valueOf(numerator))
+        .divide(BigDecimal.valueOf(denominator), 0, RoundingMode.HALF_UP)
+        .longValueExact()
+}.getOrNull()
+
+/** Decimal input representation of exact cents; parsing converts back once at the input boundary. */
+fun amountInputString(amountCents: Long): String = BigDecimal.valueOf(amountCents, 2).toPlainString()
 
 fun formatExpressionPreview(valueCents: Long): String {
     return "= " + CanadianLocale.formatCurrency(valueCents)

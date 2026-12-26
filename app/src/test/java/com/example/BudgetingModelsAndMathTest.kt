@@ -19,6 +19,7 @@ import com.example.data.currentCalendarMonthKey
 import com.example.ui.components.BudgetLimitTier
 import com.example.ui.components.computeBudgetLimitCues
 import com.example.ui.components.evaluateAmountExpressionCents
+import com.example.ui.components.scaledAmountCents
 import com.example.ui.components.evaluateBudgetLimitCue
 import com.example.ui.components.formatCountdown
 import com.example.ui.components.formatCurrency
@@ -286,6 +287,15 @@ class BudgetingModelsAndMathTest {
     // ---- AmountMathUtils ----
 
     @Test
+    fun amountMathUtils_quickHelpersScaleExactCents() {
+        assertEquals(1_125L, scaledAmountCents(2_250L, 1L, 2L))
+        assertEquals(51L, scaledAmountCents(101L, 1L, 2L))
+        assertEquals(2_475L, scaledAmountCents(2_250L, 110L, 100L))
+        assertEquals(2_588L, scaledAmountCents(2_250L, 115L, 100L))
+        assertEquals(2_700L, scaledAmountCents(2_250L, 120L, 100L))
+    }
+
+    @Test
     fun amountMathUtils_evaluatesExpressionsPrecedenceAndEdgeCases() {
         assertEquals(1_675L, evaluateAmountExpressionCents("12.50 + 4.25")!!)
         assertEquals(2_250L, evaluateAmountExpressionCents("$45 / 2")!!)
@@ -299,7 +309,7 @@ class BudgetingModelsAndMathTest {
         // Unary minus
         assertEquals(750L, evaluateAmountExpressionCents("-2.5 + 10")!!)
         // Plain number fast path
-        assertEquals(4_299L, evaluateAmountExpressionCents("42.994")!!)
+        assertNull(evaluateAmountExpressionCents("42.994"))
 
         // Invalid & divide-by-zero inputs return null
         assertNull(evaluateAmountExpressionCents(""))

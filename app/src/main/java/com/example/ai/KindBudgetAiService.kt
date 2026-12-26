@@ -1127,7 +1127,7 @@ class KindBudgetAiService {
             RegexOption.IGNORE_CASE
         )
         private val LOCAL_MONEY_REGEX = Regex(
-            "(?i)(?:\\$|cad\\s*\\$?|ca\\$)\\s*([0-9]+(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?)|\\b([0-9]+\\.[0-9]{1,2})\\b"
+            "(?i)(?:\\$|cad\\s*\\$?|ca\\$)\\s*([0-9]+(?:,[0-9]{3})*(?:\\.[0-9]+)?)|\\b([0-9]+\\.[0-9]+)\\b"
         )
         private val LABELED_RECEIPT_TOTAL_REGEX = Regex(
             "(?im)^\\s*(?:grand\\s+total|total(?:\\s+(?:paid|purchase|amount))?|amount\\s+due|balance\\s+due)\\D{0,24}(?:\\$\\s*)?(\\d+\\.\\d{2})\\s*$"
@@ -1205,7 +1205,7 @@ class KindBudgetAiService {
             for (segment in segments) {
                 val match = LOCAL_MONEY_REGEX.find(segment) ?: continue
                 val amountText = match.groupValues[1].ifBlank { match.groupValues[2] }.replace(",", "")
-                val amountCents = parseCoachAmount(amountText) ?: continue
+                val amountCents = parseCoachAmount(amountText)?.takeIf { it <= 10_000_000L } ?: continue
                 val before = segment.substring(0, match.range.first)
                 val after = segment.substring(match.range.last + 1)
                 val title = cleanLocalItemTitle(after).ifBlank { cleanLocalItemTitle(before) }

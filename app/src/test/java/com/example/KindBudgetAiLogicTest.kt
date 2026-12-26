@@ -318,6 +318,12 @@ class KindBudgetAiLogicTest {
     }
 
     @Test
+    fun localBrainDumpParser_preservesOnDeviceAmountBounds() {
+        assertTrue(KindBudgetAiService.parseBrainDumpLocally("house $100001", listOf("Home")) == null)
+        assertTrue(KindBudgetAiService.parseBrainDumpLocally("coffee $6.505", listOf("Dining")) == null)
+    }
+
+    @Test
     fun localBrainDumpParser_extractsSpokenCleanupShapeOnDevice() {
         val cleaned = KindBudgetAiService.cleanSpokenSpendTranscript("um spent 6 50 on iced matcha")
         val parsed = KindBudgetAiService.parseBrainDumpLocally(cleaned, listOf("Dining"))
