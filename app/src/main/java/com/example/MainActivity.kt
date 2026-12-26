@@ -978,7 +978,7 @@ private fun KindBudgetAuthenticatedShell(
                         )
                     } else if (showFinanceBackup) {
                         com.example.ui.screens.FinanceBackupScreen(currentUserId, onBack = { showFinanceBackup = false },
-                            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding())
+                            modifier = Modifier.fillMaxSize())
                     } else if (showForecast) {
                         PersonalForecastScreen(
                             state = current,
