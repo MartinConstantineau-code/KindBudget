@@ -190,7 +190,21 @@ abstract class LocalFinanceDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `local_mutations` ADD COLUMN `basePayloadHash` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `local_mutations` ADD COLUMN `transactionId` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `local_mutations` ADD COLUMN `resultRevision` INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("UPDATE `local_mutations` SET `resultRevision` = `baseRevision` + 1")
+                db.execSQL("""
+                    UPDATE `local_mutations` SET `resultRevision` = COALESCE(
+                      (SELECT `next`.`baseRevision` FROM `local_mutations` AS `next`
+                       WHERE `next`.`ownerId` = `local_mutations`.`ownerId`
+                         AND `next`.`collection` = `local_mutations`.`collection`
+                         AND `next`.`documentId` = `local_mutations`.`documentId`
+                         AND `next`.`rowid` > `local_mutations`.`rowid`
+                       ORDER BY `next`.`rowid` ASC LIMIT 1),
+                      (SELECT `doc`.`revision` FROM `local_documents` AS `doc`
+                       WHERE `doc`.`ownerId` = `local_mutations`.`ownerId`
+                         AND `doc`.`collection` = `local_mutations`.`collection`
+                         AND `doc`.`documentId` = `local_mutations`.`documentId`),
+                      `baseRevision` + 1
+                    )
+                """.trimIndent())
                 db.execSQL("CREATE TABLE IF NOT EXISTS `sync_processed_mutations` (`mutationId` TEXT NOT NULL, `ownerId` TEXT NOT NULL, `appliedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`mutationId`))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_processed_mutations_ownerId` ON `sync_processed_mutations` (`ownerId`)")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `sync_conflicts` (`ownerId` TEXT NOT NULL, `collection` TEXT NOT NULL, `documentId` TEXT NOT NULL, `mutationId` TEXT NOT NULL, `operation` TEXT NOT NULL, `remotePayloadJson` TEXT, `baseRevision` INTEGER NOT NULL, `currentRevision` INTEGER, `reason` TEXT NOT NULL, `detectedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`ownerId`, `collection`, `documentId`, `mutationId`))")
