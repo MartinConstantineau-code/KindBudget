@@ -415,6 +415,93 @@ class DosyncEngineTest {
   }
 
   @Test
+  fun `concurrent edits stay conflicting across independent owner namespaces`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val ownerA = "local_" + "c".repeat(32)
+    val ownerB = "local_" + "d".repeat(32)
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-fork-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-fork-test")
+
+    fun budget(owner: String, name: String) = JSONObject()
+      .put("payloadVersion", 1)
+      .put("id", "budget1")
+      .put("userId", owner)
+      .put("name", name)
+
+    storeA.upsert(ownerA, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", budget(ownerA, "shared"))), nowMillis = 1000L)
+    engineA.publish(ownerA)
+    engineB.pull(ownerB)
+
+    val currentA = storeA.observeDocuments(ownerA, LocalFinanceCollections.BUDGETS).first().single().payloadJson
+    val currentB = storeB.observeDocuments(ownerB, LocalFinanceCollections.BUDGETS).first().single().payloadJson
+    storeA.upsert(ownerA, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", JSONObject(currentA).put("name", "A edit"))), nowMillis = 2000L)
+    storeB.upsert(ownerB, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", JSONObject(currentB).put("name", "B edit"))), nowMillis = 2000L)
+    engineA.publish(ownerA)
+    engineB.publish(ownerB)
+
+    val pullA = engineA.pull(ownerA)
+    val pullB = engineB.pull(ownerB)
+
+    assertEquals(1, pullA.conflicts)
+    assertEquals(1, pullB.conflicts)
+    assertEquals("A edit", JSONObject(storeA.observeDocuments(ownerA, LocalFinanceCollections.BUDGETS).first().single().payloadJson).getString("name"))
+    assertEquals("B edit", JSONObject(storeB.observeDocuments(ownerB, LocalFinanceCollections.BUDGETS).first().single().payloadJson).getString("name"))
+    assertEquals(1L, storeA.observeSyncConflictCount(ownerA).first())
+    assertEquals(1L, storeB.observeSyncConflictCount(ownerB).first())
+  }
+
+  @Test
+  fun `same vault links independent local owner namespaces`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val passphrase = "shared pairing passphrase".toCharArray()
+    val keyA = DosyncVaultBootstrap.createOrUnlockVaultKey(transport, passphrase)
+    val keyB = DosyncVaultBootstrap.createOrUnlockVaultKey(transport, passphrase)
+    assertTrue(keyA.contentEquals(keyB))
+    val ownerA = "local_" + "a".repeat(32)
+    val ownerB = "local_" + "b".repeat(32)
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, keyA, "device-a-owner-test")
+    val engineB = DosyncEngine(storeB, transport, keyB, "device-b-owner-test")
+    val profileA = JSONObject()
+      .put("payloadVersion", 1)
+      .put("id", ownerA)
+      .put("userId", ownerA)
+      .put("displayName", "A device")
+
+    storeA.upsert(ownerA, listOf(LocalDocumentWrite(LocalFinanceCollections.PROFILE, ownerA, profileA)), nowMillis = 1000L)
+    val published = engineA.publish(ownerA)
+
+    assertNotNull(published)
+    val batchBytes = File(root, DosyncEngine.batchPath(published!!.batchId)).readBytes()
+    val batch = DosyncCodec.decodeBatch(DosyncCrypto.decrypt(batchBytes, keyA))
+    val sharedOperation = batch.operations.single()
+    assertEquals(DosyncOwnerMapping.sharedOwnerId(keyA), sharedOperation.ownerId)
+    assertEquals(DosyncOwnerMapping.sharedOwnerId(keyA), sharedOperation.documentId)
+    assertFalse(sharedOperation.payloadJson!!.contains(ownerA))
+
+    val pullB = engineB.pull(ownerB)
+    assertEquals(1, pullB.applied)
+    val documentB = storeB.observeDocuments(ownerB, LocalFinanceCollections.PROFILE).first().single()
+    assertEquals(ownerB, documentB.documentId)
+    assertEquals(ownerB, JSONObject(documentB.payloadJson).getString("userId"))
+
+    val editB = JSONObject(documentB.payloadJson).put("displayName", "B edit")
+    storeB.upsert(ownerB, listOf(LocalDocumentWrite(LocalFinanceCollections.PROFILE, ownerB, editB)), nowMillis = 2000L)
+    engineB.publish(ownerB)
+    val pullA = engineA.pull(ownerA)
+
+    assertEquals(1, pullA.applied)
+    val documentA = storeA.observeDocuments(ownerA, LocalFinanceCollections.PROFILE).first().single()
+    assertEquals(ownerA, documentA.documentId)
+    assertEquals(ownerA, JSONObject(documentA.payloadJson).getString("userId"))
+    assertEquals("B edit", JSONObject(documentA.payloadJson).getString("displayName"))
+  }
+
+  @Test
   fun `large restore candidates are shrunk below the codec ceiling instead of stalling`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()
