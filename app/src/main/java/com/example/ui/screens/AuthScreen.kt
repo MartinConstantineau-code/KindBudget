@@ -65,7 +65,8 @@ fun AuthScreen(
     onUseDevice: () -> Unit,
     modifier: Modifier = Modifier,
     autoSignInEnabled: Boolean = true,
-    onCloudSignInStarted: () -> Unit = {}
+    onCloudSignInStarted: () -> Unit = {},
+    onCloudSignInAbandoned: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -265,10 +266,12 @@ fun AuthScreen(
                         onAuthError = { msg ->
                             isLoading = false
                             errorMessage = msg
+                            onCloudSignInAbandoned()
                         },
                         scope = scope,
                         onAuthCancelled = {
                             isLoading = false
+                            onCloudSignInAbandoned()
                         }
                     )
                 },

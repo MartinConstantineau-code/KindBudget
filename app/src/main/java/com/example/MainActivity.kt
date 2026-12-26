@@ -298,6 +298,7 @@ private fun KindBudgetRoot(
         mutableStateOf(localIdentityStore.isEntryEnabled() || !firebaseReady)
     }
     var localEntrySuppressed by rememberSaveable { mutableStateOf(false) }
+    var cloudSignInPreviousLocalEntry by remember { mutableStateOf<Boolean?>(null) }
     val currentLocalEntrySuppressed by rememberUpdatedState(localEntrySuppressed)
 
     DisposableEffect(firebaseReady) {
@@ -350,8 +351,12 @@ private fun KindBudgetRoot(
             hapticsEnabled = lastAppearance.hapticsEnabled ?: true
         ) {
             AuthScreen(
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onAuthSuccess = {
+                    cloudSignInPreviousLocalEntry = null
+                    currentUser = Firebase.auth.currentUser
+                },
                 onUseDevice = {
+                    cloudSignInPreviousLocalEntry = null
                     localIdentityStore.markEntryEnabled()
                     localEntryEnabled = true
                     localEntrySuppressed = false
@@ -359,8 +364,16 @@ private fun KindBudgetRoot(
                 },
                 autoSignInEnabled = !localEntrySuppressed,
                 onCloudSignInStarted = {
+                    cloudSignInPreviousLocalEntry = localIdentityStore.isEntryEnabled()
                     localIdentityStore.markEntryDisabled()
                     localEntryEnabled = false
+                },
+                onCloudSignInAbandoned = {
+                    cloudSignInPreviousLocalEntry?.let { wasEnabled ->
+                        if (wasEnabled) localIdentityStore.markEntryEnabled()
+                        localEntryEnabled = wasEnabled
+                    }
+                    cloudSignInPreviousLocalEntry = null
                 }
             )
         }
