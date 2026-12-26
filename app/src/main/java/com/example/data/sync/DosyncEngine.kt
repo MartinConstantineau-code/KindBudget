@@ -57,13 +57,13 @@ internal class DosyncEngine(
     suspend fun publish(ownerId: String): DosyncPublishResult? = publishMutex.withLock {
         withContext(Dispatchers.IO) {
         initializeVault()
-        val pending = store.pendingMutations(ownerId, LocalFinanceStore.MAX_TRANSACTION_WRITES + 1)
+        val pending = store.pendingMutations(ownerId, PUBLISH_MAX_OPERATIONS + 1)
         if (pending.isEmpty()) return@withContext null
         val currentHead = readOwnHead()
         val localLamport = store.syncStateValue(ownerId, "lastLamport")?.toLongOrNull() ?: 0L
         val parent = currentHead?.batchId ?: store.syncStateValue(ownerId, "parentBatchId")
         val lamport = maxOf(localLamport, currentHead?.lamport ?: 0L) + 1L
-        var end = pending.size
+        var end = minOf(pending.size, PUBLISH_MAX_OPERATIONS)
         var mutations: List<LocalMutationEntity>
         var batch: DosyncBatch
         var plaintext: ByteArray
@@ -245,6 +245,7 @@ internal class DosyncEngine(
         private const val PROTOCOL_PATH = "protocol.txt"
         private const val HEADS_PREFIX = "epochs/1/heads"
         private const val MAX_HEAD_BYTES = 64 * 1024
+        private const val PUBLISH_MAX_OPERATIONS = 500
         private const val PUBLISH_PLAINTEXT_BUDGET_BYTES = 12 * 1024 * 1024
 
         fun batchPath(batchId: String): String = "epochs/1/batches/$batchId.op"

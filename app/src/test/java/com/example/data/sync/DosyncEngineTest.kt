@@ -415,6 +415,28 @@ class DosyncEngineTest {
   }
 
   @Test
+  fun `oversized atomic group fails closed instead of publishing a partial reset`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+
+    storeA.transact(OWNER) { tx ->
+      repeat(501) { index ->
+        tx.upsertDocument(LocalFinanceCollections.BUDGETS, "bulk$index", payload("bulk $index"))
+      }
+    }
+
+    try {
+      engineA.publish(OWNER)
+      fail("oversized transaction group should fail closed")
+    } catch (_: IllegalArgumentException) {
+    }
+    assertEquals(501L, storeA.observePendingMutationCount(OWNER).first())
+    assertTrue(File(root, "epochs/1/batches").listFiles().orEmpty().isEmpty())
+  }
+
+  @Test
   fun `wrong vault passphrase fails closed`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     DosyncVaultBootstrap.createOrUnlockVaultKey(transport, "correct sync passphrase".toCharArray())

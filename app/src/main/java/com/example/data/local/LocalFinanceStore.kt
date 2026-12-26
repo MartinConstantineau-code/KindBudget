@@ -300,12 +300,6 @@ class LocalFinanceTransaction internal constructor(
     private val nowMillis: Long,
     private val transactionId: String,
 ) {
-    private var atomicMutationCount = 0
-
-    private fun claimAtomicMutationSlot() {
-        atomicMutationCount += 1
-        require(atomicMutationCount <= LocalFinanceStore.MAX_TRANSACTION_WRITES) { "Too many documents in one local transaction" }
-    }
     suspend fun listDocuments(collection: String): List<LocalDocumentEntity> {
         requireValidCollection(collection)
         return dao.listDocuments(ownerId, collection)
@@ -382,7 +376,6 @@ class LocalFinanceTransaction internal constructor(
             deleted = false,
         )
         dao.upsertDocument(document)
-        claimAtomicMutationSlot()
         dao.insertMutation(
             LocalMutationEntity(
                 mutationId = randomMutationId(),
@@ -414,7 +407,6 @@ class LocalFinanceTransaction internal constructor(
             deleted = true,
         )
         dao.upsertDocument(tombstone)
-        claimAtomicMutationSlot()
         dao.insertMutation(
             LocalMutationEntity(
                 mutationId = randomMutationId(),
@@ -480,7 +472,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
 
     suspend fun pendingMutations(ownerId: String, limit: Int = 100): List<LocalMutationEntity> {
         validateOwner(ownerId)
-        require(limit in 1..500) { "Mutation batch must be 1..500" }
+        require(limit in 1..501) { "Mutation batch must be 1..501" }
         return dao.pendingMutations(ownerId, limit)
     }
 

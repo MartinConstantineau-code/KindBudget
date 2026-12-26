@@ -66,7 +66,10 @@ local acknowledgement was interrupted. If a head write fails before becoming vis
 remain as object garbage; retrying the unchanged outbox and unchanged sync clock reuses the same batch plaintext
 and object ID rather than duplicating financial operations. If the head did become visible but acknowledgement
 failed, retry extends that visible chain with the same idempotent operation IDs and receivers skip duplicates
-exactly once.
+exactly once. A single atomic group may contain at most 500 operations in this v1 foundation;
+larger bulk/destructive local actions still commit locally, but publishing fails closed rather
+than sending a partial group. Multi-batch atomic groups or reset/snapshot operations are required
+before treating very large resets as synchronizable production actions.
 
 Pulling decrypts per-device heads, verifies that a head is stored under its declared device
 ID, follows each linear immutable parent chain, rejects cycles, missing batch objects,
@@ -97,7 +100,8 @@ Remote application is conflict-preserving rather than last-write-wins:
 
 This is a foundation, not production sync. It is not currently wired to a user-facing pairing
 screen, background worker, Google Drive/provider adapter, device registration/signing,
-revocation, conflict-resolution UI, snapshot/compaction or cross-device owner-linking flow.
+revocation, conflict-resolution UI, snapshot/compaction, multi-batch atomic transaction groups
+or cross-device owner-linking flow.
 The reference filesystem transport's conditional writes are process-local test semantics, not
 provider-enforced compare-and-swap. The shared vault key authenticates ciphertext but does not
 yet attribute individual writes to a device signature. A fresh device that has never observed

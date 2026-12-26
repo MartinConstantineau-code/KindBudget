@@ -105,7 +105,7 @@ class LocalFinanceStoreTest {
   }
 
   @Test
-  fun `more than one hundred atomic writes fail before commit`() = runTest {
+  fun `more than one hundred atomic writes can commit as one bulk operation`() = runTest {
     val result = runCatching {
       store.transact(OWNER) { tx ->
         repeat(LocalFinanceStore.MAX_TRANSACTION_WRITES + 1) { index ->
@@ -118,9 +118,9 @@ class LocalFinanceStoreTest {
       }
     }
 
-    assertTrue(result.isFailure)
-    assertTrue(store.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().isEmpty())
-    assertEquals(0L, store.observePendingMutationCount(OWNER).first())
+    assertTrue(result.isSuccess)
+    assertEquals(LocalFinanceStore.MAX_TRANSACTION_WRITES + 1, store.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().size)
+    assertEquals((LocalFinanceStore.MAX_TRANSACTION_WRITES + 1).toLong(), store.observePendingMutationCount(OWNER).first())
   }
 
   @Test
