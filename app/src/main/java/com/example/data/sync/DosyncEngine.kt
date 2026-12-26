@@ -53,25 +53,29 @@ internal class DosyncEngine(
     }
 
     private val publishMutex = Mutex()
+    private val sharedOwnerId = DosyncOwnerMapping.sharedOwnerId(vaultKey)
 
     suspend fun publish(ownerId: String): DosyncPublishResult? = publishMutex.withLock {
         withContext(Dispatchers.IO) {
         initializeVault()
         val pending = store.pendingMutations(ownerId, PUBLISH_MAX_OPERATIONS + 1)
         if (pending.isEmpty()) return@withContext null
+        val sharedPending = pending.map { DosyncOwnerMapping.mapMutation(it, ownerId, sharedOwnerId) }
         val currentHead = readOwnHead()
         val localLamport = store.syncStateValue(ownerId, "lastLamport")?.toLongOrNull() ?: 0L
         val parent = currentHead?.batchId ?: store.syncStateValue(ownerId, "parentBatchId")
         val lamport = maxOf(localLamport, currentHead?.lamport ?: 0L) + 1L
         var end = minOf(pending.size, PUBLISH_MAX_OPERATIONS)
         var mutations: List<LocalMutationEntity>
+        var sharedMutations: List<LocalMutationEntity>
         var batch: DosyncBatch
         var plaintext: ByteArray
         while (true) {
-            end = trimToCompleteTransactionGroups(pending, end)
+            end = trimToCompleteTransactionGroups(sharedPending, end)
             require(end > 0) { "Sync transaction group is too large for one operation batch" }
             mutations = pending.subList(0, end)
-            batch = buildBatch(mutations, parent, lamport)
+            sharedMutations = sharedPending.subList(0, end)
+            batch = buildBatch(sharedMutations, parent, lamport)
             if (DosyncCodec.serializedSizeUpperBound(batch) <= DosyncCodec.MAX_BATCH_JSON_CHARS) {
                 plaintext = DosyncCodec.encodeBatch(batch)
                 if (plaintext.size <= PUBLISH_PLAINTEXT_BUDGET_BYTES) break
@@ -123,9 +127,12 @@ internal class DosyncEngine(
         val result = if (orderedOperations.isEmpty()) {
             com.example.data.local.LocalMutationApplyResult(0, 0, 0)
         } else {
-            require(orderedOperations.all { it.ownerId == ownerId }) { "Sync batch owner mismatch" }
+            require(orderedOperations.all { it.ownerId == sharedOwnerId }) { "Sync batch owner mismatch" }
             val highWater = batches.maxOf { it.lamport }
-            store.applyRemoteMutations(ownerId, orderedOperations, highWater)
+            val localOperations = orderedOperations.map {
+                DosyncOwnerMapping.mapMutation(it, sharedOwnerId, ownerId)
+            }
+            store.applyRemoteMutations(ownerId, localOperations, highWater)
         }
         store.recordObservedSyncHeads(
             ownerId,
