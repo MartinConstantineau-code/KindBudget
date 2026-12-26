@@ -66,9 +66,9 @@ internal class DosyncEngine(
         if (pending.isEmpty()) return@withContext null
         val sharedPending = pending.map { DosyncOwnerMapping.mapMutation(it, ownerId, sharedOwnerId) }
         val currentHead = readOwnHead()
-        val localLamport = store.syncStateValue(ownerId, "lastLamport")?.toLongOrNull() ?: 0L
-        val storedParentBatchId = store.syncStateValue(ownerId, "parentBatchId")
-        val storedParentDeviceId = store.syncStateValue(ownerId, "parentDeviceId")
+        val localLamport = store.syncStateValue(ownerId, "lastLamport", sharedOwnerId)?.toLongOrNull() ?: 0L
+        val storedParentBatchId = store.syncStateValue(ownerId, "parentBatchId", sharedOwnerId)
+        val storedParentDeviceId = store.syncStateValue(ownerId, "parentDeviceId", sharedOwnerId)
         val parent = currentHead?.batchId ?: storedParentBatchId.takeIf { storedParentDeviceId == deviceId }
         val lamport = maxOf(localLamport, currentHead?.lamport ?: 0L) + 1L
         var end = minOf(pending.size, PUBLISH_MAX_OPERATIONS)
@@ -100,8 +100,8 @@ internal class DosyncEngine(
         }
 
         val head = writeHead(batch, System.currentTimeMillis())
-        store.recordObservedSyncHeads(ownerId, mapOf(deviceId to (head.sequence to head.batchId)))
-        store.markMutationsPublished(ownerId, mutations, lamport, batchId, deviceId)
+        store.recordObservedSyncHeads(ownerId, mapOf(deviceId to (head.sequence to head.batchId)), sharedOwnerId)
+        store.markMutationsPublished(ownerId, mutations, lamport, batchId, deviceId, sharedOwnerId)
         DosyncPublishResult(batchId, mutations.size)
         }
     }
@@ -117,7 +117,7 @@ internal class DosyncEngine(
                 head
             }
         heads.forEach { head ->
-            val observed = store.observedSyncHead(ownerId, head.deviceId)
+            val observed = store.observedSyncHead(ownerId, head.deviceId, sharedOwnerId)
             if (observed != null) {
                 val (sequence, batchId) = observed
                 require(head.sequence >= sequence) { "Sync head rolled back for device ${head.deviceId}" }
@@ -138,11 +138,12 @@ internal class DosyncEngine(
             val localOperations = orderedOperations.map {
                 DosyncOwnerMapping.mapMutation(it, sharedOwnerId, ownerId)
             }
-            store.applyRemoteMutations(ownerId, localOperations, highWater)
+            store.applyRemoteMutations(ownerId, localOperations, highWater, sharedOwnerId)
         }
         store.recordObservedSyncHeads(
             ownerId,
             heads.associate { it.deviceId to (it.sequence to it.batchId) },
+            sharedOwnerId,
         )
         DosyncPullResult(batches.size, result.applied, result.skippedDuplicates, result.conflicts)
     }

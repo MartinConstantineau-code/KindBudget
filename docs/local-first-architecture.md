@@ -35,7 +35,7 @@ financial-safety rules in `docs/personal-reliability-phase-6.md` or the Canada p
   received operation IDs.
 - `sync_conflicts`: conflict evidence preserved for user review instead of silent
   last-write-wins resolution.
-- `sync_state`: per-owner sync clock, parent batch and observed device-head state.
+- `sync_state`: per-owner, per-vault sync clock, parent batch and observed device-head state.
 
 The same-transaction document+outbox rule is the core invariant: a crash may lose an
 in-flight UI action, but it must not create a committed local write that future cloud sync
@@ -119,13 +119,16 @@ screen now distinguishes explicit vault creation from joining, binds the selecte
 stores the vault key only in Android-Keystore-wrapped device configuration, and exposes manual
 synchronization. The random sync device identity is stable for the app installation and intentionally
 survives unpairing, because unpairing is not remote revocation and the local mutation lineage belongs
-to the same device. When a joining device first imports a remote profile lineage, one narrow bootstrap
+to the same device. Sync clocks, parent batches and observed head checkpoints are scoped by vault-owner
+identity, so reusing that stable device identity in an independent vault cannot overwrite another vault's
+rollback/fork evidence. When a joining device first imports a remote profile lineage, one narrow bootstrap
 case is resolved atomically: an untouched, unpublished, exactly default system-generated local profile
 is superseded so the existing budget settings can import. Any user edit, additional local document or
 previously published local lineage remains conflict-preserving rather than being overwritten. It has not
 yet run against a real Google account, automatic background sync is
 not enabled, and device registration/signing, revocation, conflict-resolution UI,
-snapshot/compaction and multi-batch atomic transaction groups remain absent. The reference
+snapshot/compaction, vault migration/reset republishing and multi-batch atomic transaction
+groups remain absent. The reference
 filesystem transport's conditional writes are process-local test semantics, and Google Drive provides no documented
 create-if-absent or compare-and-swap guarantee for this design. The shared vault key authenticates
 ciphertext but does
