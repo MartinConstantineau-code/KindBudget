@@ -181,6 +181,10 @@ internal object DosyncCodec {
         validId(batch.batchId, "batch")
         validId(batch.deviceId, "device")
         require(batch.epoch in DOSYNC_MIN_READ_EPOCH..DOSYNC_RESOLUTION_EPOCH) { "Unsupported sync epoch" }
+        require(batch.atomicGroup == null || batch.epoch >= DOSYNC_EPOCH) { "Atomic group metadata requires epoch 2" }
+        require(batch.operations.none { it.resolutionOfMutationId.isNotEmpty() } || batch.epoch >= DOSYNC_RESOLUTION_EPOCH) {
+            "Resolution metadata requires epoch 3"
+        }
         require(batch.lamport in 1..1_000_000_000_000L) { "Invalid sync clock" }
         require(batch.createdAtMillis > 0L) { "Invalid sync timestamp" }
         require(batch.parents.size <= 4 && batch.parents.all { it.length in 1..MAX_ID_CHARS }) { "Invalid sync parents" }
