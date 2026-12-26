@@ -426,8 +426,17 @@ class LocalFinanceTransaction internal constructor(
     }
 }
 
+/**
+ * Hash the financial/content payload while normalizing top-level `id`/`userId` ownership metadata.
+ * The mutation key carries document identity, and dosync owner mapping normalizes ownership at the
+ * vault boundary, so including device-specific values would make otherwise identical cross-device
+ * payloads impossible to validate. Presence of those fields remains part of the canonical shape.
+ */
 internal fun canonicalPayloadHash(payloadJson: String): String {
-    val canonical = LocalBackupJson.canonical(JSONObject(payloadJson))
+    val ownerIndependentPayload = JSONObject(payloadJson)
+    if (ownerIndependentPayload.has("id")) ownerIndependentPayload.put("id", "<document-id>")
+    if (ownerIndependentPayload.has("userId")) ownerIndependentPayload.put("userId", "<owner-id>")
+    val canonical = LocalBackupJson.canonical(ownerIndependentPayload)
     val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
     return digest.joinToString("") { byte -> "%02x".format(byte) }
 }

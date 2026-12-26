@@ -13,8 +13,13 @@ financial-safety rules in `docs/personal-reliability-phase-6.md` or the Canada p
    owner as continuity metadata; linking never rewrites the local owner silently.
 3. Cloud sign-out does not lock the user out of their data. Cloud account removal is a
    separate destructive action and must use the existing backup/export confirmation path.
-4. A second device starts with its own local owner until the user explicitly links or
-   migrates it. The app must never merge two owners automatically.
+4. A second device starts with its own local owner until the user explicitly links it with
+   the shared sync passphrase. The app must never merge two owners automatically.
+5. Explicit sync linking does not rewrite either device's local owner. Inside encrypted sync
+   objects, operations use one shared random vault-owner identity. At the
+   vault boundary, each device translates only contract-level owner fields (`id`, `userId`, and
+   an owner-shaped profile document ID) between that shared identity and its own local owner.
+   The shared identity is random vault metadata, not either device owner and not a cloud account.
 
 ## Local system of record
 
@@ -55,7 +60,10 @@ epochs/1/heads/<device-id>.head
 
 Each batch is a bounded JSON operation list encrypted with a random vault key using
 AES-256-GCM; the vault key itself is wrapped with the user's explicit pairing passphrase
-using PBKDF2-HMAC-SHA256 (600,000 iterations) and AES-256-GCM. A provider can observe object
+using PBKDF2-HMAC-SHA256 (600,000 iterations) and AES-256-GCM. The same wrapped object carries
+a random stable `sync_<32 hex>` vault-owner identity, so future key rotation can preserve the
+dataset identity while changing the encryption key. It never exposes either device's random local
+owner inside the vault. A provider can observe object
 names, sizes, timing and approximate operation counts, but not plaintext financial records.
 
 Publishing drains `local_mutations` in creation order, chunks them without splitting an
@@ -85,7 +93,9 @@ Remote application is conflict-preserving rather than last-write-wins:
   validated as one atomic unit before any write in that group is applied;
 - an upsert applies only when both its base revision and canonical base-payload hash match
   the current document, including an exact synchronized tombstone when recreating a deleted
-  document. A canonically identical resulting payload is accepted as an idempotent no-op,
+  document. The hash normalizes top-level `id`/`userId` ownership metadata because document identity
+  is already carried by the mutation key and ownership is normalized at the vault boundary. A
+  canonically identical resulting payload is accepted as an idempotent no-op,
   and successful application installs the operation's validated resulting revision;
 - a delete applies only against the exact current non-deleted revision and canonical
   base-payload hash, except that a backup-derived tombstone snapshot (`baseRevision = 0`)
@@ -98,10 +108,10 @@ Remote application is conflict-preserving rather than last-write-wins:
   restored from the same backup converge on the same revision rather than diverging merely
   because revision history is not portable.
 
-This is a foundation, not production sync. It is not currently wired to a user-facing pairing
-screen, background worker, Google Drive/provider adapter, device registration/signing,
-revocation, conflict-resolution UI, snapshot/compaction, multi-batch atomic transaction groups
-or cross-device owner-linking flow.
+This is a foundation, not production sync. Vault-boundary owner linking is implemented and
+cross-owner convergence/conflict tests pass, but it is not currently wired to a user-facing
+pairing screen, background worker, Google Drive/provider adapter, device registration/signing,
+revocation, conflict-resolution UI, snapshot/compaction or multi-batch atomic transaction groups.
 The reference filesystem transport's conditional writes are process-local test semantics, not
 provider-enforced compare-and-swap. The shared vault key authenticates ciphertext but does not
 yet attribute individual writes to a device signature. A fresh device that has never observed
@@ -209,8 +219,8 @@ backup was made; this is why the UI requires passphrase entry, preview counts an
 ### Phase 5 — optional cloud continuity
 
 - Wire the object-sync foundation into explicit pairing, a production provider adapter,
-  authenticated sync worker, outage/backoff behavior, conflict review, and cross-device
-  owner linking/migration.
+  authenticated sync worker, outage/backoff behavior, conflict review, and any needed
+  cloud-owner import/migration.
 - Keep Firebase AI/cloud AI strictly as fallback for features that cannot run locally.
 
 ## Security and privacy boundaries

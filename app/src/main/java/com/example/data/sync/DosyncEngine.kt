@@ -34,10 +34,12 @@ internal class DosyncEngine(
     private val transport: SyncObjectTransport,
     private val vaultKey: ByteArray,
     private val deviceId: String,
+    vaultOwnerId: String? = null,
 ) {
     init {
         require(deviceId.matches(Regex("[a-zA-Z0-9_-]{8,128}"))) { "Invalid sync device id" }
         require(vaultKey.size == DosyncCrypto.VAULT_KEY_BYTES) { "Invalid sync vault key" }
+        require(vaultOwnerId == null || vaultOwnerId.matches(Regex("sync_[a-f0-9]{32}"))) { "Invalid sync owner id" }
     }
 
     suspend fun initializeVault() = withContext(Dispatchers.IO) {
@@ -53,25 +55,29 @@ internal class DosyncEngine(
     }
 
     private val publishMutex = Mutex()
+    private val sharedOwnerId = vaultOwnerId ?: DosyncOwnerMapping.sharedOwnerId(vaultKey)
 
     suspend fun publish(ownerId: String): DosyncPublishResult? = publishMutex.withLock {
         withContext(Dispatchers.IO) {
         initializeVault()
         val pending = store.pendingMutations(ownerId, PUBLISH_MAX_OPERATIONS + 1)
         if (pending.isEmpty()) return@withContext null
+        val sharedPending = pending.map { DosyncOwnerMapping.mapMutation(it, ownerId, sharedOwnerId) }
         val currentHead = readOwnHead()
         val localLamport = store.syncStateValue(ownerId, "lastLamport")?.toLongOrNull() ?: 0L
         val parent = currentHead?.batchId ?: store.syncStateValue(ownerId, "parentBatchId")
         val lamport = maxOf(localLamport, currentHead?.lamport ?: 0L) + 1L
         var end = minOf(pending.size, PUBLISH_MAX_OPERATIONS)
         var mutations: List<LocalMutationEntity>
+        var sharedMutations: List<LocalMutationEntity>
         var batch: DosyncBatch
         var plaintext: ByteArray
         while (true) {
-            end = trimToCompleteTransactionGroups(pending, end)
+            end = trimToCompleteTransactionGroups(sharedPending, end)
             require(end > 0) { "Sync transaction group is too large for one operation batch" }
             mutations = pending.subList(0, end)
-            batch = buildBatch(mutations, parent, lamport)
+            sharedMutations = sharedPending.subList(0, end)
+            batch = buildBatch(sharedMutations, parent, lamport)
             if (DosyncCodec.serializedSizeUpperBound(batch) <= DosyncCodec.MAX_BATCH_JSON_CHARS) {
                 plaintext = DosyncCodec.encodeBatch(batch)
                 if (plaintext.size <= PUBLISH_PLAINTEXT_BUDGET_BYTES) break
@@ -123,9 +129,12 @@ internal class DosyncEngine(
         val result = if (orderedOperations.isEmpty()) {
             com.example.data.local.LocalMutationApplyResult(0, 0, 0)
         } else {
-            require(orderedOperations.all { it.ownerId == ownerId }) { "Sync batch owner mismatch" }
+            require(orderedOperations.all { it.ownerId == sharedOwnerId }) { "Sync batch owner mismatch" }
             val highWater = batches.maxOf { it.lamport }
-            store.applyRemoteMutations(ownerId, orderedOperations, highWater)
+            val localOperations = orderedOperations.map {
+                DosyncOwnerMapping.mapMutation(it, sharedOwnerId, ownerId)
+            }
+            store.applyRemoteMutations(ownerId, localOperations, highWater)
         }
         store.recordObservedSyncHeads(
             ownerId,
@@ -256,19 +265,20 @@ internal class DosyncEngine(
     }
 }
 
-/** Creates or unlocks the shared vault key. The passphrase is the explicit user pairing secret. */
+/** Creates or unlocks the shared vault identity. The passphrase is the explicit user pairing secret. */
 internal object DosyncVaultBootstrap {
-    suspend fun createOrUnlockVaultKey(transport: SyncObjectTransport, passphrase: CharArray): ByteArray {
+    suspend fun createOrUnlockVaultIdentity(transport: SyncObjectTransport, passphrase: CharArray): DosyncVaultIdentity {
         val existing = transport.read(DosyncEngine.VAULT_KEY_PATH)
-        if (existing != null) return DosyncCrypto.unwrapVaultKey(existing, passphrase)
+        if (existing != null) return DosyncCrypto.unwrapVaultIdentity(existing, passphrase)
         val key = DosyncCrypto.generateVaultKey()
-        val wrapped = DosyncCrypto.wrapVaultKey(key, passphrase)
+        val ownerId = DosyncOwnerMapping.newOwnerId()
+        val wrapped = DosyncCrypto.wrapVaultIdentity(key, ownerId, passphrase)
         if (!transport.writeIfAbsent(DosyncEngine.VAULT_KEY_PATH, wrapped)) {
             val raced = transport.read(DosyncEngine.VAULT_KEY_PATH)
                 ?: throw IllegalStateException("Sync vault key disappeared during initialization.")
             key.fill(0)
-            return DosyncCrypto.unwrapVaultKey(raced, passphrase)
+            return DosyncCrypto.unwrapVaultIdentity(raced, passphrase)
         }
-        return key
+        return DosyncVaultIdentity(key, ownerId)
     }
 }
