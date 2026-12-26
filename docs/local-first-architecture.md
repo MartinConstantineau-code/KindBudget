@@ -123,6 +123,23 @@ Remote application is conflict-preserving rather than last-write-wins:
   restored from the same backup converge on the same revision rather than diverging merely
   because revision history is not portable.
 
+Atomic transaction groups that cannot fit in one operation batch are published as consecutive
+pure part batches rather than as a partial prefix. The publisher materializes the complete local
+transaction group in outbox order, publishes ordinary operations ahead of it separately, splits
+the group into parts of at most 500 operations within the per-part plaintext budget, and writes
+every immutable part object before exposing only the final part in the device head. Each part
+carries immutable `atomicGroup` metadata (group ID, zero-based part index, total part count and
+total operation count), part clocks are consecutive Lamport values, and the head sequence advances
+by the number of chain batches. Interrupted publication retries deterministically reuse the same
+part object IDs; if the visible final head proves completion, retry acknowledges the local outbox
+without writing duplicate operations. Receivers validate a complete contiguous part run, consistent
+metadata, consecutive clocks, pure part contents, the 10,000-operation ceiling and the 32 MiB
+aggregate plaintext-operation ceiling before application. Multi-batch groups order as atomic units
+at the deterministic position of their first part, so concurrent operations from other devices do
+not interleave inside the group; existing base-revision/base-payload-hash validation then accepts
+or rejects the group as one financial unit. Backup-derived restore mutations intentionally keep
+independent operation IDs rather than being combined into one multi-batch financial group.
+
 This is a foundation, not production sync. Vault-boundary owner linking is implemented and
 cross-owner convergence/conflict tests pass. A Google Drive object-storage adapter now implements
 resumable encrypted-object uploads, paging, checksum validation, duplicate fail-closed behavior,
@@ -139,8 +156,7 @@ is superseded so the existing budget settings can import. Any user edit, additio
 previously published local lineage remains conflict-preserving rather than being overwritten. It has not
 yet run against a real Google account, automatic background sync is
 not enabled, and device registration/signing, revocation, conflict-resolution UI,
-snapshot/compaction, vault migration/reset republishing and multi-batch atomic transaction
-groups remain absent. The reference
+snapshot/compaction and vault migration/reset republishing remain absent. The reference
 filesystem transport's conditional writes are process-local test semantics, and Google Drive provides no documented
 create-if-absent or compare-and-swap guarantee for this design. The shared vault key authenticates
 ciphertext but does

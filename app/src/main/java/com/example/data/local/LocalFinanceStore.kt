@@ -548,7 +548,7 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
 
     suspend fun pendingMutations(ownerId: String, limit: Int = 100): List<LocalMutationEntity> {
         validateOwner(ownerId)
-        require(limit in 1..501) { "Mutation batch must be 1..501" }
+        require(limit in 1..10_001) { "Mutation batch must be 1..10001" }
         return dao.pendingMutations(ownerId, limit)
     }
 

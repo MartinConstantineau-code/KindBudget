@@ -45,6 +45,59 @@ class DosyncCodecTest {
     assertTrue(failure!!.message.orEmpty().contains("result revision"))
   }
 
+  @Test
+  fun `batch codec preserves multi batch atomic group metadata`() {
+    val batch = batch(listOf(mutation("m1", transactionId = "tx-atomic"))).copy(
+      atomicGroup = DosyncAtomicGroup(
+        groupId = "tx-atomic",
+        partIndex = 0,
+        partCount = 2,
+        operationCount = 501,
+      )
+    )
+
+    val decoded = DosyncCodec.decodeBatch(DosyncCodec.encodeBatch(batch))
+
+    assertEquals(DosyncAtomicGroup("tx-atomic", 0, 2, 501), decoded.atomicGroup)
+  }
+
+  @Test
+  fun `multi batch atomic group part rejects mixed transaction groups`() {
+    val batch = batch(listOf(
+      mutation("m1", transactionId = "tx-atomic"),
+      mutation("m2", transactionId = "tx-other"),
+    )).copy(
+      atomicGroup = DosyncAtomicGroup(
+        groupId = "tx-atomic",
+        partIndex = 0,
+        partCount = 2,
+        operationCount = 501,
+      )
+    )
+
+    val failure = runCatching { DosyncCodec.encodeBatch(batch) }.exceptionOrNull()
+
+    assertTrue(failure is IllegalArgumentException)
+    assertTrue(failure!!.message.orEmpty().contains("only its own transaction group"))
+  }
+
+  @Test
+  fun `multi batch atomic group metadata requires multiple parts`() {
+    val batch = batch(listOf(mutation("m1", transactionId = "tx-atomic"))).copy(
+      atomicGroup = DosyncAtomicGroup(
+        groupId = "tx-atomic",
+        partIndex = 0,
+        partCount = 1,
+        operationCount = 1,
+      )
+    )
+
+    val failure = runCatching { DosyncCodec.encodeBatch(batch) }.exceptionOrNull()
+
+    assertTrue(failure is IllegalArgumentException)
+    assertTrue(failure!!.message.orEmpty().contains("part count"))
+  }
+
   private fun batch(operations: List<LocalMutationEntity>) = DosyncBatch(
     batchId = "a".repeat(64),
     deviceId = "device-a-test",
