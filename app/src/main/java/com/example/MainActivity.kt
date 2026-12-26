@@ -296,7 +296,7 @@ private fun KindBudgetRoot(
     var localEntryEnabled by remember {
         mutableStateOf(localIdentityStore.isEntryEnabled() || !firebaseReady)
     }
-    var localEntrySuppressed by remember { mutableStateOf(false) }
+    var localEntrySuppressed by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(firebaseReady) {
         if (!firebaseReady) return@DisposableEffect onDispose {}
