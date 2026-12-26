@@ -57,8 +57,8 @@ class DosyncEngineTest {
 
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test", vault.ownerId)
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test", vault.ownerId)
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test", vault.ownerId)
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test", vault.ownerId)
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
 
     val published = engineA.publish(OWNER)
@@ -87,8 +87,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -112,8 +112,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -141,8 +141,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -198,8 +198,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -238,8 +238,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(
       OWNER,
@@ -299,8 +299,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("shared"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -342,8 +342,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("shared"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -377,9 +377,9 @@ class DosyncEngineTest {
     val storeA = store()
     val storeB = store()
     val storeC = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
-    val engineC = DosyncEngine(storeC, transport, key, "device-c-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    val engineC = testDosyncEngine(storeC, transport, key, "device-c-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("shared"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -418,8 +418,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.RECURRING_RULES, "rule1", payload("shared rule"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -456,8 +456,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.RECURRING_RULES, "rule1", payload("shared rule"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -542,8 +542,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("shared"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -566,8 +566,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(
       OWNER,
@@ -605,8 +605,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.RECURRING_RULES, "payday", payload("old plan"))), nowMillis = 1000L)
     engineA.publish(OWNER)
@@ -631,8 +631,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("created"))), nowMillis = 5000L)
     engineA.publish(OWNER)
@@ -658,8 +658,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
     val headFile = File(root, "epochs/1/heads/device-a-test.head")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("one"))), nowMillis = 1000L)
@@ -686,8 +686,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("one"))), nowMillis = 1000L)
     val first = engineA.publish(OWNER)!!
@@ -710,8 +710,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val restored = store()
     val emptyReceiver = store()
-    val engineRestored = DosyncEngine(restored, transport, key, "device-a-test")
-    val engineReceiver = DosyncEngine(emptyReceiver, transport, key, "device-b-test")
+    val engineRestored = testDosyncEngine(restored, transport, key, "device-a-test")
+    val engineReceiver = testDosyncEngine(emptyReceiver, transport, key, "device-b-test")
 
     restored.transact(OWNER, nowMillis = 1000L) { tx ->
       tx.restoreDocument(
@@ -750,7 +750,7 @@ class DosyncEngineTest {
     val transport = FailFirstHeadWriteTransport(delegate)
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("retry"))), nowMillis = 1000L)
 
     try {
@@ -773,8 +773,8 @@ class DosyncEngineTest {
     val storeA = store()
     val databaseA = databases.last()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("retry chain"))), nowMillis = 1000L)
     val originalMutations = storeA.pendingMutations(OWNER, 10)
 
@@ -804,8 +804,8 @@ class DosyncEngineTest {
     val vaultId = DosyncOwnerMapping.sharedOwnerId(key)
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(
       OWNER,
@@ -918,8 +918,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("ciphertext integrity"))), nowMillis = 1000L)
     val published = engineA.publish(OWNER)!!
@@ -944,8 +944,8 @@ class DosyncEngineTest {
     val ownerB = "local_" + "d".repeat(32)
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-fork-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-fork-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-fork-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-fork-test")
 
     fun budget(owner: String, name: String) = JSONObject()
       .put("payloadVersion", 1)
@@ -988,8 +988,8 @@ class DosyncEngineTest {
     val ownerB = "local_" + "b".repeat(32)
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, keyA, "device-a-owner-test", vaultA.ownerId)
-    val engineB = DosyncEngine(storeB, transport, vaultB.vaultKey, "device-b-owner-test", vaultB.ownerId)
+    val engineA = testDosyncEngine(storeA, transport, keyA, "device-a-owner-test", vaultA.ownerId)
+    val engineB = testDosyncEngine(storeB, transport, vaultB.vaultKey, "device-b-owner-test", vaultB.ownerId)
     val profileA = JSONObject()
       .put("payloadVersion", 1)
       .put("id", ownerA)
@@ -1032,7 +1032,7 @@ class DosyncEngineTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-drain-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-drain-test")
 
     repeat(501) { index ->
       storeA.upsert(
@@ -1055,8 +1055,8 @@ class DosyncEngineTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
-    val oldEngine = DosyncEngine(storeA, transport, key, "device-old-chain-test")
-    val newEngine = DosyncEngine(storeA, transport, key, "device-new-chain-test")
+    val oldEngine = testDosyncEngine(storeA, transport, key, "device-old-chain-test")
+    val newEngine = testDosyncEngine(storeA, transport, key, "device-new-chain-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("first"))), nowMillis = 1000L)
     assertNotNull(oldEngine.publish(OWNER))
@@ -1080,8 +1080,8 @@ class DosyncEngineTest {
     val keyB = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val deviceId = "device-vault-switch-test"
-    val engineA = DosyncEngine(storeA, transportA, keyA, deviceId)
-    val engineB = DosyncEngine(storeA, transportB, keyB, deviceId)
+    val engineA = testDosyncEngine(storeA, transportA, keyA, deviceId)
+    val engineB = testDosyncEngine(storeA, transportB, keyB, deviceId)
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "vault-a-budget", payload("vault A"))), nowMillis = 1000L)
     val firstA = engineA.publish(OWNER)
@@ -1106,7 +1106,7 @@ class DosyncEngineTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
     val largeName = "x".repeat(120 * 1024)
 
     repeat(120) { index ->
@@ -1131,8 +1131,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
 
     storeA.transact(OWNER) { tx ->
       repeat(501) { index ->
@@ -1179,8 +1179,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "prior", payload("prior"))), nowMillis = 500L)
-    DosyncEngine(storeA, delegate, key, "device-a-test").publish(OWNER)
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    testDosyncEngine(storeA, delegate, key, "device-a-test").publish(OWNER)
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
     storeA.transact(OWNER) { tx ->
       repeat(501) { index ->
         tx.upsertDocument(LocalFinanceCollections.BUDGETS, "retry$index", payload("retry $index"))
@@ -1211,8 +1211,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "prior", payload("prior"))), nowMillis = 500L)
-    DosyncEngine(storeA, delegate, key, "device-a-test").publish(OWNER)
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    testDosyncEngine(storeA, delegate, key, "device-a-test").publish(OWNER)
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
     storeA.transact(OWNER) { tx ->
       repeat(501) { index ->
         tx.upsertDocument(LocalFinanceCollections.BUDGETS, "ack$index", payload("ack $index"))
@@ -1246,9 +1246,9 @@ class DosyncEngineTest {
     val storeA = store()
     val storeB = store()
     val storeC = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
-    val engineC = DosyncEngine(storeC, transport, key, "device-c-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    val engineC = testDosyncEngine(storeC, transport, key, "device-c-test")
 
     storeA.transact(OWNER) { tx ->
       repeat(501) { index ->
@@ -1271,7 +1271,7 @@ class DosyncEngineTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
 
     storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "before", payload("before"))), nowMillis = 1000L)
     storeA.transact(OWNER, nowMillis = 2000L) { tx ->
@@ -1304,8 +1304,8 @@ class DosyncEngineTest {
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
     val storeB = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
-    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
     storeA.transact(OWNER) { tx ->
       repeat(501) { index ->
         tx.upsertDocument(LocalFinanceCollections.BUDGETS, "metadata$index", payload("metadata $index"))
@@ -1334,7 +1334,7 @@ class DosyncEngineTest {
     val transport = LocalFilesystemSyncTransport(root)
     val key = DosyncCrypto.generateVaultKey()
     val storeA = store()
-    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
     val largeName = "x".repeat(120 * 1024)
 
     storeA.transact(OWNER) { tx ->
@@ -1351,6 +1351,186 @@ class DosyncEngineTest {
     }
     assertEquals(300L, storeA.observePendingMutationCount(OWNER).first())
     assertTrue(File(root, "epochs/1/batches").listFiles().orEmpty().isEmpty())
+  }
+
+
+  @Test
+  fun `device registrations and signed heads authenticate sync writers`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
+
+    val published = engineA.publish(OWNER)!!
+
+    val registrationBytes = File(root, DosyncEngine.devicePath("device-a-test")).readBytes()
+    val registration = DosyncDeviceRegistryCodec.decodeRegistration(
+      DosyncCrypto.decrypt(registrationBytes, key, 64 * 1024)
+    )
+    assertEquals("device-a-test", registration.deviceId)
+    assertTrue(registration.publicKeyBytes.contentEquals(testDeviceIdentity("device-a-test").publicKeyBytes))
+    val headBytes = File(root, DosyncEngine.headPath("device-a-test")).readBytes()
+    val head = DosyncCodec.decodeHead(DosyncCrypto.decrypt(headBytes, key, 64 * 1024))
+    assertEquals(published.batchId, head.batchId)
+    assertTrue(DosyncDeviceCrypto.verify(
+      registration.publicKeyBytes,
+      DosyncDeviceCrypto.headPayload(head),
+      DosyncDeviceCrypto.decodeKey(head.signature),
+    ))
+  }
+
+  @Test
+  fun `tampered signed head fails closed`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    val headFile = File(root, DosyncEngine.headPath("device-a-test"))
+    val head = DosyncCodec.decodeHead(DosyncCrypto.decrypt(headFile.readBytes(), key, 64 * 1024))
+    val tampered = head.copy(sequence = head.sequence + 1L)
+    headFile.writeBytes(DosyncCrypto.encrypt(DosyncCodec.encodeHead(tampered), key, 64 * 1024))
+
+    try {
+      engineB.pull(OWNER)
+      fail("tampered signed head should fail closed")
+    } catch (expected: IllegalArgumentException) {
+      assertTrue(expected.message.orEmpty().contains("signature"))
+    }
+    assertTrue(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().isEmpty())
+  }
+
+  @Test
+  fun `unregistered device head fails closed`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("Groceries"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    File(root, DosyncEngine.devicePath("device-a-test")).delete()
+
+    try {
+      engineB.pull(OWNER)
+      fail("unregistered device head should fail closed")
+    } catch (expected: IllegalStateException) {
+      assertTrue(expected.message.orEmpty().contains("not registered"))
+    }
+    assertTrue(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().isEmpty())
+  }
+
+  @Test
+  fun `revocation preserves prior history and blocks the revoked device`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "before", payload("before"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    assertEquals(1, engineB.pull(OWNER).applied)
+
+    engineB.revokeDevice("device-a-test")
+
+    assertTrue(File(root, DosyncEngine.revocationPath("device-a-test")).isFile)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "after", payload("after"))), nowMillis = 2000L)
+    try {
+      engineA.publish(OWNER)
+      fail("revoked device should not publish")
+    } catch (_: DosyncDeviceRevokedException) {
+    }
+    assertEquals(1L, storeA.observePendingMutationCount(OWNER).first())
+    val pull = engineB.pull(OWNER)
+    assertEquals(0, pull.applied)
+    assertTrue(pull.skippedDuplicates > 0)
+    assertTrue(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().none { it.documentId == "after" })
+  }
+
+  @Test
+  fun `post revocation head advancement fails closed on receivers`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "before", payload("before"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    engineB.revokeDevice("device-a-test")
+    val revocationFile = File(root, DosyncEngine.revocationPath("device-a-test"))
+    val revocationBytes = revocationFile.readBytes()
+    revocationFile.delete()
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "after", payload("after"))), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    revocationFile.writeBytes(revocationBytes)
+
+    try {
+      engineB.pull(OWNER)
+      fail("post-revocation head advancement should fail closed")
+    } catch (expected: IllegalArgumentException) {
+      assertTrue(expected.message.orEmpty().contains("Revoked sync device"))
+    }
+    assertTrue(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().none { it.documentId == "after" })
+  }
+
+  @Test
+  fun `changed registered device key fails closed after first observation`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "before", payload("before"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    val replacement = DosyncDeviceCrypto.generateIdentity("device-a-test")
+    val registration = DosyncDeviceRegistryCodec.signedRegistration(replacement, System.currentTimeMillis())
+    File(root, DosyncEngine.devicePath("device-a-test")).writeBytes(
+      DosyncCrypto.encrypt(DosyncDeviceRegistryCodec.encodeRegistration(registration), key, 64 * 1024)
+    )
+
+    try {
+      engineB.pull(OWNER)
+      fail("changed registered device key should fail closed")
+    } catch (expected: IllegalArgumentException) {
+      assertTrue(expected.message.orEmpty().contains("key changed"))
+    }
+  }
+
+
+  @Test
+  fun `tampered device registry signatures fail closed`() {
+    val identity = testDeviceIdentity("device-a-test")
+    val registration = DosyncDeviceRegistryCodec.signedRegistration(identity, 1000L, "Pixel test")
+    val registrationJson = JSONObject(String(DosyncDeviceRegistryCodec.encodeRegistration(registration), Charsets.UTF_8))
+    registrationJson.put("deviceLabel", "Changed label")
+    try {
+      DosyncDeviceRegistryCodec.decodeRegistration(registrationJson.toString().toByteArray(Charsets.UTF_8))
+      fail("tampered registration should fail closed")
+    } catch (expected: IllegalArgumentException) {
+      assertTrue(expected.message.orEmpty().contains("registration signature"))
+    }
+
+    val revoker = testDeviceIdentity("device-b-test")
+    val revocation = DosyncDeviceRegistryCodec.signedRevocation(revoker, identity.deviceId, 2L, "batch1", 2000L)
+    try {
+      DosyncDeviceRegistryCodec.decodeRevocation(
+        DosyncDeviceRegistryCodec.encodeRevocation(revocation),
+        identity.publicKeyBytes,
+      )
+      fail("wrong signer key should fail closed")
+    } catch (expected: IllegalArgumentException) {
+      assertTrue(expected.message.orEmpty().contains("revocation signature"))
+    }
   }
 
   @Test

@@ -48,6 +48,7 @@ import com.example.data.sync.GoogleDriveSyncConfigurationException
 import com.example.data.sync.GoogleDriveSyncNotPairedException
 import com.example.data.sync.GoogleDriveSyncRuntime
 import com.example.data.sync.GoogleDriveSyncSettings
+import com.example.data.sync.DosyncDeviceStatus
 import com.example.data.sync.SyncAuthenticationException
 import com.example.data.sync.SyncQuotaException
 import com.example.data.sync.SyncVaultAlreadyExistsException
@@ -65,11 +66,12 @@ import java.text.NumberFormat
 import java.util.Locale
 
 private enum class DrivePairingMode { CREATE, JOIN }
-private enum class DrivePendingOperation { CREATE, JOIN, SYNC }
+private enum class DrivePendingOperation { CREATE, JOIN, SYNC, DEVICES, REVOKE }
 
 private data class DrivePendingAuthorization(
     val operation: DrivePendingOperation,
     val accountEmail: String,
+    val targetDeviceId: String? = null,
 )
 
 private data class DriveConflictChoice(
@@ -100,6 +102,8 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
     var busy by remember(userId) { mutableStateOf(false) }
     var message by remember(userId) { mutableStateOf<String?>(null) }
     var confirmUnpair by remember(userId) { mutableStateOf(false) }
+    var devices by remember(userId) { mutableStateOf<List<DosyncDeviceStatus>?>(null) }
+    var devicePendingRevocation by remember(userId) { mutableStateOf<DosyncDeviceStatus?>(null) }
     var pendingAuthorization by remember(userId) { mutableStateOf<DrivePendingAuthorization?>(null) }
     var pendingConflictResolution by remember(userId) { mutableStateOf<DriveConflictChoice?>(null) }
     val authorizationLauncherState = remember(userId) { mutableStateOf<((IntentSenderRequest) -> Unit)?>(null) }
@@ -242,6 +246,68 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
         }
     }
 
+    suspend fun runLoadDevices() {
+        val current = settings
+        var waitingForAuthorization = false
+        busy = true
+        message = null
+        try {
+            devices = runtime.listDevices()
+        } catch (required: GoogleDriveAuthorizationRequired) {
+            val email = current?.accountEmail.orEmpty()
+            val launchAuthorization = authorizationLauncherState.value
+            if (email.isBlank() || launchAuthorization == null) {
+                message = resources.getString(R.string.drive_sync_auth_failed)
+            } else {
+                waitingForAuthorization = true
+                pendingAuthorization = DrivePendingAuthorization(DrivePendingOperation.DEVICES, email)
+                launchAuthorization(IntentSenderRequest.Builder(required.pendingIntent.intentSender).build())
+            }
+        } catch (_: SyncAuthenticationException) {
+            message = resources.getString(R.string.drive_sync_auth_failed)
+        } catch (_: SyncQuotaException) {
+            message = resources.getString(R.string.drive_sync_quota_failed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            message = resources.getString(R.string.drive_sync_devices_failed)
+        } finally {
+            if (!waitingForAuthorization) busy = false
+        }
+    }
+
+    suspend fun runRevokeDevice(targetDeviceId: String) {
+        val current = settings
+        var waitingForAuthorization = false
+        busy = true
+        message = null
+        try {
+            runtime.revokeDevice(targetDeviceId)
+            devices = runtime.listDevices()
+            message = resources.getString(R.string.drive_sync_device_revoked_message)
+        } catch (required: GoogleDriveAuthorizationRequired) {
+            val email = current?.accountEmail.orEmpty()
+            val launchAuthorization = authorizationLauncherState.value
+            if (email.isBlank() || launchAuthorization == null) {
+                message = resources.getString(R.string.drive_sync_auth_failed)
+            } else {
+                waitingForAuthorization = true
+                pendingAuthorization = DrivePendingAuthorization(DrivePendingOperation.REVOKE, email, targetDeviceId)
+                launchAuthorization(IntentSenderRequest.Builder(required.pendingIntent.intentSender).build())
+            }
+        } catch (_: SyncAuthenticationException) {
+            message = resources.getString(R.string.drive_sync_auth_failed)
+        } catch (_: SyncQuotaException) {
+            message = resources.getString(R.string.drive_sync_quota_failed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            message = resources.getString(R.string.drive_sync_device_revoke_failed)
+        } finally {
+            if (!waitingForAuthorization) busy = false
+        }
+    }
+
     fun runConflictResolution(choice: DriveConflictChoice) {
         scope.launch {
             busy = true
@@ -276,6 +342,8 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
                         DrivePendingOperation.CREATE -> runPairing(true)
                         DrivePendingOperation.JOIN -> runPairing(false)
                         DrivePendingOperation.SYNC -> runManualSync()
+                        DrivePendingOperation.DEVICES -> runLoadDevices()
+                        DrivePendingOperation.REVOKE -> pending.targetDeviceId?.let { runRevokeDevice(it) }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -432,7 +500,10 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
                         onResolveConflict = { conflict, resolution ->
                             pendingConflictResolution = DriveConflictChoice(conflict, resolution)
                         },
-                        onUnpair = { confirmUnpair = true }
+                        onUnpair = { confirmUnpair = true },
+                        devices = devices,
+                        onLoadDevices = { scope.launch { runLoadDevices() } },
+                        onRevokeDevice = { devicePendingRevocation = it }
                     )
                 }
             }
@@ -453,12 +524,34 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
                     passphrase = ""
                     repeatPassphrase = ""
                     mode = null
+                    devices = null
+                    devicePendingRevocation = null
                     confirmUnpair = false
                     message = resources.getString(R.string.drive_sync_unpaired)
                 }) { Text(stringResource(R.string.drive_sync_unpair_confirm)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmUnpair = false }) {
+                    Text(stringResource(R.string.drive_sync_cancel))
+                }
+            }
+        )
+    }
+
+    devicePendingRevocation?.let { device ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) devicePendingRevocation = null },
+            title = { Text(stringResource(R.string.drive_sync_device_revoke_title)) },
+            text = { Text(stringResource(R.string.drive_sync_device_revoke_body)) },
+            confirmButton = {
+                Button(onClick = {
+                    val target = device.deviceId
+                    devicePendingRevocation = null
+                    scope.launch { runRevokeDevice(target) }
+                }) { Text(stringResource(R.string.drive_sync_device_revoke_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { devicePendingRevocation = null }) {
                     Text(stringResource(R.string.drive_sync_cancel))
                 }
             }
@@ -605,6 +698,9 @@ private fun PairedContent(
     onSyncNow: () -> Unit,
     onResolveConflict: (SyncConflictEntity, SyncConflictResolution) -> Unit,
     onUnpair: () -> Unit,
+    devices: List<DosyncDeviceStatus>?,
+    onLoadDevices: () -> Unit,
+    onRevokeDevice: (DosyncDeviceStatus) -> Unit,
 ) {
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -652,6 +748,56 @@ private fun PairedContent(
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("drive_sync_now")
     ) {
         Text(stringResource(if (busy) R.string.drive_sync_syncing else R.string.drive_sync_sync_now))
+    }
+    OutlinedButton(
+        onClick = onLoadDevices,
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("drive_sync_devices_load")
+    ) {
+        Text(stringResource(
+            if (busy) R.string.drive_sync_devices_loading
+            else if (devices == null) R.string.drive_sync_devices_load
+            else R.string.drive_sync_devices_refresh
+        ))
+    }
+    devices?.let { rows ->
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.drive_sync_devices_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                rows.forEach { device ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                (if (device.currentDevice) stringResource(R.string.drive_sync_device_current) + " • " else "") +
+                                    device.deviceLabel.ifBlank { device.deviceId.takeLast(8) },
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                stringResource(if (device.revoked) R.string.drive_sync_device_revoked else R.string.drive_sync_device_active) +
+                                    " • " + stringResource(R.string.drive_sync_device_key, device.keyFingerprint.take(12)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (!device.currentDevice && !device.revoked) {
+                            TextButton(
+                                onClick = { onRevokeDevice(device) },
+                                enabled = !busy,
+                                modifier = Modifier.testTag("drive_sync_revoke_" + device.deviceId.takeLast(8))
+                            ) { Text(stringResource(R.string.drive_sync_device_revoke)) }
+                        }
+                    }
+                }
+            }
+        }
     }
     OutlinedButton(
         onClick = onUnpair,

@@ -65,6 +65,8 @@ protocol.txt
 keys/vault.key
 epochs/1/batches/<batch-id>.op
 epochs/1/heads/<device-id>.head
+epochs/1/devices/<device-id>.device
+epochs/1/revocations/<device-id>.revocation
 ```
 
 Each batch is a bounded JSON operation list encrypted with a random vault key using
@@ -86,10 +88,28 @@ across as many bounded batches as necessary. If a head write fails before becomi
 remain as object garbage; retrying the unchanged outbox and unchanged sync clock reuses the same batch plaintext
 and object ID rather than duplicating financial operations. If the head did become visible but acknowledgement
 failed, retry extends that visible chain with the same idempotent operation IDs and receivers skip duplicates
-exactly once. A single atomic group may contain at most 500 operations in this v1 foundation;
-larger bulk/destructive local actions still commit locally, but publishing fails closed rather
-than sending a partial group. Multi-batch atomic groups or reset/snapshot operations are required
-before treating very large resets as synchronizable production actions.
+exactly once.
+
+
+Each paired installation also has a stable random sync device identity and an ECDSA P-256 signing key.
+The private signing key is stored only in Android-Keystore-wrapped device configuration. Registration is
+a signed encrypted self-attestation object under `devices/`, including a non-authoritative device label
+for user-facing revocation management; mutable per-device heads are signed over the
+device ID, batch ID, sequence, Lamport clock and update timestamp. Batch plaintext remains unsigned so
+interrupted deterministic retries stay byte-identical. Receivers require a registered key, verify every
+head signature and durably checkpoint the first public-key fingerprint they observe for each device. A
+changed registration key then fails closed instead of silently replacing the writer. Revocation is a
+separate signed immutable object written by another active registered device. It binds the target head
+sequence/batch ID observed by the revoker; operations at or before that point remain part of history,
+while the target cannot publish further heads and any post-revocation head advancement fails closed on
+receivers. Unpairing remains local-only and is not revocation.
+
+This device layer provides continuity and attribution inside a shared vault; it is not a provider access
+control boundary. Every member with the vault passphrase/key can still overwrite or delete provider
+objects, so a malicious vault member can cause fail-closed denial of sync. A fresh device that has not yet
+checkpointed a device key trusts the first valid registration it sees for that device. Provider object
+replacement after checkpointing is detected. These boundaries are why provider compromise must still be
+treated as an integrity/availability threat even though plaintext remains encrypted.
 
 Pulling decrypts per-device heads, verifies that a head is stored under its declared device
 ID, follows each linear immutable parent chain, rejects cycles, missing batch objects,
@@ -220,13 +240,13 @@ case is resolved atomically: an untouched, unpublished, exactly default system-g
 is superseded so the existing budget settings can import. Any user edit, additional local document or
 previously published local lineage remains conflict-preserving rather than being overwritten. It has not
 yet run against a real Google account, automatic background sync is
-not enabled, and device registration/signing, revocation, snapshot/compaction and vault migration/reset
-republishing remain absent. The reference
+not enabled, while snapshot/compaction and vault migration/reset republishing remain absent. The reference
 filesystem transport's conditional writes are process-local test semantics, and Google Drive provides no documented
-create-if-absent or compare-and-swap guarantee for this design. The shared vault key authenticates
-ciphertext but does
-not yet attribute individual writes to a device signature. A fresh device that has never observed
-a head cannot detect that the provider already rolled that head back. A backup restored into
+create-if-absent or compare-and-swap guarantee for this design. Device signatures authenticate mutable
+heads against registered keys, but the shared vault key still cannot prevent a vault member or provider
+from deleting or replacing objects. A fresh device that has never observed
+a head cannot detect that the provider already rolled that head back beyond the signed head evidence
+currently visible. A backup restored into
 an existing synchronization lineage is a new fork when that lineage has advanced after the
 backup; revision numbers are preserved for fresh-vault convergence, not as proof of missing
 intervening history. Financial records

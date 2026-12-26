@@ -106,4 +106,19 @@
     <string name="drive_sync_field_next_due_date">Next due date</string>
     <string name="drive_sync_field_apr">APR</string>
     <string name="drive_sync_field_tax_set_aside">Tax set-aside</string>
+    <string name="drive_sync_devices_title">Registered devices</string>
+    <string name="drive_sync_devices_load">Show registered devices</string>
+    <string name="drive_sync_devices_refresh">Refresh devices</string>
+    <string name="drive_sync_devices_loading">Loading registered devices…</string>
+    <string name="drive_sync_devices_failed">Registered devices could not be loaded. Your local data remains unchanged.</string>
+    <string name="drive_sync_device_current">This device</string>
+    <string name="drive_sync_device_active">Active</string>
+    <string name="drive_sync_device_revoked">Revoked</string>
+    <string name="drive_sync_device_key">Key fingerprint: %1$s</string>
+    <string name="drive_sync_device_revoke">Revoke</string>
+    <string name="drive_sync_device_revoke_title">Revoke this device?</string>
+    <string name="drive_sync_device_revoke_body">The selected device will no longer be trusted for new sync operations. Operations already published before revocation remain part of the vault history. Use this only for a lost, replaced or untrusted device.</string>
+    <string name="drive_sync_device_revoke_confirm">Revoke device</string>
+    <string name="drive_sync_device_revoked_message">Device revoked. It cannot publish new sync operations.</string>
+    <string name="drive_sync_device_revoke_failed">The device could not be revoked. No revocation was saved.</string>
 </resources>
