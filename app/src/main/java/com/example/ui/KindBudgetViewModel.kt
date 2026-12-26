@@ -80,6 +80,7 @@ import com.example.data.currentCalendarMonthKey
 import com.example.data.findDueAutoLogRules
 import com.example.data.recurrenceAnchorDay
 import com.example.data.recurringPeriodKey
+import com.example.notifications.RecurringAutoLogScheduler
 import com.example.ui.components.BudgetLimitCue
 import com.example.ui.components.computeBudgetLimitCues
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -785,6 +786,7 @@ class KindBudgetViewModel(
         if (recurringRuleRepository == null) return
         viewModelScope.launch {
             recurringRules.collect { rules ->
+                coachAppContext?.let { RecurringAutoLogScheduler.sync(it, rules) }
                 val dueRules = findDueAutoLogRules(rules)
                 if (dueRules.isEmpty()) return@collect
                 var loggedCount = 0
