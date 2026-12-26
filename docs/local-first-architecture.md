@@ -109,11 +109,15 @@ Remote application is conflict-preserving rather than last-write-wins:
   because revision history is not portable.
 
 This is a foundation, not production sync. Vault-boundary owner linking is implemented and
-cross-owner convergence/conflict tests pass, but it is not currently wired to a user-facing
-pairing screen, background worker, Google Drive/provider adapter, device registration/signing,
-revocation, conflict-resolution UI, snapshot/compaction or multi-batch atomic transaction groups.
-The reference filesystem transport's conditional writes are process-local test semantics, not
-provider-enforced compare-and-swap. The shared vault key authenticates ciphertext but does not
+cross-owner convergence/conflict tests pass. A Google Drive object-storage adapter now implements
+resumable encrypted-object uploads, paging, checksum validation, duplicate fail-closed behavior,
+token invalidation/retry and Play-services OAuth authorization plumbing, but it is not wired to a
+user-facing pairing screen or background worker and has not yet run against a real Google account.
+Device registration/signing, revocation, conflict-resolution UI, snapshot/compaction and
+multi-batch atomic transaction groups remain absent. The reference filesystem transport's
+conditional writes are process-local test semantics, and Google Drive provides no documented
+create-if-absent or compare-and-swap guarantee for this design. The shared vault key authenticates
+ciphertext but does not
 yet attribute individual writes to a device signature. A fresh device that has never observed
 a head cannot detect that the provider already rolled that head back. A backup restored into
 an existing synchronization lineage is a new fork when that lineage has advanced after the
