@@ -1054,7 +1054,7 @@ private fun KindBudgetAuthenticatedShell(
                             },
                             onOpenFreshStartPayday = { showPaydayPlan = true },
                             onOpenFinanceBackup = { showFinanceBackup = true },
-                            financeBackupAvailable = !isLocalAccount,
+                            financeBackupAvailable = true,
                             localAccountMode = isLocalAccount,
                             onResetMonthlyEstimate = { showFreshStartSheet = true },
                             onReopenSetupWizard = {

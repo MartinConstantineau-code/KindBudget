@@ -100,11 +100,35 @@ still future phase-4/5 work and must never merge the two owners silently. When a
 owner opens the explicit account chooser, automatic Google restoration is disabled there
 so that simply opening the chooser cannot silently switch owners.
 
-The encrypted backup/restore screen is deliberately hidden in local-owner mode because the
-existing implementation is Firestore-first. Smart Drop's individual core writes use the
-local repository, but a single atomic cross-record Smart Drop batch receipt is still not
-implemented on either backend. Those are explicit degradation boundaries, not silent
-cloud fallbacks.
+Local-owner mode exposes the same encrypted backup/restore screen through a distinct
+local-document envelope. Smart Drop's individual core writes use the local repository, but a
+single atomic cross-record Smart Drop batch receipt is still not implemented on either backend.
+That is an explicit degradation boundary, not a silent cloud fallback.
+
+## Portable local backup and restore
+
+The local backup is a full-fidelity, owner-scoped snapshot of `local_documents`, including
+tombstones. It deliberately does not copy historical `local_mutations` rows: restore derives one
+idempotent mutation for each restored document so future sync can publish final state without
+replaying superseded writes. Restore orders dependent reference data before dependent records
+(for example cash accounts before transactions and registered accounts before registered entries). Attachments and large files stored outside the database are not
+covered.
+
+`KINDBUDGET-LOCAL-BACKUP-1` is a bounded authenticated envelope independent of the database's
+device-bound keystore key. The plaintext snapshot is JSON, encrypted with AES-GCM using a key
+derived from the user's passphrase by PBKDF2-HMAC-SHA256 with 600,000 iterations; the magic,
+salt and IV are authenticated as additional data. The format accepts at most 16 MiB and 5,000
+documents, embeds a coverage map, validates every collection, document ID, payload, timestamp,
+revision, canonical collection codec shape and supported financial bound, and is detected by its
+authenticated header rather than by file name.
+
+Restore is portable across fresh local installs. The random backup owner ID is rewritten to the
+current local owner in owner-scoped `id`/`userId` payload fields and in the profile document ID;
+other document IDs remain stable. Restore never overwrites an existing ID: semantically identical
+records are idempotent skips and differing records are refused as conflicts. Validation and all
+writes run in one Room transaction, so interruption cannot leave a partially restored document
+set. Restoring a trusted backup can intentionally resurrect records that were deleted after that
+backup was made; this is why the UI requires passphrase entry, preview counts and confirmation.
 
 ### Phase 3 — personal finance modules
 
@@ -135,14 +159,14 @@ cloud fallbacks.
   SQLCipher 4.22.0 is used because it is the latest stable SQLCipher for Android release with
   Room 2 integration. File deletion removes the plaintext migration source from the filesystem
   namespace; it is not a hardware guarantee that every stale flash block was erased.
-- Android Keystore wrapping is device-bound protection, not a recovery system. A wiped keystore
-  or lost device can make the local database unreadable until the portable backup/recovery-key
-  phase exists. The encrypted store also does not claim protection from an already-unlocked or
-  compromised device.
+- Android Keystore wrapping is device-bound protection, not automatic recovery. A wiped keystore
+  or lost device can make the local database unreadable unless the user has a current portable
+  passphrase-encrypted backup. The encrypted store also does not claim protection from an
+  already-unlocked or compromised device.
 - The local owner ID is not suitable for server authorization. Cloud writes still require
   Firebase Auth and the existing Firestore rules.
-- Export/restore remains user-initiated and passphrase-encrypted through the existing
-  backup flow. Local-first storage is not a substitute for a backup.
+- Export/restore remains user-initiated and passphrase-encrypted. Local-first storage is not a
+  substitute for a current backup, and the backup passphrase cannot be recovered by KindBudget.
 - No real financial records, production Firebase configuration, keystores, or passphrases
   belong in tests or fixtures.
 

@@ -3,6 +3,11 @@
     <string name="backup_back">Back</string>
     <string name="backup_scope">Save an encrypted copy of buckets, cash accounts, recurring schedules, transactions, savings, debts, reminders, TFSA, FHSA and RRSP account and activity records, and planned items. Choose where the file is stored.</string>
     <string name="backup_excludes">Room checks, payday plans, profile settings, impulse history, AI chats and attachments are not included. Records are fetched from the server, but not all at the exact same instant.</string>
+    <string name="backup_scope_local">Save an encrypted copy of every local record stored by KindBudget on this device, including buckets, accounts, schedules, transactions, savings, debts, reminders, registered finance records, payday plans, profile settings, impulse history, AI coach records and deletion tombstones. Choose where the file is stored.</string>
+    <string name="backup_excludes_local">Attachments and other large files stored outside the local database are not included. The backup is a consistent local snapshot; synchronization outbox entries are recreated during restore.</string>
+    <string name="backup_restore_note_local">Restore adds missing record IDs only and never replaces existing records. It runs in one atomic local transaction: if interrupted, nothing is partially written. The random on-device owner ID is rewritten so a fresh local install can restore the backup. Only restore a trusted backup you intend to use; records deleted after it was created can return.</string>
+    <string name="backup_failed_local">Could not finish. Check file access and available storage, then try again.</string>
+    <string name="backup_open_failed_local">Could not open or review this backup. Check the passphrase and file, then try again.</string>
     <string name="backup_create">Create backup</string>
     <string name="backup_restore">Open backup to restore</string>
     <string name="backup_passphrase_hint">Use a unique passphrase of at least 12 characters. Keep it somewhere safe: KindBudget cannot recover it. The file is encrypted before being saved.</string>
