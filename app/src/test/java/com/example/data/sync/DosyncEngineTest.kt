@@ -706,6 +706,8 @@ class DosyncEngineTest {
     }
     assertTrue(delegate.read(DosyncEngine.headPath("device-a-test")) != null)
     assertEquals(501L, storeA.observePendingMutationCount(OWNER).first())
+    val pullBeforeRetry = engineA.pull(OWNER)
+    assertEquals(501, pullBeforeRetry.applied)
     val batchNames = File(root, "epochs/1/batches").listFiles().orEmpty().map { it.name }.toSet()
     assertEquals(3, batchNames.size)
 
