@@ -176,7 +176,12 @@ class GoogleDriveSyncTransportTest {
     val storeB = store()
     val engineA = DosyncEngine(storeA, transport, vault.vaultKey, "device-a-drive", vault.ownerId)
     val engineB = DosyncEngine(storeB, transport, vault.vaultKey, "device-b-drive", vault.ownerId)
-    val payload = JSONObject().put("name", "Groceries").toString()
+    val payload = JSONObject()
+      .put("payloadVersion", 2)
+      .put("id", "budget1")
+      .put("userId", owner)
+      .put("name", "Groceries")
+      .toString()
     storeA.upsert(
       owner,
       listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", JSONObject(payload))),

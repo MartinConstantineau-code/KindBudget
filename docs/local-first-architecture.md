@@ -41,10 +41,18 @@ The same-transaction document+outbox rule is the core invariant: a crash may los
 in-flight UI action, but it must not create a committed local write that future cloud sync
 cannot discover. Multi-document financial writes must use one store transaction.
 
-JSON payloads are versioned (`payloadVersion = 1`) and bounded. The document-store schema
-therefore need not change for ordinary domain-field additions. Collection-specific codecs
-must preserve exact cent semantics by writing the already-normalized numeric values and
-must never reparse formatted currency text.
+JSON payloads are versioned and bounded. Current writers emit `payloadVersion = 2`, in
+which user-entered money is integer cents and user-entered percentages are integer basis
+points; runtime models may still use their existing decimal-facing types, but persistence
+and synchronization must cross one exact conversion boundary. Version-1 payloads used
+decimal dollars/percentages. Live migration to schema version 3 rewrites non-deleted
+version-1 documents in place, records scanned/rewritten/tombstone counts in
+`migration:exactMoneyPayloadV2`, and fails closed rather than rounding fractional cents.
+Unpublished mutation payloads are immutable history and are not rewritten; receivers
+canonicalize legacy payloads when applying them. The document-store schema therefore need
+not change for ordinary domain-field additions. Collection-specific codecs must preserve
+exact cent semantics by writing the already-normalized numeric values and must never
+reparse formatted currency text.
 
 ## Sync and conflict rules
 
@@ -98,8 +106,12 @@ Remote application is conflict-preserving rather than last-write-wins:
   the current document, including an exact synchronized tombstone when recreating a deleted
   document. The hash normalizes top-level `id`/`userId` ownership metadata because document identity
   is already carried by the mutation key and ownership is normalized at the vault boundary. A
-  canonically identical resulting payload is accepted as an idempotent no-op,
-  and successful application installs the operation's validated resulting revision;
+  version-insensitively identical resulting payload is accepted as an idempotent no-op,
+  and successful application installs the operation's validated resulting revision. Payload
+  hashes use a version-insensitive semantic shape so exact-cent migration does not
+  invalidate pending mutation lineage; hashes are compatibility evidence only, never the
+  stored financial representation. Remote upserts are stored in current payload form after
+  exact conversion, while their immutable operation payloads remain unchanged;
 - a delete applies only against the exact current non-deleted revision and canonical
   base-payload hash, except that a backup-derived tombstone snapshot (`baseRevision = 0`)
   is an idempotent no-op on a device that never had the document;
@@ -211,7 +223,9 @@ derived from the user's passphrase by PBKDF2-HMAC-SHA256 with 600,000 iterations
 salt and IV are authenticated as additional data. The format accepts at most 16 MiB and 5,000
 documents, embeds a coverage map, validates every collection, document ID, payload, timestamp,
 revision, canonical collection codec shape and supported financial bound, and is detected by its
-authenticated header rather than by file name.
+authenticated header rather than by file name. Version-1 backup payloads are migrated to
+the current exact-cent representation during authenticated decryption; a fractional-cent
+legacy value makes the backup unreadable rather than being silently rounded.
 
 Restore is portable across fresh local installs. The random backup owner ID is rewritten to the
 current local owner in owner-scoped `id`/`userId` payload fields and in the profile document ID;
