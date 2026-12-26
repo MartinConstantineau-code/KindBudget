@@ -34,10 +34,12 @@ internal class DosyncEngine(
     private val transport: SyncObjectTransport,
     private val vaultKey: ByteArray,
     private val deviceId: String,
+    vaultOwnerId: String? = null,
 ) {
     init {
         require(deviceId.matches(Regex("[a-zA-Z0-9_-]{8,128}"))) { "Invalid sync device id" }
         require(vaultKey.size == DosyncCrypto.VAULT_KEY_BYTES) { "Invalid sync vault key" }
+        require(vaultOwnerId == null || vaultOwnerId.matches(Regex("sync_[a-f0-9]{32}"))) { "Invalid sync owner id" }
     }
 
     suspend fun initializeVault() = withContext(Dispatchers.IO) {
@@ -53,7 +55,7 @@ internal class DosyncEngine(
     }
 
     private val publishMutex = Mutex()
-    private val sharedOwnerId = DosyncOwnerMapping.sharedOwnerId(vaultKey)
+    private val sharedOwnerId = vaultOwnerId ?: DosyncOwnerMapping.sharedOwnerId(vaultKey)
 
     suspend fun publish(ownerId: String): DosyncPublishResult? = publishMutex.withLock {
         withContext(Dispatchers.IO) {
@@ -263,19 +265,20 @@ internal class DosyncEngine(
     }
 }
 
-/** Creates or unlocks the shared vault key. The passphrase is the explicit user pairing secret. */
+/** Creates or unlocks the shared vault identity. The passphrase is the explicit user pairing secret. */
 internal object DosyncVaultBootstrap {
-    suspend fun createOrUnlockVaultKey(transport: SyncObjectTransport, passphrase: CharArray): ByteArray {
+    suspend fun createOrUnlockVaultIdentity(transport: SyncObjectTransport, passphrase: CharArray): DosyncVaultIdentity {
         val existing = transport.read(DosyncEngine.VAULT_KEY_PATH)
-        if (existing != null) return DosyncCrypto.unwrapVaultKey(existing, passphrase)
+        if (existing != null) return DosyncCrypto.unwrapVaultIdentity(existing, passphrase)
         val key = DosyncCrypto.generateVaultKey()
-        val wrapped = DosyncCrypto.wrapVaultKey(key, passphrase)
+        val ownerId = DosyncOwnerMapping.newOwnerId()
+        val wrapped = DosyncCrypto.wrapVaultIdentity(key, ownerId, passphrase)
         if (!transport.writeIfAbsent(DosyncEngine.VAULT_KEY_PATH, wrapped)) {
             val raced = transport.read(DosyncEngine.VAULT_KEY_PATH)
                 ?: throw IllegalStateException("Sync vault key disappeared during initialization.")
             key.fill(0)
-            return DosyncCrypto.unwrapVaultKey(raced, passphrase)
+            return DosyncCrypto.unwrapVaultIdentity(raced, passphrase)
         }
-        return key
+        return DosyncVaultIdentity(key, ownerId)
     }
 }

@@ -16,9 +16,10 @@ financial-safety rules in `docs/personal-reliability-phase-6.md` or the Canada p
 4. A second device starts with its own local owner until the user explicitly links it with
    the shared sync passphrase. The app must never merge two owners automatically.
 5. Explicit sync linking does not rewrite either device's local owner. Inside encrypted sync
-   objects, operations use one shared vault-owner identity derived from the vault key. At the
+   objects, operations use one shared random vault-owner identity. At the
    vault boundary, each device translates only contract-level owner fields (`id`, `userId`, and
    an owner-shaped profile document ID) between that shared identity and its own local owner.
+   The shared identity is random vault metadata, not either device owner and not a cloud account.
 
 ## Local system of record
 
@@ -59,9 +60,10 @@ epochs/1/heads/<device-id>.head
 
 Each batch is a bounded JSON operation list encrypted with a random vault key using
 AES-256-GCM; the vault key itself is wrapped with the user's explicit pairing passphrase
-using PBKDF2-HMAC-SHA256 (600,000 iterations) and AES-256-GCM. The canonical sync owner is
-`sync_<32 hex>` derived by SHA-256 from the vault key with a domain-separation label; it never
-exposes either device's random local owner inside the vault. A provider can observe object
+using PBKDF2-HMAC-SHA256 (600,000 iterations) and AES-256-GCM. The same wrapped object carries
+a random stable `sync_<32 hex>` vault-owner identity, so future key rotation can preserve the
+dataset identity while changing the encryption key. It never exposes either device's random local
+owner inside the vault. A provider can observe object
 names, sizes, timing and approximate operation counts, but not plaintext financial records.
 
 Publishing drains `local_mutations` in creation order, chunks them without splitting an
