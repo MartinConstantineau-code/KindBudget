@@ -1397,7 +1397,7 @@ class KindBudgetViewModel(
                         animationOverride = RewardAnimation.CONFETTI_BLOOM,
                         kind = CelebrationKind.SAVINGS,
                         microReward = true,
-                        badgeLabel = "+$${"%.0f".format(amountCents / 100.0)} saved"
+                        badgeLabel = "+${CanadianLocale.formatCurrency(amountCents)} saved"
                     )
                 }
                 .onFailure { showError(it) }
@@ -1413,7 +1413,7 @@ class KindBudgetViewModel(
                 .onSuccess {
                     repository.awardTokens(currentUserId, 15L)
                     recordUndo(
-                        label = "Rolled +$${"%.0f".format(amountCents / 100.0)} into ${targetBucket.name}",
+                        label = "Rolled +${CanadianLocale.formatCurrency(amountCents)} into ${targetBucket.name}",
                         action = UndoAction.BucketLimitChanged(
                             bucketId = targetBucket.id,
                             bucketName = targetBucket.name,
@@ -1424,7 +1424,7 @@ class KindBudgetViewModel(
                     )
                     triggerCelebration(
                         title = "Bucket Cushion Rolled Over!",
-                        subtitle = "Added +$${"%.0f".format(amountCents / 100.0)} cushion to ${targetBucket.name} (now $${"%.0f".format(newLimitCents / 100.0)}).",
+                        subtitle = "Added +${CanadianLocale.formatCurrency(amountCents)} cushion to ${targetBucket.name} (now ${CanadianLocale.formatCurrency(newLimitCents)}).",
                         tokens = 15L
                     )
                 }
@@ -1768,7 +1768,7 @@ class KindBudgetViewModel(
                 .onSuccess {
                     if (existing != null) {
                         recordUndo(
-                            label = "Updated ${existing.name} limit to $${"%.0f".format(newLimitCents / 100.0)}",
+                            label = "Updated ${existing.name} limit to ${CanadianLocale.formatCurrency(newLimitCents)}",
                             action = UndoAction.BucketLimitChanged(
                                 bucketId = budgetId,
                                 bucketName = existing.name,
@@ -1794,7 +1794,7 @@ class KindBudgetViewModel(
                 .onSuccess {
                     repository.awardTokens(currentUserId, 10L)
                     recordUndo(
-                        label = "Moved $${"%.0f".format(amountCents / 100.0)} from ${fromBucket.name} to ${toBucket.name}",
+                        label = "Moved ${CanadianLocale.formatCurrency(amountCents)} from ${fromBucket.name} to ${toBucket.name}",
                         action = UndoAction.BucketTransfer(
                             fromBucket = fromBucket,
                             toBucket = toBucket,
@@ -1803,7 +1803,7 @@ class KindBudgetViewModel(
                     )
                     triggerCelebration(
                         title = "Flexible Bucket Rebalance!",
-                        subtitle = "Moved $${"%.0f".format(amountCents / 100.0)} from ${fromBucket.name} to ${toBucket.name} — zero guilt.",
+                        subtitle = "Moved ${CanadianLocale.formatCurrency(amountCents)} from ${fromBucket.name} to ${toBucket.name} — zero guilt.",
                         tokens = 10L,
                         affirmation = "Adjusting your plan to fit real life is smart budgeting, never failure."
                     )
@@ -2370,7 +2370,7 @@ class KindBudgetViewModel(
                     animationOverride = if (hasInitialDeposit) RewardAnimation.CONFETTI_BLOOM else null,
                     kind = if (hasInitialDeposit) CelebrationKind.SAVINGS else CelebrationKind.GENERAL,
                     microReward = hasInitialDeposit,
-                    badgeLabel = if (hasInitialDeposit) "+$${"%.0f".format(initialAmountCents / 100.0)} saved" else null
+                    badgeLabel = if (hasInitialDeposit) "+${CanadianLocale.formatCurrency(initialAmountCents)} saved" else null
                 )
             }
             .onFailure { showError(it) }
@@ -2699,7 +2699,7 @@ class KindBudgetViewModel(
                         animationOverride = RewardAnimation.CONFETTI_BLOOM,
                         kind = CelebrationKind.SAVINGS,
                         microReward = true,
-                        badgeLabel = "+$${"%.0f".format(item.estimatedPriceCents / 100.0)} saved"
+                        badgeLabel = "+${CanadianLocale.formatCurrency(item.estimatedPriceCents)} saved"
                     )
                 }
                 .onFailure { showError(it) }
@@ -3469,7 +3469,7 @@ class KindBudgetViewModel(
                     } else {
                         ((state.remainingThisMonthCents ?: 0L) - confirmation.amountCents).coerceAtLeast(0L)
                     }
-                    val roomText = "$${"%.0f".format(java.util.Locale.US, leftRoomCents / 100.0)}"
+                    val roomText = CanadianLocale.formatCurrency(leftRoomCents)
                     triggerCelebration(
                         title = if (underBucket != null) "Still Under Budget!" else "On Track & Under Budget!",
                         subtitle = if (underBucket != null) {

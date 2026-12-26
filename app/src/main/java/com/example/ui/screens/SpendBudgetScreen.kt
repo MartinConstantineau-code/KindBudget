@@ -2620,7 +2620,7 @@ private fun EndOfMonthRolloverCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${formatCurrency(unspentRoomCents, false)} Unspent Bucket Room",
+                        text = "${formatCurrency(unspentRoomCents)} Unspent Bucket Room",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = extended.onSparkGoldContainer
@@ -2684,7 +2684,7 @@ private fun SweepUnspentToSavingsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Move unspent bucket cushion (${formatCurrency(unspentRoomCents, false)} available) into a Savings Jar for +35 Sparks!",
+                    text = "Move unspent bucket cushion (${formatCurrency(unspentRoomCents)} available) into a Savings Jar for +35 Sparks!",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
