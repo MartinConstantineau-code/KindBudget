@@ -415,7 +415,12 @@ class LocalKindBudgetRepository(
                 require(rule.lastLoggedPeriodKey != recurringPeriodKey) { "This scheduled occurrence was already logged." }
                 rule
             }
-            val accountDelta = account?.let { accountBalanceDeltaOverrideCents ?: transactionAccountBalanceDeltaCents(it, exactAmount, entryType) }
+            val requestedAccountDelta = account?.let { accountBalanceDeltaOverrideCents ?: transactionAccountBalanceDeltaCents(it, exactAmount, entryType) }
+            val accountDelta = if (account != null && safeOccurredAt > account.lastReconciledAtMillis) {
+                requestedAccountDelta
+            } else {
+                null
+            }
             val now = timestampNow()
             writeTransaction(tx, SpendTransaction(
                 id = id,

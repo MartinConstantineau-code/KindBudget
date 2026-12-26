@@ -337,6 +337,42 @@ abstract class KindBudgetCoreRepositoryBehaviorTest {
   }
 
   @Test
+  fun `backdating a new entry before reconciliation does not change the reconciled balance`() = behaviorTest {
+    val (repository, ownerId) = newSubject()
+    seedCashAccount(ownerId, "acct", 100.0)
+    reconcileCashAccount(ownerId, "acct", balance = 100.0, cutoffMillis = 2_000L)
+
+    val transactionId = repository.addTransaction(
+      userId = ownerId,
+      title = "Backdated groceries",
+      amount = 20.0,
+      categoryId = "food",
+      categoryName = "Food",
+      moodTag = MoodTag.ESSENTIAL,
+      note = null,
+      occurredAtMillis = 1_000L,
+      accountId = "acct",
+    ).requireSuccess()
+    assertEquals(100.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+
+    repository.updateTransaction(
+      userId = ownerId,
+      transactionId = transactionId,
+      title = "Backdated groceries",
+      amount = 10.0,
+      categoryId = "food",
+      categoryName = "Food",
+      moodTag = MoodTag.ESSENTIAL,
+      note = null,
+      occurredAtMillis = 1_000L,
+    ).requireSuccess()
+    assertEquals(100.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+
+    repository.deleteTransaction(ownerId, transactionId).requireSuccess()
+    assertEquals(100.0, cashAccount(ownerId, "acct")!!.balance, 0.000001)
+  }
+
+  @Test
   fun `recurring transaction marks exact schedule once and repeat period fails atomically`() = behaviorTest {
     val (repository, ownerId) = newSubject()
     seedCashAccount(ownerId, "acct", 500.0)

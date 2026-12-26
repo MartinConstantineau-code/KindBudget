@@ -773,9 +773,14 @@ class KindBudgetRepository(
                             "This scheduled occurrence was already logged."
                         }
                     }
-                    val accountDelta = account?.let {
+                    val requestedAccountDelta = account?.let {
                         accountBalanceDeltaOverrideCents
                             ?: transactionAccountBalanceDeltaCents(it, exactAmount, entryType)
+                    }
+                    val accountDelta = if (account != null && safeOccurredAt > account.lastReconciledAtMillis) {
+                        requestedAccountDelta
+                    } else {
+                        null
                     }
                     val writePayload = if (accountDelta == null) payload else payload + ("accountBalanceDeltaCents" to accountDelta)
                     tx.set(docRef, writePayload)
