@@ -59,9 +59,10 @@ internal class DosyncEngine(
         initializeVault()
         val pending = store.pendingMutations(ownerId, LocalFinanceStore.MAX_TRANSACTION_WRITES + 1)
         if (pending.isEmpty()) return@withContext null
-        val lastLamport = store.syncStateValue(ownerId, "lastLamport")?.toLongOrNull() ?: 0L
-        val parent = store.syncStateValue(ownerId, "parentBatchId")
-        val lamport = lastLamport + 1L
+        val currentHead = readOwnHead()
+        val localLamport = store.syncStateValue(ownerId, "lastLamport")?.toLongOrNull() ?: 0L
+        val parent = currentHead?.batchId ?: store.syncStateValue(ownerId, "parentBatchId")
+        val lamport = maxOf(localLamport, currentHead?.lamport ?: 0L) + 1L
         var end = pending.size
         var mutations: List<LocalMutationEntity>
         var batch: DosyncBatch
@@ -137,11 +138,14 @@ internal class DosyncEngine(
         return DosyncCycleResult(pull, publish)
     }
 
-    private suspend fun writeHead(batch: DosyncBatch, nowMillis: Long): DosyncHead {
-        val path = headPath(deviceId)
-        val prior = transport.read(path)?.let { encrypted ->
+    private suspend fun readOwnHead(): DosyncHead? =
+        transport.read(headPath(deviceId))?.let { encrypted ->
             DosyncCodec.decodeHead(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_HEAD_BYTES))
         }
+
+    private suspend fun writeHead(batch: DosyncBatch, nowMillis: Long): DosyncHead {
+        val path = headPath(deviceId)
+        val prior = readOwnHead()
         if (prior != null && prior.batchId == batch.batchId) return prior
         val head = DosyncHead(
             deviceId = deviceId,

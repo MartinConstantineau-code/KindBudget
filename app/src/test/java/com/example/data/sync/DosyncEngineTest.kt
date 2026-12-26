@@ -283,6 +283,37 @@ class DosyncEngineTest {
   }
 
   @Test
+  fun `retry after missing publish acknowledgement extends the visible device chain`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val databaseA = databases.last()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("retry chain"))), nowMillis = 1000L)
+    val originalMutations = storeA.pendingMutations(OWNER, 10)
+
+    val first = engineA.publish(OWNER)!!
+    databaseA.openHelper.writableDatabase.execSQL("DELETE FROM sync_state")
+    databaseA.openHelper.writableDatabase.execSQL("DELETE FROM sync_processed_mutations")
+    originalMutations.forEach { databaseA.dao().insertMutation(it) }
+
+    val second = engineA.publish(OWNER)!!
+
+    assertTrue(first.batchId != second.batchId)
+    val secondBatch = DosyncCodec.decodeBatch(
+      DosyncCrypto.decrypt(transport.read(DosyncEngine.batchPath(second.batchId))!!, key)
+    )
+    assertEquals(listOf(first.batchId), secondBatch.parents)
+    assertEquals(2L, secondBatch.lamport)
+    val pull = engineB.pull(OWNER)
+    assertEquals(1, pull.applied)
+    assertTrue(pull.skippedDuplicates > 0)
+    assertEquals("retry chain", JSONObject(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single().payloadJson).getString("name"))
+  }
+
+  @Test
   fun `wrong vault passphrase fails closed`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     DosyncVaultBootstrap.createOrUnlockVaultKey(transport, "correct sync passphrase".toCharArray())
