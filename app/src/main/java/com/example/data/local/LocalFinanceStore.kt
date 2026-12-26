@@ -172,6 +172,9 @@ interface LocalFinanceDao {
 
     @Query("SELECT * FROM sync_state WHERE stateKey = :stateKey")
     suspend fun syncState(stateKey: String): SyncStateEntity?
+
+    @Query("DELETE FROM sync_state WHERE stateKey = :stateKey")
+    suspend fun deleteSyncState(stateKey: String)
 }
 
 @Database(
@@ -654,9 +657,35 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
 
     suspend fun syncStateValue(ownerId: String, key: String, syncVaultId: String? = null): String? {
         validateOwner(ownerId)
+        val scopedKey = validatedSyncStateKey(key, syncVaultId)
+        return dao.syncState("$ownerId:$scopedKey")?.value
+    }
+
+    suspend fun putSyncStateValues(ownerId: String, values: Map<String, String>, syncVaultId: String? = null) {
+        validateOwner(ownerId)
+        database.withTransaction {
+            values.forEach { (key, value) ->
+                require(value.length <= 256) { "Invalid sync state value" }
+                val scopedKey = validatedSyncStateKey(key, syncVaultId)
+                dao.putSyncState(SyncStateEntity("$ownerId:$scopedKey", value))
+            }
+        }
+    }
+
+    suspend fun deleteSyncStateValues(ownerId: String, keys: List<String>, syncVaultId: String? = null) {
+        validateOwner(ownerId)
+        database.withTransaction {
+            keys.forEach { key ->
+                val scopedKey = validatedSyncStateKey(key, syncVaultId)
+                dao.deleteSyncState("$ownerId:$scopedKey")
+            }
+        }
+    }
+
+    private fun validatedSyncStateKey(key: String, syncVaultId: String?): String {
         val scopedKey = scopedSyncStateKey(key, syncVaultId)
         require(scopedKey.matches(Regex("[a-zA-Z][a-zA-Z0-9_]{1,63}"))) { "Invalid sync state key" }
-        return dao.syncState("$ownerId:$scopedKey")?.value
+        return scopedKey
     }
 
     fun observeSyncConflictCount(ownerId: String): Flow<Long> {

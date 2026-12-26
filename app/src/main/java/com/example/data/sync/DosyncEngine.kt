@@ -151,26 +151,58 @@ internal class DosyncEngine(
             "Sync transaction group exceeds the atomic plaintext ceiling"
         }
 
-        val retryPlans = buildAtomicPartPlans(sharedGroup, durableParent, localLamport + 1L)
-        val retryFinal = retryPlans.last().batch
-        if (currentHead != null && currentHead.batchId == retryFinal.batchId && currentHead.lamport == retryFinal.lamport) {
-            store.recordObservedSyncHeads(ownerId, mapOf(deviceId to (currentHead.sequence to currentHead.batchId)), sharedOwnerId)
-            store.markMutationsPublished(ownerId, localGroup, retryFinal.lamport, retryFinal.batchId, deviceId, sharedOwnerId)
-            return DosyncPublishResult(retryFinal.batchId, localGroup.size, retryPlans.size)
+        val groupId = sharedGroup.first().transactionId
+        val storedGroupId = store.syncStateValue(ownerId, ATOMIC_PUBLISH_GROUP_KEY, sharedOwnerId)
+        if (storedGroupId != null && storedGroupId != groupId) {
+            throw IllegalStateException("Interrupted atomic publication does not match the pending transaction group")
         }
-        if (currentHead != null && currentHead.batchId != durableParent) {
+        val publicationParent: String?
+        val startLamport: Long
+        if (storedGroupId == groupId) {
+            publicationParent = store.syncStateValue(ownerId, ATOMIC_PUBLISH_PARENT_KEY, sharedOwnerId)?.ifEmpty { null }
+            startLamport = store.syncStateValue(ownerId, ATOMIC_PUBLISH_LAMPORT_KEY, sharedOwnerId)?.toLongOrNull()
+                ?: throw IllegalStateException("Interrupted atomic publication is missing its starting clock")
+        } else {
+            publicationParent = currentHead?.batchId ?: durableParent
+            startLamport = maxOf(localLamport, currentHead?.lamport ?: 0L) + 1L
+            store.putSyncStateValues(
+                ownerId,
+                mapOf(
+                    ATOMIC_PUBLISH_GROUP_KEY to groupId,
+                    ATOMIC_PUBLISH_PARENT_KEY to publicationParent.orEmpty(),
+                    ATOMIC_PUBLISH_LAMPORT_KEY to startLamport.toString(),
+                ),
+                sharedOwnerId,
+            )
+        }
+        require(startLamport > 0L) { "Invalid atomic publication clock" }
+
+        val plans = buildAtomicPartPlans(sharedGroup, publicationParent, startLamport)
+        val finalBatch = plans.last().batch
+        if (currentHead != null && currentHead.batchId == finalBatch.batchId && currentHead.lamport == finalBatch.lamport) {
+            store.recordObservedSyncHeads(ownerId, mapOf(deviceId to (currentHead.sequence to currentHead.batchId)), sharedOwnerId)
+            store.markMutationsPublished(ownerId, localGroup, finalBatch.lamport, finalBatch.batchId, deviceId, sharedOwnerId)
+            clearAtomicPublishIntent(ownerId)
+            return DosyncPublishResult(finalBatch.batchId, localGroup.size, plans.size)
+        }
+        if (currentHead != null && currentHead.batchId != publicationParent) {
             throw IllegalStateException("Visible sync head does not prove interrupted atomic group publication")
         }
 
-        val parent = currentHead?.batchId ?: durableParent
-        val startLamport = maxOf(localLamport, currentHead?.lamport ?: 0L) + 1L
-        val plans = buildAtomicPartPlans(sharedGroup, parent, startLamport)
         plans.forEach { plan -> writeImmutableBatch(plan.batch, plan.plaintext) }
-        val finalBatch = plans.last().batch
         val head = writeHead(finalBatch, System.currentTimeMillis(), plans.size.toLong())
         store.recordObservedSyncHeads(ownerId, mapOf(deviceId to (head.sequence to head.batchId)), sharedOwnerId)
         store.markMutationsPublished(ownerId, localGroup, finalBatch.lamport, finalBatch.batchId, deviceId, sharedOwnerId)
+        clearAtomicPublishIntent(ownerId)
         return DosyncPublishResult(finalBatch.batchId, localGroup.size, plans.size)
+    }
+
+    private suspend fun clearAtomicPublishIntent(ownerId: String) {
+        store.deleteSyncStateValues(
+            ownerId,
+            listOf(ATOMIC_PUBLISH_GROUP_KEY, ATOMIC_PUBLISH_PARENT_KEY, ATOMIC_PUBLISH_LAMPORT_KEY),
+            sharedOwnerId,
+        )
     }
 
     private data class AtomicPartPlan(
@@ -511,6 +543,9 @@ internal class DosyncEngine(
         private const val PUBLISH_PLAINTEXT_BUDGET_BYTES = 12 * 1024 * 1024
         private const val ATOMIC_PART_OPERATION_BUDGET_BYTES = 10L * 1024L * 1024L
         private const val ATOMIC_GROUP_PUBLISH_LIMIT = DosyncCodec.MAX_ATOMIC_GROUP_OPERATIONS + 1
+        private const val ATOMIC_PUBLISH_GROUP_KEY = "apGroup"
+        private const val ATOMIC_PUBLISH_PARENT_KEY = "apParent"
+        private const val ATOMIC_PUBLISH_LAMPORT_KEY = "apLamport"
 
         fun batchPath(batchId: String): String = "epochs/1/batches/$batchId.op"
         fun headPath(deviceId: String): String = "epochs/1/heads/$deviceId.head"
