@@ -391,6 +391,30 @@ class DosyncEngineTest {
   }
 
   @Test
+  fun `corrupted immutable batch ciphertext fails closed without applying partial state`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = DosyncEngine(storeB, transport, key, "device-b-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("ciphertext integrity"))), nowMillis = 1000L)
+    val published = engineA.publish(OWNER)!!
+    val batchFile = File(root, DosyncEngine.batchPath(published.batchId))
+    val corrupted = batchFile.readBytes()
+    corrupted[corrupted.lastIndex] = (corrupted.last().toInt() xor 1).toByte()
+    batchFile.writeBytes(corrupted)
+
+    try {
+      engineB.pull(OWNER)
+      fail("corrupted sync batch should fail closed")
+    } catch (_: Exception) {
+    }
+    assertTrue(storeB.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().isEmpty())
+  }
+
+  @Test
   fun `wrong vault passphrase fails closed`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
     DosyncVaultBootstrap.createOrUnlockVaultKey(transport, "correct sync passphrase".toCharArray())
