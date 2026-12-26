@@ -44,9 +44,75 @@ internal object FinanceBackupCodec {
         return FinanceBackup(json.getString("owner"), json.getLong("createdAtMillis"), (0 until array.length()).map {
             val row = array.getJSONObject(it)
             val fields = row.getJSONObject("fields")
-            BackupRecord(BackupCollection.valueOf(row.getString("collection")), row.getString("id"),
-                fields.keys().asSequence().associateWith { key -> fields.get(key).let { value -> if (value == JSONObject.NULL) null else value } })
+            val collection = BackupCollection.valueOf(row.getString("collection"))
+            val rawFields = fields.keys().asSequence().associateWith { key ->
+                fields.get(key).let { value -> if (value == JSONObject.NULL) null else value }
+            }
+            BackupRecord(collection, row.getString("id"), migrateLegacyExactMoneyFields(collection, rawFields))
         }).also { it.validate() }
+    }
+
+    /**
+     * Version-1 files written before the exact-runtime migration used decimal dollar/percent keys.
+     * Convert those serialized values once, fail closed on fractional cents, and never keep both
+     * representations in the restored record.
+     */
+    private fun migrateLegacyExactMoneyFields(collection: BackupCollection, fields: Map<String, Any?>): Map<String, Any?> {
+        val migrated = fields.toMutableMap()
+        fun money(centsKey: String, legacyKey: String, signed: Boolean = false) {
+            if (!migrated.containsKey(legacyKey)) return
+            val raw = migrated.remove(legacyKey)
+            val converted = raw?.let {
+                require(it is Number) { "Legacy backup money value must be numeric" }
+                val decimal = java.math.BigDecimal(it.toString())
+                if (signed) com.example.finance.BudgetMoney.exactSignedCents(decimal)
+                else com.example.finance.BudgetMoney.nonNegativeCents(decimal)
+            }
+            val exact = migrated[centsKey]
+            if (exact != null) {
+                require(exact is Number && converted != null && exact.toLong() == converted) {
+                    "Conflicting legacy and exact backup money values"
+                }
+            } else {
+                migrated[centsKey] = converted
+            }
+        }
+        fun percent(basisPointsKey: String, legacyKey: String) {
+            if (!migrated.containsKey(legacyKey)) return
+            val raw = migrated.remove(legacyKey)
+            require(raw is Number) { "Legacy backup percentage value must be numeric" }
+            val converted = com.example.finance.BudgetMoney.exactBasisPoints(java.math.BigDecimal(raw.toString()))
+            val exact = migrated[basisPointsKey]
+            if (exact != null) {
+                require(exact is Number && exact.toLong() == converted) { "Conflicting legacy and exact backup percentage values" }
+            } else {
+                migrated[basisPointsKey] = converted
+            }
+        }
+        when (collection) {
+            BackupCollection.BUDGETS -> money("monthlyLimitCents", "monthlyLimit")
+            BackupCollection.CASH_ACCOUNTS -> {
+                money("balanceCents", "balance", signed = true)
+                money("creditLimitCents", "creditLimit")
+            }
+            BackupCollection.RECURRING_RULES -> money("amountCents", "amount")
+            BackupCollection.TRANSACTIONS -> money("amountCents", "amount")
+            BackupCollection.SAVINGS -> {
+                money("targetAmountCents", "targetAmount")
+                money("currentAmountCents", "currentAmount")
+            }
+            BackupCollection.DEBTS -> {
+                money("originalBalanceCents", "originalBalance")
+                money("currentBalanceCents", "currentBalance")
+                percent("aprBasisPoints", "aprPercent")
+                money("minimumPaymentCents", "minimumPayment")
+            }
+            BackupCollection.REMINDERS -> money("amountCents", "amount")
+            BackupCollection.REGISTERED_ACCOUNTS,
+            BackupCollection.REGISTERED_ENTRIES,
+            BackupCollection.FORECAST_EVENTS -> Unit
+        }
+        return migrated
     }
 }
 
