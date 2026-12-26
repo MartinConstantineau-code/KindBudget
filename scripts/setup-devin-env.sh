@@ -43,18 +43,19 @@ SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
 export JAVA_HOME="$TOOLS_DIR/jdk21"
 export PATH="$JAVA_HOME/bin:$PATH"
 yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
+# API 36 is the validated emulator target; the 36.1 image crashed SurfaceFlinger in Linux KVM validation.
 "$SDKMANAGER" --sdk_root="$SDK_DIR" --install \
   'platform-tools' \
   'emulator' \
-  'platforms/android-37.2' \
-  'build-tools/37.0.0' \
-  'system-images/android-36.1/google_apis/x86_64'
+  'platforms;android-37.2' \
+  'build-tools;37.0.0' \
+  'system-images;android-36;google_apis;x86_64'
 
 AVDMANAGER="$SDK_DIR/cmdline-tools/latest/bin/avdmanager"
 if ! "$AVDMANAGER" list avd 2>/dev/null | grep -q 'Name: kbtest'; then
   echo no | "$AVDMANAGER" create avd \
     --name kbtest \
-    --package 'system-images;android-36.1;google_apis;x86_64' \
+    --package 'system-images;android-36;google_apis;x86_64' \
     --device pixel_6 >/dev/null
 fi
 
