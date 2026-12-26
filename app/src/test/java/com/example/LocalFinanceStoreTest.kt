@@ -105,6 +105,25 @@ class LocalFinanceStoreTest {
   }
 
   @Test
+  fun `more than one hundred atomic writes can commit as one bulk operation`() = runTest {
+    val result = runCatching {
+      store.transact(OWNER) { tx ->
+        repeat(LocalFinanceStore.MAX_TRANSACTION_WRITES + 1) { index ->
+          tx.upsertDocument(
+            LocalFinanceCollections.BUDGETS,
+            "budget$index",
+            LocalFinanceSerialization.encodeBudget(BudgetCategory(id = "budget$index", userId = OWNER, name = "Budget $index")),
+          )
+        }
+      }
+    }
+
+    assertTrue(result.isSuccess)
+    assertEquals(LocalFinanceStore.MAX_TRANSACTION_WRITES + 1, store.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().size)
+    assertEquals((LocalFinanceStore.MAX_TRANSACTION_WRITES + 1).toLong(), store.observePendingMutationCount(OWNER).first())
+  }
+
+  @Test
   fun `second upsert increments revision and deletion leaves tombstone plus delete outbox`() = runTest {
     val payload = LocalFinanceSerialization.encodeBudget(BudgetCategory(id = "budget1", userId = OWNER, name = "Groceries"))
     store.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload)), nowMillis = 1_000L)
