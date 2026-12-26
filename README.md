@@ -26,9 +26,9 @@ receipts with an explicit final-total line are parsed on-device first; Firebase 
 fallback for ambiguous language, complex receipts, document scanning and coach replies. The
 current production local-owner path uses a SQLCipher-encrypted Room document store, mutation
 outbox and device-local identity for core budgeting workflows. Google sign-in and Firestore
-remain a separate cloud-owner path; owner linking, counted migration, cloud sync draining and
-local-owner backup/restore are still incomplete. See `docs/local-first-architecture.md` for the
-current degradation boundaries.
+remain a separate cloud-owner path; local-owner portable encrypted backup/restore is available,
+while owner linking, counted migration and cloud sync draining are still incomplete. See
+`docs/local-first-architecture.md` for the current degradation boundaries.
 
 ## Developer documentation
 
@@ -78,7 +78,7 @@ python scripts/check-payday-plan.py
 python scripts/check-reliability.py
 python scripts/check-forecast.py
 ./gradlew testDebugUnitTest assembleDebug lintDebug
-./gradlew connectedDebugAndroidTest   # with a booted emulator/device; covers SQLCipher migration/recovery
+./gradlew connectedDebugAndroidTest   # with a booted emulator/device; covers SQLCipher migration/recovery and encrypted local backup restoration
 node --check firestore.test.js
 npm install
 npm run test:firestore

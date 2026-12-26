@@ -46,19 +46,32 @@ assert "actual.toDate().time == value.toDate().time" in backup
 assert "val missing = chunk.filter { !snapshots.getValue(it).exists() }" in backup
 assert 'tx.delete(room)' in backup and '"room" -> continue' in backup
 codec = (java / "data/FinanceBackupCodec.kt").read_text()
-assert '"AES/GCM/NoPadding"' in codec and "600_000" in codec and 'cipher.updateAAD' in codec
+crypto = (java / "data/PassphraseBackupCrypto.kt").read_text()
+assert '"AES/GCM/NoPadding"' in crypto and "600_000" in crypto and 'cipher.updateAAD' in crypto
 assert 'FORECAST_EVENTS("plannedEvents"' in codec and '"reviewed", "revision", "editToken"' in codec
 assert '"revision" to 1L' in backup
 local_store = (java / "data/local/LocalFinanceStore.kt").read_text()
+local_backup_codec = (java / "data/local/LocalFinanceBackupCodec.kt").read_text()
+local_backup_repo = (java / "data/local/LocalFinanceBackupRepository.kt").read_text()
+assert 'KINDBUDGET-LOCAL-BACKUP-1' in local_backup_codec and '16 * 1024 * 1024' in local_backup_codec
+assert 'local_documents' in local_backup_codec and 'local_mutations' in local_backup_codec
+assert 'LocalBackupPayloadValidator.validate' in local_backup_codec
+assert 'decodeRegisteredRoom' in local_backup_codec and 'decodePaydayPlan' in local_backup_codec
+assert 'store.transact(ownerId)' in local_backup_repo and 'tx.restoreDocument' in local_backup_repo
+assert 'will not overwrite it' in local_backup_repo and 'LocalBackupJson.canonical' in local_backup_repo
+main_activity = (java / "MainActivity.kt").read_text()
+assert 'financeBackupAvailable = !isLocalAccount' not in main_activity
+assert 'showFinanceBackup && !isLocalAccount' not in main_activity
 local_encryption = (java / "data/local/LocalDatabaseEncryption.kt").read_text()
 gradle = (root / "app/build.gradle.kts").read_text()
 assert "implementation(libs.sqlcipher.android)" in gradle
 assert "openHelperFactory(LocalDatabaseEncryption.prepareAndCreateFactory" in local_store
 assert "exportSchema = true" in local_store
+assert "payloadJson = if (deleted) null else document.payloadJson" in local_store
 assert "sqlcipher_export" in local_encryption and "PRAGMA encrypted.user_version" in local_encryption
 assert "AndroidKeyStore" in local_encryption and "randomHex(32)" in local_encryption
 assert "android:allowBackup=\"false\"" in (root / "app/src/main/AndroidManifest.xml").read_text()
 for path in ["backup_rules.xml", "data_extraction_rules.xml"]:
     ET.parse(res / "xml" / path)
 print(f"PASS: {len(keys)} bilingual reliability/backup resources, placeholders and reference parity")
-print("PASS: 7 metadata-aware streams, 5 transactional balance changes, scoped create-only backup and backup inclusion/exclusion structure")
+print("PASS: 7 metadata-aware streams, 5 transactional balance changes, scoped create-only cloud backup and atomic validated local backup structure")

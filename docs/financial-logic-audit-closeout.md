@@ -118,9 +118,9 @@ Bulk deletion of unrelated transactions remains a multi-operation flow and is no
 
 ## 4. Backup and restore policy
 
-Backup files are encrypted using the existing Android keystore-backed codec. Android Auto Backup remains disabled.
+Backup files are encrypted with a passphrase-derived authenticated envelope. Android Auto Backup remains disabled. The Firestore account format and the local-owner document format use different authenticated headers; the app detects the format from the header rather than the file name.
 
-Restore behavior:
+Firestore restore behavior:
 
 1. validate schema, ownership, bounds and links;
 2. server-read current records;
@@ -133,7 +133,9 @@ Restore behavior:
 9. never infer missing historical links by name matching;
 10. never blindly delete uncertain committed state as a rollback.
 
-Timestamp comparison truncates Firestore timestamps to milliseconds because portable backups store millisecond precision. Money values are canonicalized numerically before comparison. Registered contribution-room statements are deliberately not exported as restorable authority.
+Timestamp comparison truncates Firestore timestamps to milliseconds because portable backups store millisecond precision. Money values are canonicalized numerically before comparison. Registered contribution-room statements are deliberately not exported as restorable authority from the Firestore account format.
+
+Local-owner backup behavior is specified in `docs/local-first-architecture.md`: it covers the complete owner-scoped local document snapshot, restores missing IDs only, refuses conflicting existing records, rewrites the random local owner for fresh-device recovery, derives final-state sync mutations, and commits the validated restore in one Room transaction.
 
 The 400-record connected-group refusal is retained. Splitting such a group could mix a stored balance snapshot with transactions already included in that balance. A safe resumable design would require a trusted backend migration journal; it was not added merely to remove the limit.
 
