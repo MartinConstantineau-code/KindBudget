@@ -976,9 +976,9 @@ private fun KindBudgetAuthenticatedShell(
                                 .statusBarsPadding()
                                 .navigationBarsPadding()
                         )
-                    } else if (showFinanceBackup && !isLocalAccount) {
+                    } else if (showFinanceBackup) {
                         com.example.ui.screens.FinanceBackupScreen(currentUserId, onBack = { showFinanceBackup = false },
-                            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding())
+                            modifier = Modifier.fillMaxSize())
                     } else if (showForecast) {
                         PersonalForecastScreen(
                             state = current,
@@ -1054,7 +1054,7 @@ private fun KindBudgetAuthenticatedShell(
                             },
                             onOpenFreshStartPayday = { showPaydayPlan = true },
                             onOpenFinanceBackup = { showFinanceBackup = true },
-                            financeBackupAvailable = !isLocalAccount,
+                            financeBackupAvailable = true,
                             localAccountMode = isLocalAccount,
                             onResetMonthlyEstimate = { showFreshStartSheet = true },
                             onReopenSetupWizard = {

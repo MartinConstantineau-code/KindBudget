@@ -17,7 +17,7 @@ import java.util.Date
 internal class BackupRestoreConflictException(cause: Throwable) : Exception(cause)
 private class BackupRecordMismatchException(message: String) : IllegalArgumentException(message)
 
-internal data class BackupPreview(val backup: FinanceBackup, val missing: Int, val existing: Int)
+internal data class BackupPreview(val backup: KindBudgetBackupPayload, val missing: Int, val existing: Int)
 
 internal class BackupPartialRestoreException(
     val createdCount: Int,
@@ -42,7 +42,7 @@ internal fun backupRestorePayload(record: BackupRecord, uid: String): Map<String
 }
 
 /** All restored documents must still pass the ordinary owner-only Firestore create rules. */
-internal class FinanceBackupRepository(context: Context, private val uid: String) {
+internal class FinanceBackupRepository(context: Context, private val uid: String) : KindBudgetBackupRepository {
     private val db = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
     private fun checkOwner() { check(FirebaseAuth.getInstance().currentUser?.uid == uid) }
     private fun collection(path: String) = db.collection("users").document(uid).collection(path)
@@ -84,13 +84,18 @@ internal class FinanceBackupRepository(context: Context, private val uid: String
         return rows
     }
 
-    suspend fun collect(): FinanceBackup {
+    override suspend fun collect(): FinanceBackup {
         // Sequential collection reads can straddle an atomic write. Verify a second pass
         // before exposing a backup snapshot; never export pending or changing data as final.
         val rows = collectRows()
         val verified = collectRows()
         require(rows.toSet() == verified.toSet()) { "Financial records changed during backup. Retry after they sync." }
         return FinanceBackup(uid, System.currentTimeMillis(), rows).also { it.validate() }
+    }
+
+    override suspend fun preview(backup: KindBudgetBackupPayload): BackupPreview {
+        require(backup is FinanceBackup) { "Unsupported backup format." }
+        return preview(backup)
     }
 
     suspend fun preview(backup: FinanceBackup): BackupPreview {
@@ -148,6 +153,11 @@ internal class FinanceBackupRepository(context: Context, private val uid: String
      * Clear the matching room check in the same transaction as each restored entry.
      * Earlier confirmed batches remain if a later one fails. Re-preview to resume safely.
      */
+    override suspend fun restore(backup: KindBudgetBackupPayload): Int {
+        require(backup is FinanceBackup) { "Unsupported backup format." }
+        return restore(backup)
+    }
+
     suspend fun restore(backup: FinanceBackup): Int {
         checkOwner()
         backup.validate()

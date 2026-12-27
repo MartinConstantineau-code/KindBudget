@@ -2,62 +2,28 @@ package com.example.data
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
+
+internal interface KindBudgetBackupPayload
 
 /** Fixed version, bounded authenticated envelope. No cloud, key, or passphrase is needed by the app server. */
 internal object FinanceBackupCodec {
     private val magic = "KINDBUDGET-BACKUP-1".toByteArray(Charsets.US_ASCII)
-    private const val SALT_BYTES = 16
-    private const val IV_BYTES = 12
-    private const val TAG_BYTES = 16
-    private const val ITERATIONS = 600_000
     const val MAX_FILE_BYTES = 8 * 1024 * 1024
     const val MAX_RECORDS = 5_000
 
     fun encrypt(payload: FinanceBackup, password: CharArray): ByteArray {
-        require(password.size in 12..256)
         val plain = toJson(payload).toString().toByteArray(Charsets.UTF_8)
         try {
-            require(plain.size <= MAX_FILE_BYTES - magic.size - SALT_BYTES - IV_BYTES - TAG_BYTES)
-            val rng = SecureRandom()
-            val salt = ByteArray(SALT_BYTES).also(rng::nextBytes)
-            val iv = ByteArray(IV_BYTES).also(rng::nextBytes)
-            val header = magic + salt + iv
-            val cipher = cipher(Cipher.ENCRYPT_MODE, password, salt, iv)
-            cipher.updateAAD(header)
-            return header + cipher.doFinal(plain)
+            return PassphraseBackupCrypto.encrypt(plain, password, magic, MAX_FILE_BYTES)
         } finally {
             plain.fill(0)
         }
     }
 
     fun decrypt(bytes: ByteArray, password: CharArray): FinanceBackup {
-        val headerSize = magic.size + SALT_BYTES + IV_BYTES
-        require(password.size in 12..256 && bytes.size in (headerSize + TAG_BYTES)..MAX_FILE_BYTES)
-        require(bytes.copyOfRange(0, magic.size).contentEquals(magic)) { "Unsupported backup format." }
-        val salt = bytes.copyOfRange(magic.size, magic.size + SALT_BYTES)
-        val iv = bytes.copyOfRange(magic.size + SALT_BYTES, headerSize)
-        val cipher = cipher(Cipher.DECRYPT_MODE, password, salt, iv)
-        cipher.updateAAD(bytes.copyOfRange(0, headerSize))
-        val plain = cipher.doFinal(bytes, headerSize, bytes.size - headerSize)
+        val plain = PassphraseBackupCrypto.decrypt(bytes, password, magic, MAX_FILE_BYTES)
         return try { fromJson(JSONObject(plain.toString(Charsets.UTF_8))) }
         finally { plain.fill(0) }
-    }
-
-    private fun cipher(mode: Int, password: CharArray, salt: ByteArray, iv: ByteArray): Cipher {
-        val spec = PBEKeySpec(password, salt, ITERATIONS, 256)
-        val key = try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
-            finally { spec.clearPassword() }
-        return try {
-            Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-            }
-        } finally { key.fill(0) }
     }
 
     private fun toJson(backup: FinanceBackup): JSONObject {
@@ -169,7 +135,7 @@ internal data class BackupRecord(val collection: BackupCollection, val id: Strin
     }
 }
 
-internal data class FinanceBackup(val owner: String, val createdAtMillis: Long, val records: List<BackupRecord>) {
+internal data class FinanceBackup(val owner: String, val createdAtMillis: Long, val records: List<BackupRecord>) : KindBudgetBackupPayload {
     fun validate() {
         require(owner.matches(Regex("[a-zA-Z0-9_-]{1,128}")) && createdAtMillis > 0L)
         require(records.size <= FinanceBackupCodec.MAX_RECORDS)

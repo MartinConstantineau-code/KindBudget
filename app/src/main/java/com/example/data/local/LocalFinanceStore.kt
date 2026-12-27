@@ -81,6 +81,9 @@ interface LocalFinanceDao {
     @Query("SELECT * FROM local_documents WHERE ownerId = :ownerId AND collection = :collection AND deleted = 0")
     suspend fun listDocuments(ownerId: String, collection: String): List<LocalDocumentEntity>
 
+    @Query("SELECT * FROM local_documents WHERE ownerId = :ownerId ORDER BY collection ASC, documentId ASC")
+    suspend fun listAllDocuments(ownerId: String): List<LocalDocumentEntity>
+
     @Query("SELECT * FROM local_documents WHERE ownerId = :ownerId AND collection = :collection AND documentId = :documentId LIMIT 1")
     suspend fun getDocument(ownerId: String, collection: String, documentId: String): LocalDocumentEntity?
 
@@ -155,6 +158,51 @@ class LocalFinanceTransaction internal constructor(
         requireValidCollection(collection)
         requireValidDocumentId(documentId)
         return dao.getDocument(ownerId, collection, documentId)?.takeUnless { it.deleted }
+    }
+
+    suspend fun getAnyDocument(collection: String, documentId: String): LocalDocumentEntity? {
+        requireValidCollection(collection)
+        requireValidDocumentId(documentId)
+        return dao.getDocument(ownerId, collection, documentId)
+    }
+
+    suspend fun restoreDocument(
+        collection: String,
+        documentId: String,
+        payload: JSONObject,
+        createdAtMillis: Long,
+        updatedAtMillis: Long,
+        revision: Long,
+        deleted: Boolean,
+    ) {
+        requireValidCollection(collection)
+        requireValidDocumentId(documentId)
+        requireValidPayload(payload)
+        require(createdAtMillis >= 1L && createdAtMillis <= updatedAtMillis && revision in 1..1_000_000_000L) { "Invalid restored document metadata" }
+        val document = LocalDocumentEntity(
+            ownerId = ownerId,
+            collection = collection,
+            documentId = documentId,
+            payloadJson = payload.toString(),
+            createdAtMillis = createdAtMillis,
+            updatedAtMillis = updatedAtMillis,
+            revision = revision,
+            syncState = LocalSyncStates.PENDING_SYNC,
+            deleted = deleted,
+        )
+        dao.upsertDocument(document)
+        dao.insertMutation(
+            LocalMutationEntity(
+                mutationId = randomMutationId(),
+                ownerId = ownerId,
+                collection = collection,
+                documentId = documentId,
+                operation = if (deleted) LocalMutationOperations.DELETE else LocalMutationOperations.UPSERT,
+                payloadJson = if (deleted) null else document.payloadJson,
+                baseRevision = 0L,
+                createdAtMillis = nowMillis,
+            )
+        )
     }
 
     suspend fun upsertDocument(collection: String, documentId: String, payload: JSONObject): LocalDocumentEntity {
@@ -261,6 +309,11 @@ class LocalFinanceStore internal constructor(private val database: LocalFinanceD
         validateOwner(ownerId)
         require(limit in 1..500) { "Mutation batch must be 1..500" }
         return dao.pendingMutations(ownerId, limit)
+    }
+
+    suspend fun backupDocuments(ownerId: String): List<LocalDocumentEntity> {
+        validateOwner(ownerId)
+        return database.withTransaction { dao.listAllDocuments(ownerId) }
     }
 
     suspend fun upsert(
