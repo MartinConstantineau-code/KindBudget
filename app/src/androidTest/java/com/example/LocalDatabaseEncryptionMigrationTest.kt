@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.local.LocalDatabaseEncryption
 import com.example.data.local.LocalFinanceDatabase
+import com.example.data.local.canonicalPayloadHash
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import android.database.sqlite.SQLiteDatabase
@@ -69,8 +70,11 @@ class LocalDatabaseEncryptionMigrationTest {
       plaintext.execSQL("CREATE INDEX IF NOT EXISTS `index_local_mutations_ownerId_createdAtMillis` ON `local_mutations` (`ownerId`, `createdAtMillis`);")
       plaintext.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT);")
       plaintext.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42,'2f79f1db6fefeefc6fa843fafa4b22ff');")
-      plaintext.execSQL("INSERT INTO local_documents(ownerId, collection, documentId, payloadJson, createdAtMillis, updatedAtMillis, revision, syncState, deleted) VALUES('owner','budgets','budget1','{\"migrated\":true}',1,2,3,'LOCAL_ONLY',0);")
+      plaintext.execSQL("INSERT INTO local_documents(ownerId, collection, documentId, payloadJson, createdAtMillis, updatedAtMillis, revision, syncState, deleted) VALUES('owner','budgets','budget1','{\"migrated\":true}',1,2,4,'LOCAL_ONLY',0);")
+      plaintext.execSQL("INSERT INTO local_documents(ownerId, collection, documentId, payloadJson, createdAtMillis, updatedAtMillis, revision, syncState, deleted) VALUES('owner','budgets','restored','{\"restored\":true}',1,2,3,'LOCAL_ONLY',0);")
       plaintext.execSQL("INSERT INTO local_mutations(mutationId, ownerId, collection, documentId, operation, payloadJson, baseRevision, createdAtMillis, attemptCount, lastAttemptAtMillis, lastError) VALUES('mutation1','owner','budgets','budget1','UPSERT','{\"migrated\":true}',0,4,0,0,NULL);")
+      plaintext.execSQL("INSERT INTO local_mutations(mutationId, ownerId, collection, documentId, operation, payloadJson, baseRevision, createdAtMillis, attemptCount, lastAttemptAtMillis, lastError) VALUES('mutation2','owner','budgets','budget1','UPSERT','{\"migrated\":true}',3,5,0,0,NULL);")
+      plaintext.execSQL("INSERT INTO local_mutations(mutationId, ownerId, collection, documentId, operation, payloadJson, baseRevision, createdAtMillis, attemptCount, lastAttemptAtMillis, lastError) VALUES('restored-mutation','owner','budgets','restored','UPSERT','{\"restored\":true}',0,6,0,0,NULL);")
       plaintext.execSQL("PRAGMA user_version = 1;")
     }
     assertTrue(LocalDatabaseEncryption.isPlaintextSqliteFile(database))
@@ -94,6 +98,7 @@ class LocalDatabaseEncryptionMigrationTest {
   private fun assertMigratedRoomReadable(factory: SupportSQLiteOpenHelper.Factory) {
     val encryptedRoom = Room.databaseBuilder(context, LocalFinanceDatabase::class.java, databaseName)
       .openHelperFactory(factory)
+      .addMigrations(LocalFinanceDatabase.MIGRATION_1_2)
       .allowMainThreadQueries()
       .build()
     try {
@@ -102,12 +107,15 @@ class LocalDatabaseEncryptionMigrationTest {
       }
       assertNotNull(document)
       assertEquals("{\"migrated\":true}", document!!.payloadJson)
-      assertEquals(3L, document.revision)
-      val mutation = runBlocking {
-        encryptedRoom.dao().pendingMutations("owner", 10).single()
+      assertEquals(4L, document.revision)
+      val mutations = runBlocking {
+        encryptedRoom.dao().pendingMutations("owner", 10)
       }
-      assertEquals("mutation1", mutation.mutationId)
-      assertEquals("UPSERT", mutation.operation)
+      assertEquals(listOf("mutation1", "mutation2", "restored-mutation"), mutations.map { it.mutationId })
+      assertEquals(listOf(3L, 4L, 3L), mutations.map { it.resultRevision })
+      assertEquals("", mutations[0].basePayloadHash)
+      assertEquals(canonicalPayloadHash("{\"migrated\":true}"), mutations[1].basePayloadHash)
+      assertEquals("", mutations[2].basePayloadHash)
     } finally {
       encryptedRoom.close()
     }

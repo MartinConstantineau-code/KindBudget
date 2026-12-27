@@ -111,6 +111,11 @@ class LocalFinanceBackupRepositoryTest {
     fun mutationIndex(collection: String, id: String) = mutations.indexOfFirst { it.collection == collection && it.documentId == id }
     assertTrue(mutationIndex(LocalFinanceCollections.CASH_ACCOUNTS, "account1") < mutationIndex(LocalFinanceCollections.TRANSACTIONS, "deleted1"))
     assertTrue(mutationIndex("registeredFinance", "registered1") < mutationIndex("registeredFinance", "entry1"))
+    assertEquals(mutations.size, mutations.map { it.transactionId }.distinct().size)
+    mutations.forEach { mutation ->
+      val document = restored.single { it.collection == mutation.collection && it.documentId == mutation.documentId }
+      assertEquals(document.revision, mutation.resultRevision)
+    }
     assertEquals(0, target.restore(decoded))
   }
 

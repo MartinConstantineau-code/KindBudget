@@ -26,9 +26,11 @@ receipts with an explicit final-total line are parsed on-device first; Firebase 
 fallback for ambiguous language, complex receipts, document scanning and coach replies. The
 current production local-owner path uses a SQLCipher-encrypted Room document store, mutation
 outbox and device-local identity for core budgeting workflows. Google sign-in and Firestore
-remain a separate cloud-owner path; local-owner portable encrypted backup/restore is available,
-while owner linking, counted migration and cloud sync draining are still incomplete. See
-`docs/local-first-architecture.md` for the current degradation boundaries.
+remain a separate cloud-owner path; local-owner portable encrypted backup/restore is available.
+A tested `dosync/1` object-sync foundation now provides encrypted immutable operation batches,
+exact retry, atomic transaction-group application and conflict preservation, but it is not yet
+wired to a production provider adapter, pairing UI, background worker or owner-linking flow.
+See `docs/local-first-architecture.md` for the current degradation boundaries.
 
 ## Developer documentation
 
