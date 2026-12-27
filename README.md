@@ -24,11 +24,11 @@ monthly budget. The preview is only as complete as the entered assumptions.
 Voice capture requests Android's offline recognizer when available. Simple spending notes and
 receipts with an explicit final-total line are parsed on-device first; Firebase AI remains the
 fallback for ambiguous language, complex receipts, document scanning and coach replies. The
-current production account/data layer still uses Google sign-in and Firestore sync. A
-Room-backed local document store, mutation outbox, device-local identity foundation,
-migration contract and core local repository backend have been added (see
-`docs/local-first-architecture.md`), but the production UI is not yet switched to local
-accounts.
+current production local-owner path uses a SQLCipher-encrypted Room document store, mutation
+outbox and device-local identity for core budgeting workflows. Google sign-in and Firestore
+remain a separate cloud-owner path; owner linking, counted migration, cloud sync draining and
+local-owner backup/restore are still incomplete. See `docs/local-first-architecture.md` for the
+current degradation boundaries.
 
 ## Developer documentation
 
@@ -78,6 +78,7 @@ python scripts/check-payday-plan.py
 python scripts/check-reliability.py
 python scripts/check-forecast.py
 ./gradlew testDebugUnitTest assembleDebug lintDebug
+./gradlew connectedDebugAndroidTest   # with a booted emulator/device; covers SQLCipher migration/recovery
 node --check firestore.test.js
 npm install
 npm run test:firestore

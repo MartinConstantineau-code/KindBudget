@@ -106,7 +106,7 @@ interface LocalFinanceDao {
 @Database(
     entities = [LocalDocumentEntity::class, LocalMutationEntity::class],
     version = 1,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class LocalFinanceDatabase : RoomDatabase() {
     abstract fun dao(): LocalFinanceDao
@@ -119,7 +119,9 @@ abstract class LocalFinanceDatabase : RoomDatabase() {
                 context.applicationContext,
                 LocalFinanceDatabase::class.java,
                 "kindbudget-local.db",
-            ).build().also { instance = it }
+            )
+                .openHelperFactory(LocalDatabaseEncryption.prepareAndCreateFactory(context.applicationContext))
+                .build().also { instance = it }
         }
     }
 }
