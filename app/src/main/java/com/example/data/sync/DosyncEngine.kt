@@ -1,8 +1,10 @@
 package com.example.data.sync
 
+import com.example.data.local.LocalBackupDocument
 import com.example.data.local.LocalFinanceStore
 import com.example.data.local.LocalMutationEntity
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -25,6 +27,14 @@ internal data class DosyncPullResult(
 internal data class DosyncCycleResult(
     val pull: DosyncPullResult,
     val publish: DosyncPublishResult?,
+)
+
+internal data class DosyncCompactionResult(
+    val snapshotId: String,
+    val documentCount: Int,
+    val coverageDeviceCount: Int,
+    val deletedBatchCount: Int,
+    val pendingAcknowledgementCount: Int,
 )
 
 /**
@@ -281,21 +291,12 @@ internal class DosyncEngine(
         val registry = readDeviceRegistry()
         requireDeviceActive(registry)
         recordObservedDeviceKeys(ownerId, registry)
-        val heads = listAll(HEADS_PREFIX)
-            .filter { it.path.endsWith(".head") }
-            .map { ref ->
-                val encrypted = transport.read(ref.path) ?: throw IllegalStateException("Sync head disappeared: ${ref.path}")
-                val head = DosyncCodec.decodeHead(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_HEAD_BYTES))
-                require(ref.path == headPath(head.deviceId)) { "Sync head device identifier mismatch" }
-                verifyHeadSignature(head, registry)
-                val revocation = registry.revocations[head.deviceId]
-                if (revocation != null) {
-                    require(head.sequence <= revocation.targetHeadSequence) {
-                        "Revoked sync device published after revocation: ${head.deviceId}"
-                    }
-                }
-                head
-            }
+        val heads = readVerifiedHeads(registry)
+        val snapshot = selectSnapshot(readSnapshots(registry))
+        val canInstallSnapshot = snapshot?.let { store.canInstallSyncSnapshot(ownerId) } ?: false
+        val useSnapshotBoundary = snapshot != null &&
+            (canInstallSnapshot || observedHeadsCoverSnapshot(ownerId, snapshot))
+        if (snapshot != null) validateHeadsAgainstSnapshot(heads, snapshot)
         heads.forEach { head ->
             val observed = store.observedSyncHead(ownerId, head.deviceId, sharedOwnerId)
             if (observed != null) {
@@ -304,7 +305,10 @@ internal class DosyncEngine(
                 require(head.sequence != sequence || head.batchId == batchId) { "Sync head forked for device ${head.deviceId}" }
             }
         }
-        val batches = heads.flatMap { head -> collectBatchChain(head) }
+        val batches = heads.flatMap { head ->
+            collectBatchChain(head, snapshot?.takeIf { useSnapshotBoundary }?.heads?.get(head.deviceId))
+        }
+        if (snapshot != null && canInstallSnapshot) installSnapshotOnEmptyDevice(ownerId, snapshot)
         val orderedOperations = orderOperationsAtomically(batches)
         val result = if (orderedOperations.isEmpty()) {
             com.example.data.local.LocalMutationApplyResult(0, 0, 0)
@@ -321,6 +325,16 @@ internal class DosyncEngine(
             heads.associate { it.deviceId to (it.sequence to it.batchId) },
             sharedOwnerId,
         )
+        if (snapshot != null && snapshot.registeredDeviceIds.contains(deviceId) && headsCoverSnapshot(heads, snapshot)) {
+            writeSnapshotAck(snapshot)
+            try {
+                compactAcknowledgedSnapshot(snapshot, registry)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // Compaction is retention maintenance. A failure leaves objects in place and must not invalidate completed operations.
+            }
+        }
         DosyncPullResult(batches.size, result.applied, result.skippedDuplicates, result.conflicts)
     }
 
@@ -338,6 +352,219 @@ internal class DosyncEngine(
         }
         val publish = lastBatchId?.let { DosyncPublishResult(it, operationCount, batchCount) }
         return DosyncCycleResult(pull, publish)
+    }
+
+
+    internal suspend fun compactVault(ownerId: String): DosyncCompactionResult = withContext(Dispatchers.IO) {
+        syncOnce(ownerId)
+        initializeVault()
+        ensureDeviceRegistered()
+        val registry = readDeviceRegistry()
+        requireDeviceActive(registry)
+        val heads = readVerifiedHeads(registry)
+        val coverage = heads.associate {
+            it.deviceId to DosyncSnapshotHead(it.deviceId, it.batchId, it.sequence, it.lamport)
+        }
+        val snapshotDocuments = store.withLocalWriteExclusion {
+            require(store.observePendingMutationCount(ownerId).first() == 0L) {
+                "Sync vault cannot be compacted with unpublished local operations"
+            }
+            require(store.syncConflictCount(ownerId) == 0L) {
+                "Sync vault cannot be compacted with unresolved conflicts"
+            }
+            store.backupDocuments(ownerId)
+        }
+        val documents = snapshotDocuments.map { document ->
+            val sharedDocumentId = DosyncOwnerMapping.mapDocumentId(document.documentId, ownerId, sharedOwnerId)
+            DosyncSnapshotDocument(
+                collection = document.collection,
+                documentId = sharedDocumentId,
+                payloadJson = DosyncOwnerMapping.mapPayloadOwner(document.payloadJson, ownerId, sharedOwnerId),
+                createdAtMillis = document.createdAtMillis,
+                updatedAtMillis = document.updatedAtMillis,
+                revision = document.revision,
+                deleted = document.deleted,
+            )
+        }
+        val snapshot = DosyncSnapshotCodec.signedSnapshot(
+            identity = deviceIdentity,
+            ownerId = sharedOwnerId,
+            createdAtMillis = System.currentTimeMillis(),
+            heads = coverage,
+            registeredDeviceIds = registry.registrations.keys.sorted(),
+            documents = documents,
+        )
+        val plaintext = DosyncSnapshotCodec.encodeSnapshot(snapshot)
+        val encrypted = DosyncCrypto.encrypt(plaintext, vaultKey, DosyncSnapshotCodec.MAX_SNAPSHOT_ENCRYPTED_BYTES)
+        if (!transport.writeIfAbsent(snapshotPath(snapshot.snapshotId), encrypted)) {
+            val existingBytes = transport.read(snapshotPath(snapshot.snapshotId))
+                ?: throw IllegalStateException("Sync snapshot disappeared during compaction")
+            val existingPlaintext = DosyncCrypto.decrypt(existingBytes, vaultKey, DosyncSnapshotCodec.MAX_SNAPSHOT_ENCRYPTED_BYTES)
+            require(existingPlaintext.contentEquals(plaintext)) { "Conflicting sync snapshot object" }
+        }
+        writeSnapshotAck(snapshot)
+        val deleted = compactAcknowledgedSnapshot(snapshot, registry)
+        val pendingAcks = pendingSnapshotAcknowledgements(snapshot, registry).size
+        DosyncCompactionResult(
+            snapshotId = snapshot.snapshotId,
+            documentCount = documents.size,
+            coverageDeviceCount = coverage.size,
+            deletedBatchCount = deleted,
+            pendingAcknowledgementCount = pendingAcks,
+        )
+    }
+
+
+    private fun validateHeadsAgainstSnapshot(heads: List<DosyncHead>, snapshot: DosyncSnapshot) {
+        snapshot.heads.values.forEach { covered ->
+            val head = heads.firstOrNull { it.deviceId == covered.deviceId }
+                ?: throw IllegalStateException("Sync head disappeared behind a signed snapshot boundary: ${covered.deviceId}")
+            require(head.sequence >= covered.sequence) { "Sync head rolled back behind a signed snapshot boundary" }
+            if (head.sequence == covered.sequence) {
+                require(head.batchId == covered.batchId && head.lamport == covered.lamport) {
+                    "Sync head conflicts with a signed snapshot boundary"
+                }
+            }
+        }
+    }
+
+    private suspend fun readVerifiedHeads(registry: DosyncDeviceRegistry): List<DosyncHead> =
+        listAll(HEADS_PREFIX)
+            .filter { it.path.endsWith(".head") }
+            .map { ref ->
+                val encrypted = transport.read(ref.path) ?: throw IllegalStateException("Sync head disappeared: ${ref.path}")
+                val head = DosyncCodec.decodeHead(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_HEAD_BYTES))
+                require(ref.path == headPath(head.deviceId)) { "Sync head device identifier mismatch" }
+                verifyHeadSignature(head, registry)
+                val revocation = registry.revocations[head.deviceId]
+                if (revocation != null) {
+                    require(head.sequence <= revocation.targetHeadSequence) {
+                        "Revoked sync device published after revocation: ${head.deviceId}"
+                    }
+                }
+                head
+            }
+
+    private suspend fun readSnapshots(registry: DosyncDeviceRegistry): List<DosyncSnapshot> =
+        listAll(SNAPSHOTS_PREFIX)
+            .filter { it.path.endsWith(".snap") }
+            .mapNotNull { ref ->
+                val encrypted = transport.read(ref.path) ?: throw IllegalStateException("Sync snapshot disappeared: ${ref.path}")
+                val plaintext = DosyncCrypto.decrypt(encrypted, vaultKey, DosyncSnapshotCodec.MAX_SNAPSHOT_ENCRYPTED_BYTES)
+                val signerId = DosyncSnapshotCodec.decodeSnapshotSignerId(plaintext)
+                val registration = registry.registrations[signerId]
+                    ?: throw IllegalStateException("Sync snapshot signer is not registered: $signerId")
+                val snapshot = DosyncSnapshotCodec.decodeSnapshot(plaintext, registration.publicKeyBytes, sharedOwnerId)
+                require(ref.path == snapshotPath(snapshot.snapshotId)) { "Sync snapshot path mismatch" }
+                if (registry.isRevoked(signerId) && pendingSnapshotAcknowledgements(snapshot, registry).isNotEmpty()) {
+                    return@mapNotNull null
+                }
+                snapshot
+            }
+
+    private fun selectSnapshot(snapshots: List<DosyncSnapshot>): DosyncSnapshot? =
+        snapshots.maxWithOrNull(compareBy<DosyncSnapshot> { it.heads.values.sumOf { head -> head.sequence } }
+            .thenBy { it.createdAtMillis }
+            .thenBy { it.snapshotId })
+
+    private suspend fun installSnapshotOnEmptyDevice(ownerId: String, snapshot: DosyncSnapshot): Boolean {
+        if (!store.prepareForSyncSnapshotInstall(ownerId)) return false
+        val documents = snapshot.documents.map { document ->
+            val localDocumentId = DosyncOwnerMapping.mapDocumentId(document.documentId, sharedOwnerId, ownerId)
+            LocalBackupDocument(
+                collection = document.collection,
+                documentId = localDocumentId,
+                payloadJson = DosyncOwnerMapping.mapPayloadOwner(document.payloadJson, sharedOwnerId, ownerId),
+                createdAtMillis = document.createdAtMillis,
+                updatedAtMillis = document.updatedAtMillis,
+                revision = document.revision,
+                deleted = document.deleted,
+            )
+        }
+        store.installSyncSnapshotDocuments(ownerId, documents)
+        return true
+    }
+
+    private suspend fun observedHeadsCoverSnapshot(ownerId: String, snapshot: DosyncSnapshot): Boolean {
+        snapshot.heads.values.forEach { covered ->
+            val observed = store.observedSyncHead(ownerId, covered.deviceId, sharedOwnerId) ?: return false
+            val (sequence, batchId) = observed
+            if (sequence < covered.sequence) return false
+            if (sequence == covered.sequence && batchId != covered.batchId) return false
+        }
+        return true
+    }
+
+    private fun headsCoverSnapshot(heads: List<DosyncHead>, snapshot: DosyncSnapshot): Boolean =
+        snapshot.heads.values.all { covered ->
+            val head = heads.firstOrNull { it.deviceId == covered.deviceId } ?: return@all false
+            head.sequence > covered.sequence ||
+                (head.sequence == covered.sequence && head.batchId == covered.batchId && head.lamport == covered.lamport)
+        }
+
+    private suspend fun writeSnapshotAck(snapshot: DosyncSnapshot) {
+        val ack = DosyncSnapshotCodec.signedAck(deviceIdentity, snapshot, System.currentTimeMillis())
+        val plaintext = DosyncSnapshotCodec.encodeAck(ack)
+        val encrypted = DosyncCrypto.encrypt(plaintext, vaultKey, MAX_REGISTRY_BYTES)
+        val path = snapshotAckPath(snapshot.snapshotId, deviceId)
+        try {
+            if (!transport.writeIfAbsent(path, encrypted)) {
+                val existingBytes = transport.read(path) ?: throw IllegalStateException("Sync snapshot acknowledgement disappeared")
+                val existingPlaintext = DosyncCrypto.decrypt(existingBytes, vaultKey, MAX_REGISTRY_BYTES)
+                val existing = DosyncSnapshotCodec.decodeAck(existingPlaintext, deviceIdentity.publicKeyBytes)
+                require(existing.snapshotId == snapshot.snapshotId && existing.snapshotDigest == DosyncSnapshotCodec.snapshotDigest(snapshot)) {
+                    "Conflicting sync snapshot acknowledgement"
+                }
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // Acknowledgements are retention metadata. Losing one delays compaction but must not invalidate a completed sync pull.
+        }
+    }
+
+    private suspend fun pendingSnapshotAcknowledgements(snapshot: DosyncSnapshot, registry: DosyncDeviceRegistry): List<String> {
+        val digest = DosyncSnapshotCodec.snapshotDigest(snapshot)
+        return snapshot.registeredDeviceIds.filter { coveredDeviceId ->
+            if (registry.isRevoked(coveredDeviceId)) return@filter false
+            val registration = registry.registrations[coveredDeviceId]
+                ?: throw IllegalStateException("Sync snapshot coverage device is not registered: $coveredDeviceId")
+            val encrypted = transport.read(snapshotAckPath(snapshot.snapshotId, coveredDeviceId)) ?: return@filter true
+            val plaintext = DosyncCrypto.decrypt(encrypted, vaultKey, MAX_REGISTRY_BYTES)
+            val signerId = DosyncSnapshotCodec.decodeAckDeviceId(plaintext)
+            require(signerId == coveredDeviceId) { "Sync snapshot acknowledgement device mismatch" }
+            val ack = DosyncSnapshotCodec.decodeAck(plaintext, registration.publicKeyBytes)
+            !(ack.snapshotId == snapshot.snapshotId && ack.snapshotDigest == digest)
+        }
+    }
+
+    /**
+     * Deletes operation batches at or before a fully acknowledged snapshot boundary. Post-boundary
+     * objects are never candidates, so a concurrent publish/head-write race cannot make a new object
+     * eligible for deletion.
+     */
+    private suspend fun compactAcknowledgedSnapshot(snapshot: DosyncSnapshot, registry: DosyncDeviceRegistry): Int {
+        if (pendingSnapshotAcknowledgements(snapshot, registry).isNotEmpty()) return 0
+        var deleted = 0
+        listAll(BATCHES_PREFIX)
+            .filter { it.path.endsWith(".op") }
+            .forEach { ref ->
+                val encrypted = transport.read(ref.path) ?: return@forEach
+                val batch = DosyncCodec.decodeBatch(DosyncCrypto.decrypt(encrypted, vaultKey))
+                val covered = snapshot.heads[batch.deviceId] ?: return@forEach
+                if (batch.lamport <= covered.lamport && transport.delete(ref.path)) deleted++
+            }
+        listAll(SNAPSHOTS_PREFIX)
+            .filter { it.path.endsWith(".snap") && it.path != snapshotPath(snapshot.snapshotId) }
+            .forEach { ref ->
+                val obsoleteId = ref.path.removePrefix(SNAPSHOTS_PREFIX + "/").removeSuffix(".snap")
+                if (transport.delete(ref.path)) {
+                    listAll("$SNAPSHOT_ACKS_PREFIX/$obsoleteId")
+                        .filter { it.path.endsWith(".ack") }
+                        .forEach { ack -> transport.delete(ack.path) }
+                }
+            }
+        return deleted
     }
 
     internal suspend fun ensureDeviceRegistered(): DosyncDeviceRegistration = withContext(Dispatchers.IO) {
@@ -523,12 +750,34 @@ internal class DosyncEngine(
         return signed
     }
 
-    private suspend fun collectBatchChain(head: DosyncHead): List<DosyncBatch> {
+    private suspend fun collectBatchChain(head: DosyncHead, boundary: DosyncSnapshotHead? = null): List<DosyncBatch> {
         val batches = mutableListOf<DosyncBatch>()
         val seen = mutableSetOf<String>()
         var current: String? = head.batchId
         var childLamport: Long? = null
+        var reachedBoundary = false
+        if (boundary != null) {
+            require(head.sequence >= boundary.sequence) { "Sync head rolled back behind a signed snapshot boundary" }
+            if (head.sequence == boundary.sequence) {
+                require(head.batchId == boundary.batchId && head.lamport == boundary.lamport) {
+                    "Sync head conflicts with a signed snapshot boundary"
+                }
+            }
+        }
         while (current != null) {
+            if (boundary != null && current == boundary.batchId) {
+                if (batches.isEmpty()) {
+                    require(head.sequence == boundary.sequence && head.lamport == boundary.lamport) {
+                        "Sync snapshot boundary head mismatch"
+                    }
+                } else {
+                    require(boundary.lamport < (childLamport ?: Long.MIN_VALUE)) {
+                        "Sync batch chain does not advance beyond the snapshot boundary"
+                    }
+                }
+                reachedBoundary = true
+                break
+            }
             require(seen.add(current)) { "Sync batch chain contains a cycle" }
             val path = batchPath(current)
             val encrypted = transport.read(path) ?: throw IllegalStateException("Sync chain is missing an immutable batch: $current")
@@ -545,7 +794,14 @@ internal class DosyncEngine(
             require(batch.parents.size <= 1) { "dosync v1 supports linear per-device parents" }
             current = batch.parents.firstOrNull()
         }
-        require(batches.size.toLong() == head.sequence) { "Sync head sequence does not match batch chain" }
+        if (boundary == null) {
+            require(batches.size.toLong() == head.sequence) { "Sync head sequence does not match batch chain" }
+        } else {
+            require(reachedBoundary) { "Sync batch chain does not reach its signed snapshot boundary" }
+            require(batches.size.toLong() + boundary.sequence == head.sequence) {
+                "Sync head sequence does not match batch chain after the snapshot boundary"
+            }
+        }
         validateAtomicGroupChain(batches)
         return batches
     }
@@ -723,9 +979,12 @@ internal class DosyncEngine(
 
     companion object {
         private const val PROTOCOL_PATH = "protocol.txt"
+        private const val BATCHES_PREFIX = "epochs/1/batches"
         private const val HEADS_PREFIX = "epochs/1/heads"
         private const val DEVICES_PREFIX = "epochs/1/devices"
         private const val REVOCATIONS_PREFIX = "epochs/1/revocations"
+        private const val SNAPSHOTS_PREFIX = "epochs/1/snapshots"
+        private const val SNAPSHOT_ACKS_PREFIX = "epochs/1/snapshot-acks"
         private const val MAX_HEAD_BYTES = 64 * 1024
         private const val MAX_REGISTRY_BYTES = 64 * 1024
         private const val PUBLISH_MAX_OPERATIONS = 500
@@ -740,6 +999,8 @@ internal class DosyncEngine(
         fun headPath(deviceId: String): String = "epochs/1/heads/$deviceId.head"
         fun devicePath(deviceId: String): String = "epochs/1/devices/$deviceId.device"
         fun revocationPath(deviceId: String): String = "epochs/1/revocations/$deviceId.revocation"
+        fun snapshotPath(snapshotId: String): String = "$SNAPSHOTS_PREFIX/$snapshotId.snap"
+        fun snapshotAckPath(snapshotId: String, deviceId: String): String = "$SNAPSHOT_ACKS_PREFIX/$snapshotId/$deviceId.ack"
         const val VAULT_KEY_PATH = "keys/vault.key"
     }
 }

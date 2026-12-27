@@ -208,6 +208,44 @@ class GoogleDriveSyncRuntimeInstrumentedTest {
     }
 
 
+
+    @Test
+    fun manualCompactionCreatesCheckpointAndCollectsAcknowledgedHistory() {
+        cleanup()
+        val database = encryptedDatabase()
+        val store = LocalFinanceStore(database)
+        val transport = MemorySyncTransport()
+        val settingsStore = GoogleDriveSyncSettingsStore(context)
+        val runtime = GoogleDriveSyncRuntime(context, settingsStore, store) { transport }
+        try {
+            runBlocking {
+                runtime.pair(OWNER, "owner@example.com", "runtime vault passphrase".toCharArray(), createVault = true)
+                store.upsert(
+                    OWNER,
+                    listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", canonicalBudgetPayload())),
+                    nowMillis = 1000L,
+                )
+                val published = runtime.syncNow(OWNER).publish
+                assertNotNull(published)
+                val batchPath = DosyncEngine.batchPath(published!!.batchId)
+                assertNotNull(transport.read(batchPath))
+
+                val result = runtime.compactVault(OWNER)
+
+                assertEquals(1, result.documentCount)
+                assertEquals(1, result.coverageDeviceCount)
+                assertEquals(0, result.pendingAcknowledgementCount)
+                assertEquals(1, result.deletedBatchCount)
+                assertEquals(null, transport.read(batchPath))
+                val snapshotPath = DosyncEngine.snapshotPath(result.snapshotId)
+                assertNotNull(transport.read(snapshotPath))
+                assertFalse(transport.read(snapshotPath)!!.toString(Charsets.UTF_8).contains("Runtime compaction groceries"))
+            }
+        } finally {
+            database.close()
+        }
+    }
+
     private class MemorySyncTransport : SyncObjectTransport {
         override val conditionalWriteScope = ConditionalWriteScope.PROCESS_LOCAL
         private val lock = Any()
@@ -254,6 +292,23 @@ class GoogleDriveSyncRuntimeInstrumentedTest {
 
         private fun token(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+
+    private fun canonicalBudgetPayload(): JSONObject {
+        val raw = JSONObject()
+            .put("payloadVersion", 2)
+            .put("id", "budget1")
+            .put("userId", OWNER)
+            .put("name", "Runtime compaction groceries")
+            .put("iconKey", "groceries")
+            .put("colorKey", "sage")
+            .put("monthlyLimitCents", 12345L)
+            .put("createdAtMillis", 1000L)
+            .put("updatedAtMillis", 1000L)
+        return com.example.data.local.LocalFinanceSerialization.encodeBudget(
+            com.example.data.local.LocalFinanceSerialization.decodeBudget(raw)
+        )
     }
 
     private fun encryptedDatabase(name: String = databaseName): LocalFinanceDatabase =

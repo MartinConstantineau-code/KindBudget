@@ -134,6 +134,20 @@ internal class GoogleDriveSyncRuntime(
         }
     }
 
+
+    suspend fun compactVault(ownerId: String): DosyncCompactionResult = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            require(PersonalFinanceStoreFactory.isLocalOwner(ownerId)) { "Google Drive sync currently requires a local KindBudget account" }
+            val stored = settingsStore.loadFull() ?: throw GoogleDriveSyncNotPairedException()
+            try {
+                val transport = transport(stored.settings.accountEmail)
+                engine(transport, stored.vaultKey, stored.settings).compactVault(ownerId)
+            } finally {
+                stored.vaultKey.fill(0)
+            }
+        }
+    }
+
     private fun engine(
         transport: SyncObjectTransport,
         vaultKey: ByteArray,
