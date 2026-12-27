@@ -62,7 +62,7 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) : RecurringRule
                 FinancialSnapshot(value, snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())
             }
             .catch { error ->
-                Log.w(TAG, "Recurring rules stream paused", error)
+                Log.w(TAG, "Recurring rules stream paused: " + error.javaClass.simpleName)
                 emit(FinancialSnapshot(emptyList(), true, false))
             }
 
@@ -159,13 +159,13 @@ class RecurringRuleRepository(private val db: FirebaseFirestore) : RecurringRule
 
     private fun handleFirestoreError(e: Exception, op: String): Exception {
         if (e is FirebaseFirestoreException) {
-            Log.e(TAG, "Firestore error in $op: ${e.code}", e)
+            Log.e(TAG, "Firestore error in $op: ${e.code}")
             return when (e.code) {
                 FirebaseFirestoreException.Code.PERMISSION_DENIED ->
                     IllegalStateException("Schedule sync permissions are updating. Please retry in a moment.")
                 FirebaseFirestoreException.Code.UNAVAILABLE ->
                     IllegalStateException("Connection paused. Your recurring schedule will sync when online.")
-                else -> IllegalStateException(e.message ?: "Could not update schedule right now.")
+                else -> IllegalStateException("Could not update schedule right now.")
             }
         }
         return e
