@@ -66,7 +66,7 @@ import java.text.NumberFormat
 import java.util.Locale
 
 private enum class DrivePairingMode { CREATE, JOIN }
-private enum class DrivePendingOperation { CREATE, JOIN, SYNC, DEVICES, REVOKE }
+private enum class DrivePendingOperation { CREATE, JOIN, SYNC, DEVICES, REVOKE, COMPACT }
 
 private data class DrivePendingAuthorization(
     val operation: DrivePendingOperation,
@@ -104,6 +104,7 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
     var confirmUnpair by remember(userId) { mutableStateOf(false) }
     var devices by remember(userId) { mutableStateOf<List<DosyncDeviceStatus>?>(null) }
     var devicePendingRevocation by remember(userId) { mutableStateOf<DosyncDeviceStatus?>(null) }
+    var confirmCompact by remember(userId) { mutableStateOf(false) }
     var pendingAuthorization by remember(userId) { mutableStateOf<DrivePendingAuthorization?>(null) }
     var pendingConflictResolution by remember(userId) { mutableStateOf<DriveConflictChoice?>(null) }
     val authorizationLauncherState = remember(userId) { mutableStateOf<((IntentSenderRequest) -> Unit)?>(null) }
@@ -308,6 +309,43 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
         }
     }
 
+    suspend fun runCompactVault() {
+        val current = settings
+        var waitingForAuthorization = false
+        busy = true
+        message = null
+        try {
+            val result = runtime.compactVault(userId)
+            message = resources.getString(
+                R.string.drive_sync_compact_result,
+                result.documentCount,
+                result.coverageDeviceCount,
+                result.deletedBatchCount,
+                result.pendingAcknowledgementCount,
+            )
+        } catch (required: GoogleDriveAuthorizationRequired) {
+            val email = current?.accountEmail.orEmpty()
+            val launchAuthorization = authorizationLauncherState.value
+            if (email.isBlank() || launchAuthorization == null) {
+                message = resources.getString(R.string.drive_sync_auth_failed)
+            } else {
+                waitingForAuthorization = true
+                pendingAuthorization = DrivePendingAuthorization(DrivePendingOperation.COMPACT, email)
+                launchAuthorization(IntentSenderRequest.Builder(required.pendingIntent.intentSender).build())
+            }
+        } catch (_: SyncAuthenticationException) {
+            message = resources.getString(R.string.drive_sync_auth_failed)
+        } catch (_: SyncQuotaException) {
+            message = resources.getString(R.string.drive_sync_quota_failed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            message = resources.getString(R.string.drive_sync_compact_failed)
+        } finally {
+            if (!waitingForAuthorization) busy = false
+        }
+    }
+
     fun runConflictResolution(choice: DriveConflictChoice) {
         scope.launch {
             busy = true
@@ -344,6 +382,7 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
                         DrivePendingOperation.SYNC -> runManualSync()
                         DrivePendingOperation.DEVICES -> runLoadDevices()
                         DrivePendingOperation.REVOKE -> pending.targetDeviceId?.let { runRevokeDevice(it) }
+                        DrivePendingOperation.COMPACT -> runCompactVault()
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -503,7 +542,8 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
                         onUnpair = { confirmUnpair = true },
                         devices = devices,
                         onLoadDevices = { scope.launch { runLoadDevices() } },
-                        onRevokeDevice = { devicePendingRevocation = it }
+                        onRevokeDevice = { devicePendingRevocation = it },
+                        onCompact = { confirmCompact = true }
                     )
                 }
             }
@@ -526,12 +566,32 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
                     mode = null
                     devices = null
                     devicePendingRevocation = null
+                    confirmCompact = false
                     confirmUnpair = false
                     message = resources.getString(R.string.drive_sync_unpaired)
                 }) { Text(stringResource(R.string.drive_sync_unpair_confirm)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmUnpair = false }) {
+                    Text(stringResource(R.string.drive_sync_cancel))
+                }
+            }
+        )
+    }
+
+    if (confirmCompact) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) confirmCompact = false },
+            title = { Text(stringResource(R.string.drive_sync_compact_title)) },
+            text = { Text(stringResource(R.string.drive_sync_compact_body)) },
+            confirmButton = {
+                Button(onClick = {
+                    confirmCompact = false
+                    scope.launch { runCompactVault() }
+                }) { Text(stringResource(R.string.drive_sync_compact_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmCompact = false }) {
                     Text(stringResource(R.string.drive_sync_cancel))
                 }
             }
@@ -701,6 +761,7 @@ private fun PairedContent(
     devices: List<DosyncDeviceStatus>?,
     onLoadDevices: () -> Unit,
     onRevokeDevice: (DosyncDeviceStatus) -> Unit,
+    onCompact: () -> Unit,
 ) {
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -799,6 +860,11 @@ private fun PairedContent(
             }
         }
     }
+    OutlinedButton(
+        onClick = onCompact,
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("drive_sync_compact")
+    ) { Text(stringResource(if (busy) R.string.drive_sync_compacting else R.string.drive_sync_compact)) }
     OutlinedButton(
         onClick = onUnpair,
         enabled = !busy,

@@ -1533,6 +1533,237 @@ class DosyncEngineTest {
     }
   }
 
+
+  @Test
+  fun `acknowledged snapshot compacts history and fresh device installs checkpoint`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val storeC = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    val engineC = testDosyncEngine(storeC, transport, key, "device-c-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", canonicalBudgetPayload("budget1", "Groceries"))), nowMillis = 1000L)
+    val firstBatch = engineA.publish(OWNER)!!.batchId
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget2", canonicalBudgetPayload("budget2", "Rent"))), nowMillis = 1100L)
+    val secondBatch = engineB.publish(OWNER)!!.batchId
+
+    val compaction = engineA.compactVault(OWNER)
+
+    assertEquals(2, compaction.documentCount)
+    assertEquals(2, compaction.coverageDeviceCount)
+    assertEquals(1, compaction.pendingAcknowledgementCount)
+    assertEquals(0, compaction.deletedBatchCount)
+    assertTrue(File(root, DosyncEngine.batchPath(firstBatch)).isFile)
+    assertTrue(File(root, DosyncEngine.batchPath(secondBatch)).isFile)
+
+    engineB.pull(OWNER)
+
+    assertFalse(File(root, DosyncEngine.batchPath(firstBatch)).exists())
+    assertFalse(File(root, DosyncEngine.batchPath(secondBatch)).exists())
+    assertTrue(File(root, DosyncEngine.snapshotPath(compaction.snapshotId)).isFile)
+
+    engineB.revokeDevice("device-a-test")
+    val freshPull = engineC.pull(OWNER)
+    assertEquals(0, freshPull.applied)
+    val documents = storeC.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first()
+    assertEquals(setOf("budget1", "budget2"), documents.map { it.documentId }.toSet())
+    assertEquals(1L, documents.single { it.documentId == "budget1" }.revision)
+    assertEquals(1L, documents.single { it.documentId == "budget2" }.revision)
+    assertEquals(0L, storeC.observePendingMutationCount(OWNER).first())
+
+    val storeD = store()
+    val engineD = testDosyncEngine(storeD, transport, key, "device-d-test")
+    storeD.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "local-only", canonicalBudgetPayload("local-only", "Local only"))), nowMillis = 1200L)
+    try {
+      engineD.pull(OWNER)
+      fail("a never-synced non-empty device should fail closed after compaction")
+    } catch (expected: IllegalStateException) {
+      assertTrue(expected.message.orEmpty().contains("missing an immutable batch"))
+    }
+    assertEquals(1, storeD.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().size)
+    assertEquals(1L, storeD.observePendingMutationCount(OWNER).first())
+  }
+
+  @Test
+  fun `fresh device applies post snapshot operations after compaction`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val storeC = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    val engineC = testDosyncEngine(storeC, transport, key, "device-c-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", canonicalBudgetPayload("budget1", "Groceries"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget2", canonicalBudgetPayload("budget2", "Rent"))), nowMillis = 1100L)
+    engineB.publish(OWNER)
+    engineA.compactVault(OWNER)
+    engineB.pull(OWNER)
+
+    val updated = canonicalBudgetPayload("budget2", "Rent and utilities")
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget2", updated)), nowMillis = 2000L)
+    val postSnapshotBatch = engineB.publish(OWNER)!!.batchId
+
+    val pull = engineC.pull(OWNER)
+
+    assertEquals(1, pull.applied)
+    assertTrue(File(root, DosyncEngine.batchPath(postSnapshotBatch)).isFile)
+    val document = storeC.observeDocuments(OWNER, LocalFinanceCollections.BUDGETS).first().single { it.documentId == "budget2" }
+    assertEquals(2L, document.revision)
+    assertEquals("Rent and utilities", JSONObject(document.payloadJson).getString("name"))
+  }
+
+
+  @Test
+  fun `snapshot preserves tombstone revisions for exact post compaction recreation`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeC = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineC = testDosyncEngine(storeC, transport, key, "device-c-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", canonicalBudgetPayload("budget1", "Groceries"))), nowMillis = 1000L)
+    storeA.delete(OWNER, listOf(LocalDocumentDelete(LocalFinanceCollections.BUDGETS, "budget1")), nowMillis = 1100L)
+    engineA.publish(OWNER)
+    engineA.compactVault(OWNER)
+
+    engineC.pull(OWNER)
+
+    val tombstone = storeC.backupDocuments(OWNER).single { it.documentId == "budget1" }
+    assertTrue(tombstone.deleted)
+    assertEquals(2L, tombstone.revision)
+    assertEquals("{}", tombstone.payloadJson)
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", canonicalBudgetPayload("budget1", "Groceries again"))), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    val pull = engineC.pull(OWNER)
+
+    assertEquals(1, pull.applied)
+    val recreated = storeC.backupDocuments(OWNER).single { it.documentId == "budget1" }
+    assertFalse(recreated.deleted)
+    assertEquals(3L, recreated.revision)
+    assertEquals("Groceries again", JSONObject(recreated.payloadJson).getString("name"))
+  }
+
+
+  @Test
+  fun `snapshot compaction fails closed with unresolved conflicts`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", canonicalBudgetPayload("budget1", "Groceries"))), nowMillis = 1000L)
+    engineA.publish(OWNER)
+    engineB.pull(OWNER)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", canonicalBudgetPayload("budget1", "Local groceries"))), nowMillis = 2000L)
+    engineA.publish(OWNER)
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", canonicalBudgetPayload("budget1", "Remote groceries"))), nowMillis = 2000L)
+    engineB.publish(OWNER)
+
+    try {
+      engineA.compactVault(OWNER)
+      fail("compaction should fail closed with unresolved conflicts")
+    } catch (expected: IllegalArgumentException) {
+      assertTrue(expected.message.orEmpty().contains("unresolved conflicts"))
+    }
+    assertFalse(File(root, "epochs/1/snapshots").listFiles()?.any { it.extension == "snap" } == true)
+  }
+
+
+  @Test
+  fun `snapshot compaction waits for registered devices without published heads`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", canonicalBudgetPayload("budget1", "Groceries"))), nowMillis = 1000L)
+    val batchId = engineA.publish(OWNER)!!.batchId
+    engineB.ensureDeviceRegistered()
+
+    val compaction = engineA.compactVault(OWNER)
+
+    assertEquals(1, compaction.pendingAcknowledgementCount)
+    assertTrue(File(root, DosyncEngine.batchPath(batchId)).isFile)
+
+    engineB.pull(OWNER)
+
+    assertFalse(File(root, DosyncEngine.batchPath(batchId)).exists())
+  }
+
+  @Test
+  fun `snapshot compaction waits for covered active device acknowledgements`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val storeB = store()
+    val engineA = testDosyncEngine(storeA, transport, key, "device-a-test")
+    val engineB = testDosyncEngine(storeB, transport, key, "device-b-test")
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", canonicalBudgetPayload("budget1", "Groceries"))), nowMillis = 1000L)
+    val firstBatch = engineA.publish(OWNER)!!.batchId
+    storeB.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget2", canonicalBudgetPayload("budget2", "Rent"))), nowMillis = 1100L)
+    val secondBatch = engineB.publish(OWNER)!!.batchId
+
+    val compaction = engineA.compactVault(OWNER)
+
+    assertEquals(1, compaction.pendingAcknowledgementCount)
+    assertTrue(File(root, DosyncEngine.batchPath(firstBatch)).isFile)
+    assertTrue(File(root, DosyncEngine.batchPath(secondBatch)).isFile)
+  }
+
+
+  @Test
+  fun `tampered snapshot and acknowledgement signatures fail closed`() {
+    val key = DosyncCrypto.generateVaultKey()
+    val sharedOwner = DosyncOwnerMapping.sharedOwnerId(key)
+    val identity = testDeviceIdentity("device-a-test")
+    val payload = canonicalBudgetPayload("budget1", "Groceries").put("userId", sharedOwner)
+    val document = DosyncSnapshotDocument(
+      collection = LocalFinanceCollections.BUDGETS,
+      documentId = "budget1",
+      payloadJson = payload.toString(),
+      createdAtMillis = 1000L,
+      updatedAtMillis = 1000L,
+      revision = 1L,
+      deleted = false,
+    )
+    val snapshot = DosyncSnapshotCodec.signedSnapshot(
+      identity = identity,
+      ownerId = sharedOwner,
+      createdAtMillis = 2000L,
+      heads = emptyMap(),
+      registeredDeviceIds = listOf(identity.deviceId),
+      documents = listOf(document),
+    )
+    val encoded = DosyncSnapshotCodec.encodeSnapshot(snapshot)
+    DosyncSnapshotCodec.decodeSnapshot(encoded, identity.publicKeyBytes, sharedOwner)
+    val tampered = JSONObject(String(encoded, Charsets.UTF_8))
+    tampered.getJSONArray("documents").getJSONObject(0).getJSONObject("payload").put("name", "Changed")
+    try {
+      DosyncSnapshotCodec.decodeSnapshot(tampered.toString().toByteArray(Charsets.UTF_8), identity.publicKeyBytes, sharedOwner)
+      fail("tampered snapshot should fail closed")
+    } catch (expected: IllegalArgumentException) {
+      assertTrue(expected.message.orEmpty().contains("snapshot signature"))
+    }
+
+    val ack = DosyncSnapshotCodec.signedAck(identity, snapshot, 3000L)
+    val encodedAck = DosyncSnapshotCodec.encodeAck(ack)
+    val tamperedAck = JSONObject(String(encodedAck, Charsets.UTF_8))
+    tamperedAck.put("snapshotDigest", "0".repeat(64))
+    try {
+      DosyncSnapshotCodec.decodeAck(tamperedAck.toString().toByteArray(Charsets.UTF_8), identity.publicKeyBytes)
+      fail("tampered acknowledgement should fail closed")
+    } catch (expected: IllegalArgumentException) {
+      assertTrue(expected.message.orEmpty().contains("acknowledgement signature"))
+    }
+  }
+
   @Test
   fun `wrong vault passphrase fails closed`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
@@ -1543,6 +1774,22 @@ class DosyncEngineTest {
       fail("Expected vault key unwrap failure")
     } catch (_: Exception) {
     }
+  }
+
+  private fun canonicalBudgetPayload(documentId: String, name: String): JSONObject {
+    val raw = JSONObject()
+      .put("payloadVersion", 2)
+      .put("id", documentId)
+      .put("userId", OWNER)
+      .put("name", name)
+      .put("iconKey", "groceries")
+      .put("colorKey", "sage")
+      .put("monthlyLimitCents", 12345L)
+      .put("createdAtMillis", 1000L)
+      .put("updatedAtMillis", 1000L)
+    return com.example.data.local.LocalFinanceSerialization.encodeBudget(
+      com.example.data.local.LocalFinanceSerialization.decodeBudget(raw)
+    )
   }
 
   private fun payload(name: String): JSONObject = JSONObject()

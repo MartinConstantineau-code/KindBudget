@@ -67,6 +67,8 @@ epochs/1/batches/<batch-id>.op
 epochs/1/heads/<device-id>.head
 epochs/1/devices/<device-id>.device
 epochs/1/revocations/<device-id>.revocation
+epochs/1/snapshots/<snapshot-id>.snap
+epochs/1/snapshot-acks/<snapshot-id>/<device-id>.ack
 ```
 
 Each batch is a bounded JSON operation list encrypted with a random vault key using
@@ -192,16 +194,41 @@ not interleave inside the group; existing base-revision/base-payload-hash valida
 or rejects the group as one financial unit. Backup-derived restore mutations intentionally keep
 independent operation IDs rather than being combined into one multi-batch financial group.
 
-Reset snapshots are a migration/compaction mechanism, not a way to weaken financial conflict
-rules or hide partial application. This reset/retention subsection remains a design target:
-snapshot compaction and acknowledgement-gated retention are not implemented at this layer.
+Manual retention compaction uses signed state checkpoints rather than deleting log history blindly. A checkpoint
+is created only after the writing device completes a sync cycle, has no unpublished operations and has no
+unresolved conflicts. It contains the canonical shared-owner document state, exact revisions/tombstones, the
+signed per-device head sequence/batch/Lamport boundary it covers, and the registered device set at creation.
+The snapshot is encrypted like other vault objects, signed by the writing device, bounded at 5,000 documents
+and 16 MiB of plaintext JSON; larger vaults fail closed rather than partially compacting. Snapshot plaintext is
+validated against the same collection codecs as portable backups, so a fresh receiver does not install opaque
+or malformed financial state.
 
-A reset snapshot is an immutable encrypted manifest plus content-addressed encrypted chunks.
-The manifest records protocol/epoch, snapshot ID, schema versions, creation time, the vector
+After any successful pull whose observed heads cover a snapshot, a device writes a signed acknowledgement
+binding that exact snapshot digest. Compaction deletes covered operation batches only when every active
+device registered at snapshot creation has acknowledged it; devices already revoked are excluded because
+they are not expected to return. A batch is eligible only when its device Lamport clock is at or below the
+covered boundary, so a concurrent post-snapshot publication or head-write race cannot make a new object
+eligible. Once acknowledgements are complete, older unselected snapshots and their acknowledgement objects
+are removed; acknowledgements for the selected snapshot remain as compact audit metadata.
+
+A fresh device may install a snapshot only when its local store is empty or contains only the untouched,
+unpublished system-generated onboarding profile. Installation writes documents as already-synchronized state
+without manufacturing local outbox operations, preserving exact revisions and tombstones for subsequent
+conflict validation. Chain validation then starts at the signed boundary rather than requiring pre-snapshot
+objects. A never-synced device with user data that joins only after compaction cannot use the snapshot without
+overwriting that data, so it fails closed instead of silently replacing or merging unreviewed state. Devices
+that were registered before compaction are protected by the acknowledgement gate, but the user-facing compaction
+confirmation still directs the user to synchronize current devices first because provider/device failures can
+leave acknowledgements pending indefinitely. Snapshots signed by since-revoked devices are ignored for new
+checkpoint selection. A snapshot whose writer was later revoked remains usable only when its required active-device acknowledgements are complete, because those acknowledgements are the evidence that the checkpoint was accepted before deletion; unacknowledged post-revocation snapshots are ignored. Malformed usable-signer snapshots fail closed.
+
+Reset snapshots beyond this bounded v1 remain a migration/compaction design target. A chunked
+reset snapshot should use an immutable encrypted manifest plus content-addressed encrypted chunks.
+The manifest should record protocol/epoch, snapshot ID, schema versions, creation time, the vector
 of per-device head batch IDs/sequences included in the snapshot, ordered chunk object IDs and
 SHA-256 plaintext hashes, and per-document metadata (`collection`, `documentId`, revision,
-deletion state and payload hash). Payloads live only in bounded chunks, so manifest size does
-not grow linearly with payload bytes. Snapshot objects are immutable and discovered by listing
+deletion state and payload hash). Payloads should live only in bounded chunks, so manifest size does
+not grow linearly with payload bytes. Snapshot objects must be immutable and discovered by listing
 the snapshot prefix; competing snapshots whose vectors are incomparable fail closed rather than
 using last-write-wins. A snapshot is either complete and authenticated or it is not used at all.
 Snapshot creation must quiesce or account for the local outbox: unpublished local mutation
@@ -211,14 +238,6 @@ heads.
 Seeding a new empty vault or replacement provider may use a snapshot because there is no
 existing target lineage to conflict with. The seeding operation must still validate every
 chunk/hash and install the snapshot atomically before the vault is offered for pairing.
-Compaction inside a live vault is stricter: objects or tombstones older than a snapshot may
-be deleted only after device registration/signing exists, the snapshot's vector is durable,
-and every enrolled active device has either written a device-namespaced acknowledgement for
-that vector or been explicitly expired/revoked. Wall-clock age alone is never sufficient
-tombstone-retention proof because a restored or offline device may still need the old operation
-history. Until those enrollment and acknowledgement semantics exist, retention is fail-closed:
-batch objects, heads and tombstones are retained rather than compacted.
-
 Provider migration does not rewrite the old vault. It creates a replacement vault, seeds it
 from a complete local snapshot, and requires explicit user pairing. Preserved document
 revisions remain compatibility metadata, not proof that no intervening history existed.
@@ -240,7 +259,8 @@ case is resolved atomically: an untouched, unpublished, exactly default system-g
 is superseded so the existing budget settings can import. Any user edit, additional local document or
 previously published local lineage remains conflict-preserving rather than being overwritten. It has not
 yet run against a real Google account, automatic background sync is
-not enabled, while snapshot/compaction and vault migration/reset republishing remain absent. The reference
+not enabled, while vault migration/reset republishing remains absent. Manual signed snapshot compaction exists
+with the acknowledgement and fail-closed joining boundaries described above. The reference
 filesystem transport's conditional writes are process-local test semantics, and Google Drive provides no documented
 create-if-absent or compare-and-swap guarantee for this design. Device signatures authenticate mutable
 heads against registered keys, but the shared vault key still cannot prevent a vault member or provider

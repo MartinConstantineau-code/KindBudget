@@ -121,4 +121,11 @@
     <string name="drive_sync_device_revoke_confirm">Revoke device</string>
     <string name="drive_sync_device_revoked_message">Device revoked. It cannot publish new sync operations.</string>
     <string name="drive_sync_device_revoke_failed">The device could not be revoked. No revocation was saved.</string>
+    <string name="drive_sync_compact">Compact sync vault</string>
+    <string name="drive_sync_compacting">Compacting sync vault…</string>
+    <string name="drive_sync_compact_title">Compact the sync vault?</string>
+    <string name="drive_sync_compact_body">This writes a signed encrypted checkpoint of the current budget state. Older operation objects are removed only after every covered active device acknowledges the checkpoint. Sync every current device first. A device that has never synchronized its existing local data may be unable to join compacted history safely.</string>
+    <string name="drive_sync_compact_confirm">Create checkpoint</string>
+    <string name="drive_sync_compact_result">Checkpoint created: %1$d documents, %2$d devices covered, %3$d old objects removed, %4$d device acknowledgements pending.</string>
+    <string name="drive_sync_compact_failed">The sync vault could not be compacted. No checkpoint was completed.</string>
 </resources>

@@ -121,4 +121,11 @@
     <string name="drive_sync_device_revoke_confirm">Révoquer l’appareil</string>
     <string name="drive_sync_device_revoked_message">Appareil révoqué. Il ne peut pas publier de nouvelles opérations de synchronisation.</string>
     <string name="drive_sync_device_revoke_failed">L’appareil n’a pas pu être révoqué. Aucune révocation n’a été enregistrée.</string>
+    <string name="drive_sync_compact">Compacter le coffre de synchronisation</string>
+    <string name="drive_sync_compacting">Compaction du coffre de synchronisation…</string>
+    <string name="drive_sync_compact_title">Compacter le coffre de synchronisation?</string>
+    <string name="drive_sync_compact_body">Ceci écrit un point de contrôle chiffré et signé de l’état budgétaire actuel. Les objets d’opérations plus anciens sont supprimés seulement après que chaque appareil actif couvert a confirmé le point de contrôle. Synchronisez d’abord chaque appareil actuel. Un appareil qui n’a jamais synchronisé ses données locales existantes pourrait être incapable de rejoindre un historique compacté de façon sûre.</string>
+    <string name="drive_sync_compact_confirm">Créer le point de contrôle</string>
+    <string name="drive_sync_compact_result">Point de contrôle créé : %1$d documents, %2$d appareils couverts, %3$d anciens objets supprimés, %4$d confirmations d’appareils en attente.</string>
+    <string name="drive_sync_compact_failed">Le coffre de synchronisation n’a pas pu être compacté. Aucun point de contrôle n’a été terminé.</string>
 </resources>
