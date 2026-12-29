@@ -155,6 +155,7 @@ fun RewardsVaultScreen(
     initialSection: String = "appearance",
     onResetMonthlyEstimate: () -> Unit = {},
     onOpenFinanceBackup: () -> Unit = {},
+    onOpenGoogleDriveSync: () -> Unit = {},
     financeBackupAvailable: Boolean = true,
     localAccountMode: Boolean = false
 ) {
@@ -1090,6 +1091,15 @@ fun RewardsVaultScreen(
                         OutlinedButton(onClick = onOpenFinanceBackup,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                             Text(stringResource(R.string.backup_title))
+                        }
+                    }
+                }
+
+                if (localAccountMode) {
+                    item {
+                        OutlinedButton(onClick = onOpenGoogleDriveSync,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("open_drive_sync")) {
+                            Text(stringResource(R.string.drive_sync_title))
                         }
                     }
                 }

@@ -505,6 +505,81 @@ class DosyncEngineTest {
     assertEquals("B edit", JSONObject(documentA.payloadJson).getString("displayName"))
   }
 
+
+  @Test
+  fun `sync once drains all queued publish batches`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val engineA = DosyncEngine(storeA, transport, key, "device-a-drain-test")
+
+    repeat(501) { index ->
+      storeA.upsert(
+        OWNER,
+        listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "drain$index", payload("drain $index"))),
+        nowMillis = 1_000L + index,
+      )
+    }
+
+    val result = engineA.syncOnce(OWNER)
+
+    assertNotNull(result.publish)
+    assertEquals(501, result.publish!!.operationCount)
+    assertEquals(2, result.publish.batchCount)
+    assertEquals(0L, storeA.observePendingMutationCount(OWNER).first())
+  }
+
+  @Test
+  fun `new device identity never chains through another device head`() = runTest {
+    val transport = LocalFilesystemSyncTransport(root)
+    val key = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val oldEngine = DosyncEngine(storeA, transport, key, "device-old-chain-test")
+    val newEngine = DosyncEngine(storeA, transport, key, "device-new-chain-test")
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget1", payload("first"))), nowMillis = 1000L)
+    assertNotNull(oldEngine.publish(OWNER))
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "budget2", payload("second"))), nowMillis = 2000L)
+
+    val published = newEngine.publish(OWNER)
+
+    assertNotNull(published)
+    val batchBytes = File(root, DosyncEngine.batchPath(published!!.batchId)).readBytes()
+    val batch = DosyncCodec.decodeBatch(DosyncCrypto.decrypt(batchBytes, key))
+    assertTrue(batch.parents.isEmpty())
+    newEngine.pull(OWNER)
+  }
+
+
+  @Test
+  fun `same device can rejoin independent vaults without checkpoint contamination`() = runTest {
+    val transportA = LocalFilesystemSyncTransport(File(root, "vault-a"))
+    val transportB = LocalFilesystemSyncTransport(File(root, "vault-b"))
+    val keyA = DosyncCrypto.generateVaultKey()
+    val keyB = DosyncCrypto.generateVaultKey()
+    val storeA = store()
+    val deviceId = "device-vault-switch-test"
+    val engineA = DosyncEngine(storeA, transportA, keyA, deviceId)
+    val engineB = DosyncEngine(storeA, transportB, keyB, deviceId)
+
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "vault-a-budget", payload("vault A"))), nowMillis = 1000L)
+    val firstA = engineA.publish(OWNER)
+    assertNotNull(firstA)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "vault-b-budget", payload("vault B"))), nowMillis = 2000L)
+    assertNotNull(engineB.publish(OWNER))
+
+    val rejoinPull = engineA.pull(OWNER)
+
+    assertEquals(0, rejoinPull.conflicts)
+    assertEquals(1, rejoinPull.skippedDuplicates)
+    storeA.upsert(OWNER, listOf(LocalDocumentWrite(LocalFinanceCollections.BUDGETS, "vault-a-second", payload("vault A second"))), nowMillis = 3000L)
+    val secondA = engineA.publish(OWNER)
+    assertNotNull(secondA)
+    val batchBytes = File(root, "vault-a/" + DosyncEngine.batchPath(secondA!!.batchId)).readBytes()
+    val batch = DosyncCodec.decodeBatch(DosyncCrypto.decrypt(batchBytes, keyA))
+    assertEquals(listOf(firstA!!.batchId), batch.parents)
+  }
+
   @Test
   fun `large restore candidates are shrunk below the codec ceiling instead of stalling`() = runTest {
     val transport = LocalFilesystemSyncTransport(root)
