@@ -31,7 +31,10 @@ class GoogleDriveSyncRuntimeInstrumentedTest {
     @After
     fun cleanup() {
         GoogleDriveSyncSettingsStore(context).clear()
-        context.getSharedPreferences("kindbudget_google_drive_sync", 0).edit().remove("device_id").commit()
+        context.getSharedPreferences("kindbudget_google_drive_sync", 0).edit()
+            .remove("device_id")
+            .remove("device_signing_key")
+            .commit()
         deleteWithSidecars(context.getDatabasePath(databaseName))
         deleteWithSidecars(context.getDatabasePath(remoteDatabaseName))
         context.getSharedPreferences("kindbudget-drive-sync-runtime-security-test", 0).edit().clear().commit()
@@ -72,6 +75,12 @@ class GoogleDriveSyncRuntimeInstrumentedTest {
                 assertNotNull(batchBytes)
                 assertFalse(batchBytes!!.toString(Charsets.UTF_8).contains("Runtime groceries"))
                 assertEquals(settings, runtime.currentSettings())
+                val devices = runtime.listDevices()
+                assertEquals(1, devices.size)
+                assertTrue(devices.single().currentDevice)
+                assertFalse(devices.single().revoked)
+                assertEquals(64, devices.single().keyFingerprint.length)
+                assertTrue(devices.single().deviceLabel.isNotBlank())
             }
         } finally {
             database.close()
@@ -123,7 +132,7 @@ class GoogleDriveSyncRuntimeInstrumentedTest {
                     .put("monthlyIncome", 4200.0)
                     .put("onboardingCompleted", true)
                 remoteStore.upsert(remoteOwner, listOf(LocalDocumentWrite(LocalFinanceCollections.PROFILE, remoteOwner, remoteProfile)), nowMillis = 1000L)
-                val remoteEngine = DosyncEngine(remoteStore, transport, identity.vaultKey, "device-remote-import-test", identity.ownerId)
+                val remoteEngine = DosyncEngine(remoteStore, transport, identity.vaultKey, "device-remote-import-test", identity.ownerId, DosyncDeviceCrypto.generateIdentity("device-remote-import-test"))
                 assertNotNull(remoteEngine.publish(remoteOwner))
 
                 assertTrue(LocalKindBudgetRepository(store).ensureUserProfile(OWNER, "Friend").isSuccess)

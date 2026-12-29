@@ -1,5 +1,7 @@
 package com.example.data.sync
 
+import android.os.Build
+
 import android.content.Context
 import com.example.data.PersonalFinanceStoreFactory
 import com.example.data.local.LocalDocumentEntity
@@ -85,7 +87,7 @@ internal class GoogleDriveSyncRuntime(
                     pairedAtMillis = System.currentTimeMillis(),
                 )
                 val engine = engine(transport, identity.vaultKey, settings)
-                engine.initializeVault()
+                engine.ensureDeviceRegistered()
                 settingsStore.save(settings, identity.vaultKey)
                 settings
             } finally {
@@ -107,6 +109,31 @@ internal class GoogleDriveSyncRuntime(
         }
     }
 
+
+    suspend fun listDevices(): List<DosyncDeviceStatus> = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val stored = settingsStore.loadFull() ?: throw GoogleDriveSyncNotPairedException()
+            try {
+                val transport = transport(stored.settings.accountEmail)
+                engine(transport, stored.vaultKey, stored.settings).deviceStatuses()
+            } finally {
+                stored.vaultKey.fill(0)
+            }
+        }
+    }
+
+    suspend fun revokeDevice(targetDeviceId: String) = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val stored = settingsStore.loadFull() ?: throw GoogleDriveSyncNotPairedException()
+            try {
+                val transport = transport(stored.settings.accountEmail)
+                engine(transport, stored.vaultKey, stored.settings).revokeDevice(targetDeviceId)
+            } finally {
+                stored.vaultKey.fill(0)
+            }
+        }
+    }
+
     private fun engine(
         transport: SyncObjectTransport,
         vaultKey: ByteArray,
@@ -117,6 +144,8 @@ internal class GoogleDriveSyncRuntime(
         vaultKey = vaultKey,
         deviceId = settings.deviceId,
         vaultOwnerId = settings.vaultOwnerId,
+        deviceIdentity = settingsStore.getOrCreateDeviceIdentity(),
+        deviceLabel = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Android device" },
     )
 
     private fun transport(accountEmail: String): SyncObjectTransport =

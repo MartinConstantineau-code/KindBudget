@@ -110,6 +110,46 @@ internal class GoogleDriveSyncSettingsStore(context: Context) {
         return deviceId
     }
 
+
+    /**
+     * Stable signing identity for this app installation. Like the random device ID, it intentionally
+     * survives unpairing: unpairing is not remote revocation and historical heads remain attributable
+     * to the same device key.
+     */
+    fun getOrCreateDeviceIdentity(): DosyncDeviceIdentity {
+        val deviceId = getOrCreateDeviceId()
+        prefs.getString(KEY_DEVICE_SIGNING_KEY, null)?.let { json ->
+            try {
+                val obj = JSONObject(json)
+                require(obj.getInt("version") == VERSION) { "Unsupported sync device key version" }
+                require(obj.getString("deviceId") == deviceId) { "Sync device key identity mismatch" }
+                val publicKey = obj.getString("publicKey").decode()
+                val privateKey = decrypt(
+                    obj.getString("privateKey").decode(),
+                    obj.getString("privateKeyIv").decode(),
+                )
+                return DosyncDeviceCrypto.identityFromPersistedKeys(deviceId, publicKey, privateKey)
+            } catch (failure: Exception) {
+                throw GoogleDriveSyncConfigurationException()
+            }
+        }
+        val identity = DosyncDeviceCrypto.generateIdentity(deviceId)
+        val privateKeyBytes = identity.privateKey.encoded
+        val wrappedPrivate = encrypt(privateKeyBytes)
+        val json = JSONObject()
+            .put("version", VERSION)
+            .put("deviceId", deviceId)
+            .put("publicKey", publicKeyBytesEncode(identity.publicKeyBytes))
+            .put("privateKey", wrappedPrivate.first.encode())
+            .put("privateKeyIv", wrappedPrivate.second.encode())
+            .toString()
+        check(prefs.edit().putString(KEY_DEVICE_SIGNING_KEY, json).commit()) {
+            "Could not persist Google Drive sync device signing key"
+        }
+        privateKeyBytes.fill(0)
+        return identity
+    }
+
     fun newDeviceId(): String {
         val bytes = ByteArray(16).also(SecureRandom()::nextBytes)
         return "syncdev_" + bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
@@ -179,6 +219,7 @@ internal class GoogleDriveSyncSettingsStore(context: Context) {
         return cipher.doFinal(ciphertext)
     }
 
+    private fun publicKeyBytesEncode(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
     private fun ByteArray.encode(): String = Base64.encodeToString(this, Base64.NO_WRAP)
     private fun String.decode(): ByteArray = Base64.decode(this, Base64.NO_WRAP)
 
@@ -186,6 +227,7 @@ internal class GoogleDriveSyncSettingsStore(context: Context) {
         const val PREFS = "kindbudget_google_drive_sync"
         const val KEY_CONFIG = "configuration"
         const val KEY_DEVICE_ID = "device_id"
+        const val KEY_DEVICE_SIGNING_KEY = "device_signing_key"
         const val KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "kindbudget-drive-sync-wrap-v1"
         const val GCM_TAG_BITS = 128

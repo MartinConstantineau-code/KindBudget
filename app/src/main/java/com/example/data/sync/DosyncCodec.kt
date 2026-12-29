@@ -34,6 +34,7 @@ internal data class DosyncHead(
     val sequence: Long,
     val lamport: Long,
     val updatedAtMillis: Long,
+    val signature: String = "",
 )
 
 /** Strict plaintext JSON codec carried inside authenticated sync objects. */
@@ -143,6 +144,8 @@ internal object DosyncCodec {
             .put("sequence", head.sequence)
             .put("lamport", head.lamport)
             .put("updatedAtMillis", head.updatedAtMillis)
+            .put("signatureAlgorithm", "SHA256withECDSA")
+            .put("signature", head.signature)
             .toString().toByteArray(Charsets.UTF_8)
     }
 
@@ -156,7 +159,11 @@ internal object DosyncCodec {
             sequence = root.getLong("sequence"),
             lamport = root.getLong("lamport"),
             updatedAtMillis = root.getLong("updatedAtMillis"),
-        ).also(::validateHead)
+            signature = root.getString("signature"),
+        ).also {
+            require(root.getString("signatureAlgorithm") == "SHA256withECDSA") { "Unsupported sync head signature" }
+            validateHead(it)
+        }
     }
 
 
@@ -251,6 +258,7 @@ internal object DosyncCodec {
         require(head.sequence in 1..1_000_000_000L) { "Invalid head sequence" }
         require(head.lamport in 1..1_000_000_000_000L) { "Invalid head clock" }
         require(head.updatedAtMillis > 0L) { "Invalid head timestamp" }
+        require(head.signature.matches(Regex("[A-Za-z0-9+/]+={0,2}")) && head.signature.length in 16..256) { "Invalid sync head signature" }
     }
 
     private fun validId(value: String, label: String) {

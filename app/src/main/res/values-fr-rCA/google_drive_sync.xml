@@ -106,4 +106,19 @@
     <string name="drive_sync_field_next_due_date">Prochaine date d’échéance</string>
     <string name="drive_sync_field_apr">Taux annuel</string>
     <string name="drive_sync_field_tax_set_aside">Mise de côté pour impôts</string>
+    <string name="drive_sync_devices_title">Appareils enregistrés</string>
+    <string name="drive_sync_devices_load">Afficher les appareils enregistrés</string>
+    <string name="drive_sync_devices_refresh">Actualiser les appareils</string>
+    <string name="drive_sync_devices_loading">Chargement des appareils enregistrés…</string>
+    <string name="drive_sync_devices_failed">Les appareils enregistrés n’ont pas pu être chargés. Vos données locales demeurent inchangées.</string>
+    <string name="drive_sync_device_current">Cet appareil</string>
+    <string name="drive_sync_device_active">Actif</string>
+    <string name="drive_sync_device_revoked">Révoqué</string>
+    <string name="drive_sync_device_key">Empreinte de clé : %1$s</string>
+    <string name="drive_sync_device_revoke">Révoquer</string>
+    <string name="drive_sync_device_revoke_title">Révoquer cet appareil?</string>
+    <string name="drive_sync_device_revoke_body">L’appareil sélectionné ne sera plus reconnu pour les nouvelles opérations de synchronisation. Les opérations déjà publiées avant la révocation demeurent dans l’historique du coffre. Utilisez ceci seulement pour un appareil perdu, remplacé ou non fiable.</string>
+    <string name="drive_sync_device_revoke_confirm">Révoquer l’appareil</string>
+    <string name="drive_sync_device_revoked_message">Appareil révoqué. Il ne peut pas publier de nouvelles opérations de synchronisation.</string>
+    <string name="drive_sync_device_revoke_failed">L’appareil n’a pas pu être révoqué. Aucune révocation n’a été enregistrée.</string>
 </resources>

@@ -37,9 +37,12 @@ internal class DosyncEngine(
     private val vaultKey: ByteArray,
     private val deviceId: String,
     vaultOwnerId: String? = null,
+    private val deviceIdentity: DosyncDeviceIdentity,
+    private val deviceLabel: String = "",
 ) {
     init {
         require(deviceId.matches(Regex("[a-zA-Z0-9_-]{8,128}"))) { "Invalid sync device id" }
+        require(deviceIdentity.deviceId == deviceId) { "Sync device identity mismatch" }
         require(vaultKey.size == DosyncCrypto.VAULT_KEY_BYTES) { "Invalid sync vault key" }
         require(vaultOwnerId == null || vaultOwnerId.matches(Regex("sync_[a-f0-9]{32}"))) { "Invalid sync owner id" }
     }
@@ -62,6 +65,10 @@ internal class DosyncEngine(
     suspend fun publish(ownerId: String): DosyncPublishResult? = publishMutex.withLock {
         withContext(Dispatchers.IO) {
         initializeVault()
+        ensureDeviceRegistered()
+        val registry = readDeviceRegistry()
+        requireDeviceActive(registry)
+        recordObservedDeviceKeys(ownerId, registry)
         var pending = store.pendingMutations(ownerId, PUBLISH_MAX_OPERATIONS + 1)
         if (pending.isEmpty()) return@withContext null
         var sharedPending = pending.map { DosyncOwnerMapping.mapMutation(it, ownerId, sharedOwnerId) }
@@ -270,12 +277,23 @@ internal class DosyncEngine(
 
     suspend fun pull(ownerId: String): DosyncPullResult = withContext(Dispatchers.IO) {
         initializeVault()
+        ensureDeviceRegistered()
+        val registry = readDeviceRegistry()
+        requireDeviceActive(registry)
+        recordObservedDeviceKeys(ownerId, registry)
         val heads = listAll(HEADS_PREFIX)
             .filter { it.path.endsWith(".head") }
             .map { ref ->
                 val encrypted = transport.read(ref.path) ?: throw IllegalStateException("Sync head disappeared: ${ref.path}")
                 val head = DosyncCodec.decodeHead(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_HEAD_BYTES))
                 require(ref.path == headPath(head.deviceId)) { "Sync head device identifier mismatch" }
+                verifyHeadSignature(head, registry)
+                val revocation = registry.revocations[head.deviceId]
+                if (revocation != null) {
+                    require(head.sequence <= revocation.targetHeadSequence) {
+                        "Revoked sync device published after revocation: ${head.deviceId}"
+                    }
+                }
                 head
             }
         heads.forEach { head ->
@@ -322,13 +340,174 @@ internal class DosyncEngine(
         return DosyncCycleResult(pull, publish)
     }
 
+    internal suspend fun ensureDeviceRegistered(): DosyncDeviceRegistration = withContext(Dispatchers.IO) {
+        initializeVault()
+        val path = devicePath(deviceId)
+        transport.read(path)?.let { encrypted ->
+            val existing = DosyncDeviceRegistryCodec.decodeRegistration(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_REGISTRY_BYTES))
+            require(existing.deviceId == deviceId) { "Sync device registration identity mismatch" }
+            require(existing.publicKeyBytes.contentEquals(deviceIdentity.publicKeyBytes)) { "Sync device signing key changed" }
+            return@withContext existing
+        }
+        val registration = DosyncDeviceRegistryCodec.signedRegistration(deviceIdentity, System.currentTimeMillis(), deviceLabel)
+        val plaintext = DosyncDeviceRegistryCodec.encodeRegistration(registration)
+        val encrypted = DosyncCrypto.encrypt(plaintext, vaultKey, MAX_REGISTRY_BYTES)
+        if (!transport.writeIfAbsent(path, encrypted)) {
+            val existingBytes = transport.read(path) ?: throw IllegalStateException("Sync device registration disappeared during registration")
+            val existing = DosyncDeviceRegistryCodec.decodeRegistration(DosyncCrypto.decrypt(existingBytes, vaultKey, MAX_REGISTRY_BYTES))
+            require(existing.deviceId == deviceId) { "Sync device registration identity mismatch" }
+            require(existing.publicKeyBytes.contentEquals(deviceIdentity.publicKeyBytes)) { "Conflicting sync device registration object" }
+            return@withContext existing
+        }
+        registration
+    }
+
+    internal suspend fun readDeviceRegistry(): DosyncDeviceRegistry = withContext(Dispatchers.IO) {
+        initializeVault()
+        val registrations = listAll(DEVICES_PREFIX)
+            .filter { it.path.endsWith(".device") }
+            .map { ref ->
+                val encrypted = transport.read(ref.path) ?: throw IllegalStateException("Sync device registration disappeared: ${ref.path}")
+                val registration = DosyncDeviceRegistryCodec.decodeRegistration(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_REGISTRY_BYTES))
+                require(ref.path == devicePath(registration.deviceId)) { "Sync device registration path mismatch" }
+                registration
+            }
+            .associateBy { it.deviceId }
+        val revocations = listAll(REVOCATIONS_PREFIX)
+            .filter { it.path.endsWith(".revocation") }
+            .map { ref ->
+                val encrypted = transport.read(ref.path) ?: throw IllegalStateException("Sync device revocation disappeared: ${ref.path}")
+                val targetId = ref.path.removePrefix(REVOCATIONS_PREFIX + "/").removeSuffix(".revocation")
+                val revokerId = DosyncDeviceRegistryCodec.decodeRevocationRevokerId(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_REGISTRY_BYTES))
+                val revoker = registrations[revokerId]
+                    ?: throw IllegalStateException("Sync device revocation signer is not registered: $revokerId")
+                val revocation = DosyncDeviceRegistryCodec.decodeRevocation(
+                    DosyncCrypto.decrypt(encrypted, vaultKey, MAX_REGISTRY_BYTES),
+                    revoker.publicKeyBytes,
+                )
+                require(revocation.targetDeviceId == targetId) { "Sync device revocation path mismatch" }
+                revocation
+            }
+            .associateBy { it.targetDeviceId }
+        DosyncDeviceRegistry(registrations, revocations)
+    }
+
+    private fun requireDeviceActive(registry: DosyncDeviceRegistry) {
+        require(registry.registrations.containsKey(deviceId)) { "Sync device is not registered" }
+        if (registry.isRevoked(deviceId)) throw DosyncDeviceRevokedException(deviceId)
+    }
+
+    private suspend fun recordObservedDeviceKeys(ownerId: String, registry: DosyncDeviceRegistry) {
+        val additions = mutableMapOf<String, String>()
+        registry.registrations.forEach { (syncDeviceId, registration) ->
+            val fingerprint = DosyncDeviceCrypto.fingerprint(registration.publicKeyBytes)
+            val deviceKeyDigest = MessageDigest.getInstance("SHA-256").digest(syncDeviceId.toByteArray(Charsets.UTF_8))
+            val key = "dk_" + deviceKeyDigest.joinToString("") { "%02x".format(it.toInt() and 0xff) }.take(20)
+            val observed = store.syncStateValue(ownerId, key, sharedOwnerId)
+            if (observed == null) additions[key] = fingerprint
+            else require(observed == fingerprint) { "Registered sync device key changed for $syncDeviceId" }
+        }
+        if (additions.isNotEmpty()) store.putSyncStateValues(ownerId, additions, sharedOwnerId)
+    }
+
+    private fun verifyHeadSignature(head: DosyncHead, registry: DosyncDeviceRegistry) {
+        val registration = registry.registrations[head.deviceId]
+            ?: throw IllegalStateException("Sync head device is not registered: ${head.deviceId}")
+        require(DosyncDeviceCrypto.verify(
+            registration.publicKeyBytes,
+            DosyncDeviceCrypto.headPayload(head),
+            DosyncDeviceCrypto.decodeKey(head.signature),
+        )) { "Invalid sync head signature" }
+    }
+
+    private fun signedHead(head: DosyncHead): DosyncHead =
+        head.copy(signature = DosyncDeviceCrypto.encodeKey(DosyncDeviceCrypto.sign(deviceIdentity, DosyncDeviceCrypto.headPayload(head))))
+
+
+    internal suspend fun deviceStatuses(): List<DosyncDeviceStatus> = withContext(Dispatchers.IO) {
+        ensureDeviceRegistered()
+        val registry = readDeviceRegistry()
+        requireDeviceActive(registry)
+        val heads = listAll(HEADS_PREFIX)
+            .filter { it.path.endsWith(".head") }
+            .map { ref ->
+                val encrypted = transport.read(ref.path) ?: throw IllegalStateException("Sync head disappeared: ${ref.path}")
+                val head = DosyncCodec.decodeHead(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_HEAD_BYTES))
+                require(ref.path == headPath(head.deviceId)) { "Sync head device identifier mismatch" }
+                verifyHeadSignature(head, registry)
+                head
+            }
+            .associateBy { it.deviceId }
+        registry.registrations.values.sortedBy { it.deviceId }.map { registration ->
+            val head = heads[registration.deviceId]
+            val revocation = registry.revocations[registration.deviceId]
+            if (revocation != null && head != null) {
+                require(head.sequence <= revocation.targetHeadSequence) {
+                    "Revoked sync device published after revocation: ${registration.deviceId}"
+                }
+            }
+            DosyncDeviceStatus(
+                deviceId = registration.deviceId,
+                keyFingerprint = DosyncDeviceCrypto.fingerprint(registration.publicKeyBytes),
+                deviceLabel = registration.deviceLabel,
+                registeredAtMillis = registration.createdAtMillis,
+                headSequence = head?.sequence ?: 0L,
+                headBatchId = head?.batchId.orEmpty(),
+                revoked = revocation != null,
+                currentDevice = registration.deviceId == deviceId,
+            )
+        }
+    }
+
+    internal suspend fun revokeDevice(targetDeviceId: String): Unit = withContext(Dispatchers.IO) {
+        require(targetDeviceId != deviceId) { "Use another paired device to revoke this sync device" }
+        ensureDeviceRegistered()
+        val registry = readDeviceRegistry()
+        requireDeviceActive(registry)
+        val targetRegistration = registry.registrations[targetDeviceId]
+            ?: throw IllegalStateException("Sync device is not registered: $targetDeviceId")
+        if (registry.isRevoked(targetDeviceId)) return@withContext
+        val targetHead = transport.read(headPath(targetDeviceId))?.let { encrypted ->
+            val head = DosyncCodec.decodeHead(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_HEAD_BYTES))
+            require(head.deviceId == targetDeviceId) { "Sync head device identifier mismatch" }
+            require(DosyncDeviceCrypto.verify(
+                targetRegistration.publicKeyBytes,
+                DosyncDeviceCrypto.headPayload(head),
+                DosyncDeviceCrypto.decodeKey(head.signature),
+            )) { "Invalid sync head signature" }
+            head
+        }
+        val revocation = DosyncDeviceRegistryCodec.signedRevocation(
+            revoker = deviceIdentity,
+            targetDeviceId = targetDeviceId,
+            targetHeadSequence = targetHead?.sequence ?: 0L,
+            targetHeadBatchId = targetHead?.batchId.orEmpty(),
+            revokedAtMillis = System.currentTimeMillis(),
+        )
+        val plaintext = DosyncDeviceRegistryCodec.encodeRevocation(revocation)
+        val encrypted = DosyncCrypto.encrypt(plaintext, vaultKey, MAX_REGISTRY_BYTES)
+        if (!transport.writeIfAbsent(revocationPath(targetDeviceId), encrypted)) {
+            val now = readDeviceRegistry()
+            require(now.isRevoked(targetDeviceId)) { "Conflicting sync device revocation object" }
+        }
+    }
+
+
     private suspend fun readOwnHead(): DosyncHead? =
         transport.read(headPath(deviceId))?.let { encrypted ->
-            DosyncCodec.decodeHead(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_HEAD_BYTES))
+            val head = DosyncCodec.decodeHead(DosyncCrypto.decrypt(encrypted, vaultKey, MAX_HEAD_BYTES))
+            require(head.deviceId == deviceId) { "Sync head device identifier mismatch" }
+            require(DosyncDeviceCrypto.verify(
+                deviceIdentity.publicKeyBytes,
+                DosyncDeviceCrypto.headPayload(head),
+                DosyncDeviceCrypto.decodeKey(head.signature),
+            )) { "Invalid sync head signature" }
+            head
         }
 
     private suspend fun writeHead(batch: DosyncBatch, nowMillis: Long, sequenceAdvance: Long = 1L): DosyncHead {
         val path = headPath(deviceId)
+        requireDeviceActive(readDeviceRegistry())
         val prior = readOwnHead()
         if (prior != null && prior.batchId == batch.batchId) return prior
         val head = DosyncHead(
@@ -338,9 +517,10 @@ internal class DosyncEngine(
             lamport = batch.lamport,
             updatedAtMillis = nowMillis,
         )
-        val plaintext = DosyncCodec.encodeHead(head)
+        val signed = signedHead(head)
+        val plaintext = DosyncCodec.encodeHead(signed)
         transport.write(path, DosyncCrypto.encrypt(plaintext, vaultKey, MAX_HEAD_BYTES))
-        return head
+        return signed
     }
 
     private suspend fun collectBatchChain(head: DosyncHead): List<DosyncBatch> {
@@ -544,7 +724,10 @@ internal class DosyncEngine(
     companion object {
         private const val PROTOCOL_PATH = "protocol.txt"
         private const val HEADS_PREFIX = "epochs/1/heads"
+        private const val DEVICES_PREFIX = "epochs/1/devices"
+        private const val REVOCATIONS_PREFIX = "epochs/1/revocations"
         private const val MAX_HEAD_BYTES = 64 * 1024
+        private const val MAX_REGISTRY_BYTES = 64 * 1024
         private const val PUBLISH_MAX_OPERATIONS = 500
         private const val PUBLISH_PLAINTEXT_BUDGET_BYTES = 12 * 1024 * 1024
         private const val ATOMIC_PART_OPERATION_BUDGET_BYTES = 10L * 1024L * 1024L
@@ -555,6 +738,8 @@ internal class DosyncEngine(
 
         fun batchPath(batchId: String): String = "epochs/1/batches/$batchId.op"
         fun headPath(deviceId: String): String = "epochs/1/heads/$deviceId.head"
+        fun devicePath(deviceId: String): String = "epochs/1/devices/$deviceId.device"
+        fun revocationPath(deviceId: String): String = "epochs/1/revocations/$deviceId.revocation"
         const val VAULT_KEY_PATH = "keys/vault.key"
     }
 }
