@@ -35,6 +35,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.PersonalFinanceStoreFactory
+import com.example.data.local.LocalDocumentEntity
+import com.example.data.local.LocalFinanceCollections
+import com.example.data.local.LocalMutationOperations
+import com.example.data.local.SyncConflictEntity
+import com.example.data.local.SyncConflictResolution
 import com.example.data.sync.GoogleDriveAccountSelection
 import com.example.data.sync.GoogleDriveAccountSelectionCancelled
 import com.example.data.sync.GoogleDriveAccountSelectionUnavailable
@@ -52,6 +57,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
+import org.json.JSONObject
+import java.math.BigDecimal
+import java.text.NumberFormat
+import java.util.Locale
 
 private enum class DrivePairingMode { CREATE, JOIN }
 private enum class DrivePendingOperation { CREATE, JOIN, SYNC }
@@ -59,6 +70,16 @@ private enum class DrivePendingOperation { CREATE, JOIN, SYNC }
 private data class DrivePendingAuthorization(
     val operation: DrivePendingOperation,
     val accountEmail: String,
+)
+
+private data class DriveConflictChoice(
+    val conflict: SyncConflictEntity,
+    val resolution: SyncConflictResolution,
+)
+
+private data class DriveConflictGroup(
+    val key: String,
+    val rows: List<SyncConflictEntity>,
 )
 
 @Composable
@@ -80,7 +101,12 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
     var message by remember(userId) { mutableStateOf<String?>(null) }
     var confirmUnpair by remember(userId) { mutableStateOf(false) }
     var pendingAuthorization by remember(userId) { mutableStateOf<DrivePendingAuthorization?>(null) }
+    var pendingConflictResolution by remember(userId) { mutableStateOf<DriveConflictChoice?>(null) }
     val authorizationLauncherState = remember(userId) { mutableStateOf<((IntentSenderRequest) -> Unit)?>(null) }
+    val conflicts by remember(userId, runtime, settings?.vaultOwnerId) { runtime.observeSyncConflicts(userId) }.collectAsState(initial = emptyList())
+    val conflictDocuments: suspend (SyncConflictEntity) -> LocalDocumentEntity? = remember(runtime, userId) {
+        { conflict: SyncConflictEntity -> runtime.conflictDocument(userId, conflict.collection, conflict.documentId) }
+    }
 
     LaunchedEffect(userId) {
         settingsLoaded = false
@@ -213,6 +239,25 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
             message = resources.getString(R.string.drive_sync_failed)
         } finally {
             if (!waitingForAuthorization) busy = false
+        }
+    }
+
+    fun runConflictResolution(choice: DriveConflictChoice) {
+        scope.launch {
+            busy = true
+            message = null
+            try {
+                val resolved = runtime.resolveConflict(userId, choice.conflict, choice.resolution)
+                message = resources.getString(
+                    if (resolved) R.string.drive_sync_conflict_resolved else R.string.drive_sync_conflict_missing
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                message = resources.getString(R.string.drive_sync_conflict_failed)
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -379,8 +424,14 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
                 } else {
                     PairedContent(
                         settings = settings!!,
+                        conflicts = latestConflicts(conflicts),
+                        conflictRows = conflicts,
                         busy = busy,
+                        loadDocument = conflictDocuments,
                         onSyncNow = { scope.launch { runManualSync() } },
+                        onResolveConflict = { conflict, resolution ->
+                            pendingConflictResolution = DriveConflictChoice(conflict, resolution)
+                        },
                         onUnpair = { confirmUnpair = true }
                     )
                 }
@@ -408,6 +459,36 @@ internal fun GoogleDriveSyncScreen(userId: String, onBack: () -> Unit, modifier:
             },
             dismissButton = {
                 TextButton(onClick = { confirmUnpair = false }) {
+                    Text(stringResource(R.string.drive_sync_cancel))
+                }
+            }
+        )
+    }
+
+    pendingConflictResolution?.let { choice ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) pendingConflictResolution = null },
+            title = { Text(stringResource(R.string.drive_sync_conflict_confirm_title)) },
+            text = {
+                Text(stringResource(
+                    if (choice.resolution == SyncConflictResolution.KEEP_LOCAL) {
+                        R.string.drive_sync_conflict_confirm_local
+                    } else {
+                        R.string.drive_sync_conflict_confirm_remote
+                    }
+                ))
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingConflictResolution = null
+                        runConflictResolution(choice)
+                    },
+                    modifier = Modifier.testTag("drive_sync_conflict_confirm")
+                ) { Text(stringResource(R.string.drive_sync_conflict_confirm_button)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConflictResolution = null }) {
                     Text(stringResource(R.string.drive_sync_cancel))
                 }
             }
@@ -517,8 +598,12 @@ private fun NotPairedContent(
 @Composable
 private fun PairedContent(
     settings: GoogleDriveSyncSettings,
+    conflicts: List<DriveConflictGroup>,
+    conflictRows: List<SyncConflictEntity>,
     busy: Boolean,
+    loadDocument: suspend (SyncConflictEntity) -> LocalDocumentEntity?,
     onSyncNow: () -> Unit,
+    onResolveConflict: (SyncConflictEntity, SyncConflictResolution) -> Unit,
     onUnpair: () -> Unit,
 ) {
     Card(
@@ -542,6 +627,24 @@ private fun PairedContent(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+    if (conflicts.isNotEmpty()) {
+        Text(
+            stringResource(R.string.drive_sync_conflicts_title, conflicts.size),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        conflicts.forEach { group ->
+            key(group.key, conflictRows) {
+                ConflictCard(
+                    group = group,
+                    busy = busy,
+                    loadDocument = loadDocument,
+                    conflictRows = conflictRows,
+                    onResolveConflict = onResolveConflict,
+                )
+            }
+        }
+    }
     Button(
         onClick = onSyncNow,
         enabled = !busy,
@@ -555,4 +658,232 @@ private fun PairedContent(
         enabled = !busy,
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("drive_sync_unpair")
     ) { Text(stringResource(R.string.drive_sync_unpair)) }
+}
+
+
+private fun latestConflicts(conflicts: List<SyncConflictEntity>): List<DriveConflictGroup> =
+    conflicts.groupBy { conflict -> conflict.remoteTransactionId.ifEmpty { conflict.mutationId } }
+        .map { (key, rows) ->
+            val finalRows = rows.groupBy { it.collection to it.documentId }
+                .map { (_, documentRows) -> documentRows.maxByOrNull { it.remoteResultRevision }!! }
+            DriveConflictGroup(
+                key = key,
+                rows = finalRows.sortedWith(compareBy<SyncConflictEntity> { it.collection }.thenBy { it.documentId }),
+            )
+        }
+        .sortedByDescending { group -> group.rows.maxOf { it.detectedAtMillis } }
+
+@Composable
+private fun ConflictCard(
+    group: DriveConflictGroup,
+    busy: Boolean,
+    loadDocument: suspend (SyncConflictEntity) -> LocalDocumentEntity?,
+    conflictRows: List<SyncConflictEntity>,
+    onResolveConflict: (SyncConflictEntity, SyncConflictResolution) -> Unit,
+) {
+    val loadedDocuments by produceState<Pair<Boolean, Map<String, LocalDocumentEntity?>>>(false to emptyMap(), group.key, conflictRows) {
+        val documents = mutableMapOf<String, LocalDocumentEntity?>()
+        group.rows.forEach { conflict -> documents[conflictKey(conflict)] = loadDocument(conflict) }
+        value = true to documents
+    }
+    val representative = group.rows.first()
+    val representativeDocument = loadedDocuments.second[conflictKey(representative)]
+    val title = if (group.rows.size > 1) {
+        stringResource(R.string.drive_sync_conflict_atomic_title, group.rows.size)
+    } else {
+        payloadTitle(representative.remotePayloadJson)
+            ?: payloadTitle(representativeDocument?.payloadJson)
+            ?: stringResource(conflictCollectionLabel(representative.collection))
+    }
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth().testTag("drive_sync_conflict_card")
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            if (group.rows.size > 1) {
+                Text(
+                    stringResource(R.string.drive_sync_conflict_atomic_note),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            group.rows.forEachIndexed { index, conflict ->
+                if (index > 0) HorizontalDivider()
+                ConflictVersionComparison(
+                    conflict = conflict,
+                    document = loadedDocuments.second[conflictKey(conflict)],
+                    loaded = loadedDocuments.first,
+                )
+            }
+            Text(
+                stringResource(R.string.drive_sync_conflict_resolution_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (group.rows.all { it.remoteResultRevision > 0L }) {
+                OutlinedButton(
+                    onClick = { onResolveConflict(representative, SyncConflictResolution.KEEP_LOCAL) },
+                    enabled = !busy && loadedDocuments.first,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("drive_sync_conflict_keep_local")
+                ) { Text(stringResource(R.string.drive_sync_conflict_keep_local)) }
+                Button(
+                    onClick = { onResolveConflict(representative, SyncConflictResolution.KEEP_REMOTE) },
+                    enabled = !busy && loadedDocuments.first,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("drive_sync_conflict_keep_remote")
+                ) { Text(stringResource(R.string.drive_sync_conflict_keep_remote)) }
+            } else {
+                Text(
+                    stringResource(R.string.drive_sync_conflict_legacy_unresolved),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConflictVersionComparison(
+    conflict: SyncConflictEntity,
+    document: LocalDocumentEntity?,
+    loaded: Boolean,
+) {
+    val recordType = stringResource(conflictCollectionLabel(conflict.collection))
+    val remoteSummary = if (conflict.operation == LocalMutationOperations.DELETE) {
+        stringResource(R.string.drive_sync_conflict_deleted_version)
+    } else {
+        conflict.remotePayloadJson?.let { summarizeConflictPayload(it, conflictFieldLabels(), stringResource(R.string.drive_sync_conflict_details_unavailable), conflictCadenceLabels()) }
+            ?: stringResource(R.string.drive_sync_conflict_unavailable_version)
+    }
+    val localSummary = when {
+        !loaded -> stringResource(R.string.drive_sync_loading)
+        document == null -> stringResource(R.string.drive_sync_conflict_no_local_copy)
+        document.deleted -> stringResource(R.string.drive_sync_conflict_deleted_version)
+        else -> summarizeConflictPayload(document.payloadJson, conflictFieldLabels(), stringResource(R.string.drive_sync_conflict_details_unavailable), conflictCadenceLabels())
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(
+                if (conflict.operation == LocalMutationOperations.DELETE) R.string.drive_sync_conflict_remote_delete else R.string.drive_sync_conflict_remote_update,
+                recordType,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+        )
+        Text(stringResource(R.string.drive_sync_conflict_local_version), style = MaterialTheme.typography.labelLarge)
+        Text(localSummary, style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.drive_sync_conflict_remote_version), style = MaterialTheme.typography.labelLarge)
+        Text(remoteSummary, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun conflictKey(conflict: SyncConflictEntity): String = conflict.collection + "/" + conflict.documentId
+
+private fun conflictCollectionLabel(collection: String): Int = when (collection) {
+    LocalFinanceCollections.PROFILE -> R.string.drive_sync_record_profile
+    LocalFinanceCollections.BUDGETS -> R.string.drive_sync_record_budget
+    LocalFinanceCollections.TRANSACTIONS -> R.string.drive_sync_record_transaction
+    LocalFinanceCollections.SAVINGS_GOALS -> R.string.drive_sync_record_savings_goal
+    LocalFinanceCollections.DEBTS -> R.string.drive_sync_record_debt
+    LocalFinanceCollections.IMPULSE_ITEMS -> R.string.drive_sync_record_impulse_item
+    LocalFinanceCollections.REMINDERS -> R.string.drive_sync_record_reminder
+    LocalFinanceCollections.COACH_MESSAGES -> R.string.drive_sync_record_coach_message
+    LocalFinanceCollections.CASH_ACCOUNTS -> R.string.drive_sync_record_cash_account
+    LocalFinanceCollections.RECURRING_RULES -> R.string.drive_sync_record_recurring_rule
+    else -> R.string.drive_sync_record_unknown
+}
+
+private fun payloadTitle(payloadJson: String?): String? {
+    if (payloadJson.isNullOrBlank() || payloadJson == "{}") return null
+    return runCatching {
+        val payload = JSONObject(payloadJson)
+        listOf("name", "title", "displayName", "merchant", "description", "note")
+            .firstNotNullOfOrNull { key -> payload.optString(key).takeIf { it.isNotBlank() } }
+    }.getOrNull()
+}
+
+@Composable
+private fun conflictFieldLabels(): Map<String, String> = mapOf(
+    "name" to stringResource(R.string.drive_sync_field_name),
+    "title" to stringResource(R.string.drive_sync_field_title),
+    "displayName" to stringResource(R.string.drive_sync_field_display_name),
+    "merchant" to stringResource(R.string.drive_sync_field_merchant),
+    "description" to stringResource(R.string.drive_sync_field_description),
+    "note" to stringResource(R.string.drive_sync_field_note),
+    "amountCents" to stringResource(R.string.drive_sync_field_amount),
+    "monthlyLimitCents" to stringResource(R.string.drive_sync_field_monthly_limit),
+    "balanceCents" to stringResource(R.string.drive_sync_field_balance),
+    "currentBalanceCents" to stringResource(R.string.drive_sync_field_current_balance),
+    "targetAmountCents" to stringResource(R.string.drive_sync_field_target_amount),
+    "originalBalanceCents" to stringResource(R.string.drive_sync_field_original_balance),
+    "minimumPaymentCents" to stringResource(R.string.drive_sync_field_minimum_payment),
+    "estimatedPriceCents" to stringResource(R.string.drive_sync_field_estimated_price),
+    "currentAmountCents" to stringResource(R.string.drive_sync_field_current_amount),
+    "monthlyIncomeCents" to stringResource(R.string.drive_sync_field_monthly_income),
+    "incomeBaselineMonthlyCents" to stringResource(R.string.drive_sync_field_income_baseline),
+    "currency" to stringResource(R.string.drive_sync_field_currency),
+    "categoryName" to stringResource(R.string.drive_sync_field_category),
+    "status" to stringResource(R.string.drive_sync_field_status),
+    "cadence" to stringResource(R.string.drive_sync_field_cadence),
+    "dueDayOfMonth" to stringResource(R.string.drive_sync_field_due_day),
+    "nextDueAtMillis" to stringResource(R.string.drive_sync_field_next_due_date),
+    "aprBasisPoints" to stringResource(R.string.drive_sync_field_apr),
+    "taxSetAsideBasisPoints" to stringResource(R.string.drive_sync_field_tax_set_aside),
+)
+
+@Composable
+private fun conflictCadenceLabels(): Map<String, String> = mapOf(
+    "WEEKLY" to stringResource(R.string.ui_acct_cadence_short_weekly),
+    "BIWEEKLY" to stringResource(R.string.ui_acct_cadence_short_biweekly),
+    "SEMIMONTHLY" to stringResource(R.string.ui_acct_cadence_short_semimonthly),
+    "MONTHLY" to stringResource(R.string.ui_acct_cadence_short_monthly),
+)
+
+private fun summarizeConflictPayload(
+    payloadJson: String,
+    labels: Map<String, String>,
+    unavailable: String,
+    cadenceLabels: Map<String, String>,
+): String = runCatching {
+    val payload = JSONObject(payloadJson)
+    val excluded = setOf("payloadVersion", "id", "userId", "createdAtMillis", "updatedAtMillis")
+    val priority = listOf(
+        "name", "title", "displayName", "merchant", "description", "note",
+        "amountCents", "monthlyLimitCents", "balanceCents", "currentBalanceCents",
+        "targetAmountCents", "originalBalanceCents", "minimumPaymentCents", "estimatedPriceCents",
+        "nextDueAtMillis",
+    )
+    val keys = payload.keys().asSequence()
+        .filter { it !in excluded && it in labels && !payload.isNull(it) }
+        .sortedWith(compareBy({ priority.indexOf(it).let { index -> if (index < 0) Int.MAX_VALUE else index } }, { it }))
+        .take(5)
+        .toList()
+    if (keys.isEmpty()) return@runCatching unavailable
+    keys.joinToString("\n") { key -> labels.getValue(key) + ": " + formatConflictValue(key, payload.get(key), cadenceLabels) }
+}.getOrDefault(payloadJson)
+
+private fun formatConflictValue(key: String, value: Any, cadenceLabels: Map<String, String>): String = when {
+    value == JSONObject.NULL -> "—"
+    key.endsWith("Cents") && value is Number -> formatConflictCad(value.toLong())
+    key.endsWith("BasisPoints") && value is Number -> NumberFormat.getPercentInstance().apply {
+        maximumFractionDigits = 2
+    }.format(value.toLong() / 10_000.0)
+    key == "cadence" && value is String -> cadenceLabels[value] ?: value
+    key.endsWith("AtMillis") && value is Number -> DateFormat.getDateInstance(
+        DateFormat.MEDIUM,
+        if (Locale.getDefault().language == "fr") Locale.CANADA_FRENCH else Locale.CANADA,
+    ).format(Date(value.toLong()))
+    else -> value.toString()
+}
+
+private fun formatConflictCad(cents: Long): String {
+    val locale = if (Locale.getDefault().language == "fr") Locale.CANADA_FRENCH else Locale.CANADA
+    val amount = NumberFormat.getNumberInstance(locale).apply {
+        minimumFractionDigits = 2
+        maximumFractionDigits = 2
+    }.format(BigDecimal.valueOf(cents, 2))
+    return if (locale.language == "fr") amount + "\u202F$\u202FCA" else "CA$" + amount
 }

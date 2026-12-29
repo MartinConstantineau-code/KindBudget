@@ -89,7 +89,7 @@ class LocalFinanceBackupInstrumentedTest {
           wrappingKeyAlias = alias,
         )
       )
-      .addMigrations(LocalFinanceDatabase.MIGRATION_1_2, LocalFinanceDatabase.MIGRATION_2_3)
+      .addMigrations(LocalFinanceDatabase.MIGRATION_1_2, LocalFinanceDatabase.MIGRATION_2_3, LocalFinanceDatabase.MIGRATION_3_4)
       .allowMainThreadQueries()
       .build()
 

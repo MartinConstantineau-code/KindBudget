@@ -2,7 +2,12 @@ package com.example.data.sync
 
 import android.content.Context
 import com.example.data.PersonalFinanceStoreFactory
+import com.example.data.local.LocalDocumentEntity
 import com.example.data.local.LocalFinanceStore
+import com.example.data.local.SyncConflictEntity
+import com.example.data.local.SyncConflictResolution
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,6 +36,27 @@ internal class GoogleDriveSyncRuntime(
         }
 
     fun currentSettings(): GoogleDriveSyncSettings? = settingsStore.loadMetadata()
+
+    fun observeSyncConflicts(ownerId: String): Flow<List<SyncConflictEntity>> {
+        val vaultOwnerId = try {
+            settingsStore.loadMetadata()?.vaultOwnerId
+        } catch (_: GoogleDriveSyncConfigurationException) {
+            null
+        } ?: return flowOf(emptyList())
+        return store.observeSyncConflicts(ownerId, vaultOwnerId)
+    }
+
+    suspend fun conflictDocument(ownerId: String, collection: String, documentId: String): LocalDocumentEntity? =
+        withContext(Dispatchers.IO) { store.getAnyDocument(ownerId, collection, documentId) }
+
+    suspend fun resolveConflict(
+        ownerId: String,
+        conflict: SyncConflictEntity,
+        resolution: SyncConflictResolution,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val vaultOwnerId = settingsStore.loadMetadata()?.vaultOwnerId ?: throw GoogleDriveSyncNotPairedException()
+        store.resolveSyncConflict(ownerId, conflict.collection, conflict.documentId, conflict.mutationId, resolution, syncVaultId = vaultOwnerId)
+    }
 
     fun unpair() {
         settingsStore.clear()
