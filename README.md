@@ -28,8 +28,9 @@ current production local-owner path uses a SQLCipher-encrypted Room document sto
 outbox and device-local identity for core budgeting workflows. Google sign-in and Firestore
 remain a separate cloud-owner path; local-owner portable encrypted backup/restore is available.
 A tested `dosync/1` object-sync foundation now provides encrypted immutable operation batches,
-exact retry, atomic transaction-group application and conflict preservation, but it is not yet
-wired to a production provider adapter, pairing UI, background worker or owner-linking flow.
+exact retry, atomic transaction-group application, conflict preservation and vault-boundary
+owner linking, but it is not yet wired to a production provider adapter, pairing UI or
+background worker.
 See `docs/local-first-architecture.md` for the current degradation boundaries.
 
 ## Developer documentation
