@@ -123,45 +123,35 @@ Remote application is conflict-preserving rather than last-write-wins:
   restored from the same backup converge on the same revision rather than diverging merely
   because revision history is not portable.
 
-### Defined production extension: atomic groups, reset snapshots and retention
+### Atomic groups, reset snapshots and retention
 
-This subsection is the design target, not current v1 behavior: the implementation still
-fails closed when one atomic group cannot fit in one batch. The production direction is
-multi-batch atomic groups for financially meaningful local transactions. Reset snapshots are
-a migration/compaction mechanism, not a way to weaken financial conflict rules or hide
-partial application.
+Batch format epoch 2 is the current writer epoch. Epoch-1 batches remain readable so a vault can
+upgrade in place, but exact-cent payload schema 3 and multi-batch atomic groups are not safe for
+pre-upgrade readers to interpret. Because those readers reject any epoch-2 batch before applying a
+chain, they fail closed until upgraded rather than silently ignoring metadata or financial precision.
+The `epochs/1` object-layout prefix is unchanged; the batch epoch is a reader-compatibility gate,
+not a vault layout generation.
 
-A multi-batch atomic group uses the existing mutation `transactionId` as its durable group
-identity. Before publication, the publisher materializes the complete local group in outbox
-order. Ordinary operations ahead of it are first published in earlier complete batches; the
-multi-batch group is then split into consecutive part batches. Every part batch is pure: it contains
-operations from exactly one multi-batch group, at most 500 operations, and the existing
-per-batch plaintext ceiling. Each part carries immutable `atomicGroup` metadata containing
-the group ID, zero-based part index, total part count and total operation count. Operations
-within the group remain in exact outbox order. The publisher computes every deterministic
-part-batch ID before writing, writes the immutable part objects, and only then publishes the
-per-device head at the final part. Part clocks are consecutive increasing Lamport values and
-the head clock is the final part's clock. Operations after the group remain unpublished until
-that final head exists. No intermediate head may expose a prefix of the group.
-If publication is interrupted before that head is visible, exact retry reuses the same
-part plaintext/object IDs; orphaned unreferenced objects are garbage, not financial history.
-If the visible head already proves that publication completed, retry acknowledges the local
-outbox instead of publishing duplicate operations. The proof is either a deterministic final
-part ID recomputed from the durable pre-publication parent in local sync state or exact
-operation IDs decoded from the visible tip chain; a mismatch is not treated as proof.
+Atomic transaction groups that cannot fit in one operation batch are published as consecutive
+pure part batches rather than as a partial prefix. The publisher materializes the complete local
+transaction group in outbox order, publishes ordinary operations ahead of it separately, splits
+the group into parts of at most 500 operations within the per-part plaintext budget, and writes
+every immutable part object before exposing only the final part in the device head. Each part
+carries immutable `atomicGroup` metadata (group ID, zero-based part index, total part count and
+total operation count), part clocks are consecutive Lamport values, and the head sequence advances
+by the number of chain batches. Interrupted publication retries deterministically reuse the same
+part object IDs; if the visible final head proves completion, retry acknowledges the local outbox
+without writing duplicate operations. Receivers validate a complete contiguous part run, consistent
+metadata, consecutive clocks, pure part contents, the 10,000-operation ceiling and the 32 MiB
+aggregate plaintext-operation ceiling before application. Multi-batch groups order as atomic units
+at the deterministic position of their first part, so concurrent operations from other devices do
+not interleave inside the group; existing base-revision/base-payload-hash validation then accepts
+or rejects the group as one financial unit. Backup-derived restore mutations intentionally keep
+independent operation IDs rather than being combined into one multi-batch financial group.
 
-A receiving device reconstructs each device's chain before application. It rejects a chain
-when a multi-batch group is missing a part, repeats or reuses a group ID outside its single
-contiguous part run, has inconsistent part/operation counts, exceeds the aggregate ceiling,
-or contains operations outside the pure part batch. Operations are ordered as atomic units:
-the group inherits the deterministic ordering position of its first operation, operations
-inside the group keep their encoded order, and concurrent operations from other devices are
-ordered entirely before or after the group rather than interleaving inside it. The existing
-base-revision/base-payload-hash validation then accepts or rejects the whole group in one
-local database transaction; a rejected group is preserved as conflict evidence exactly like a
-single-batch atomic group. The initial aggregate ceiling is 10,000 operations or 32 MiB of
-plaintext operation JSON, whichever is lower. A larger destructive action must use an explicit
-reset/migration flow; it must never be published as a partial operation prefix.
+Reset snapshots are a migration/compaction mechanism, not a way to weaken financial conflict
+rules or hide partial application. This reset/retention subsection remains a design target:
+snapshot compaction and acknowledgement-gated retention are not implemented at this layer.
 
 A reset snapshot is an immutable encrypted manifest plus content-addressed encrypted chunks.
 The manifest records protocol/epoch, snapshot ID, schema versions, creation time, the vector
@@ -182,10 +172,9 @@ Compaction inside a live vault is stricter: objects or tombstones older than a s
 be deleted only after device registration/signing exists, the snapshot's vector is durable,
 and every enrolled active device has either written a device-namespaced acknowledgement for
 that vector or been explicitly expired/revoked. Wall-clock age alone is never sufficient
-tombstone-retention proof because a
-restored or offline device may still need the old operation history. Until those enrollment
-and acknowledgement semantics exist, retention is fail-closed: batch objects, heads and
-tombstones are retained rather than compacted.
+tombstone-retention proof because a restored or offline device may still need the old operation
+history. Until those enrollment and acknowledgement semantics exist, retention is fail-closed:
+batch objects, heads and tombstones are retained rather than compacted.
 
 Provider migration does not rewrite the old vault. It creates a replacement vault, seeds it
 from a complete local snapshot, and requires explicit user pairing. Preserved document
@@ -193,10 +182,6 @@ revisions remain compatibility metadata, not proof that no intervening history e
 Concurrent or previously published divergent lineages remain conflict-preserving; a snapshot
 must not silently overwrite them.
 
-This is a foundation, not production sync. It is not currently wired to a user-facing pairing
-screen, background worker, Google Drive/provider adapter, device registration/signing,
-revocation, conflict-resolution UI, snapshot/compaction, multi-batch atomic transaction groups
-or cross-device owner-linking flow.
 This is a foundation, not production sync. Vault-boundary owner linking is implemented and
 cross-owner convergence/conflict tests pass. A Google Drive object-storage adapter now implements
 resumable encrypted-object uploads, paging, checksum validation, duplicate fail-closed behavior,
@@ -213,8 +198,7 @@ is superseded so the existing budget settings can import. Any user edit, additio
 previously published local lineage remains conflict-preserving rather than being overwritten. It has not
 yet run against a real Google account, automatic background sync is
 not enabled, and device registration/signing, revocation, conflict-resolution UI,
-snapshot/compaction, vault migration/reset republishing and multi-batch atomic transaction
-groups remain absent. The reference
+snapshot/compaction and vault migration/reset republishing remain absent. The reference
 filesystem transport's conditional writes are process-local test semantics, and Google Drive provides no documented
 create-if-absent or compare-and-swap guarantee for this design. The shared vault key authenticates
 ciphertext but does
