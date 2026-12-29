@@ -23,6 +23,7 @@ import com.example.data.local.LocalFinanceSerialization
 import com.example.data.local.LocalFinanceStore
 import com.example.data.local.LocalIdentityStore
 import com.example.data.local.LocalMutationOperations
+import com.example.data.local.canonicalPayloadHash
 import com.google.firebase.Timestamp
 import java.util.Date
 import kotlinx.coroutines.flow.first
@@ -277,6 +278,76 @@ class LocalFinanceStoreTest {
     }
     assertTrue(sizeRejected)
     assertFalse(store.pendingMutations(OWNER).isNotEmpty())
+  }
+
+  @Test
+  fun `legacy exact cent payload migration preserves unknown fields and base hashes`() {
+    val legacy = JSONObject()
+      .put("payloadVersion", 1)
+      .put("id", "budget1")
+      .put("userId", OWNER)
+      .put("createdAtMillis", 1L)
+      .put("updatedAtMillis", 2L)
+      .put("name", "Groceries")
+      .put("iconKey", "groceries")
+      .put("colorKey", "sage")
+      .put("monthlyLimit", 123.45)
+      .put("futureCompatibleField", "preserved")
+
+    val migrated = LocalFinanceSerialization.canonicalPayload(LocalFinanceCollections.BUDGETS, legacy)
+
+    assertEquals(2, migrated.getInt("payloadVersion"))
+    assertEquals(12345L, migrated.getLong("monthlyLimitCents"))
+    assertFalse(migrated.has("monthlyLimit"))
+    assertEquals("preserved", migrated.getString("futureCompatibleField"))
+    assertEquals(
+      canonicalPayloadHash(LocalFinanceCollections.BUDGETS, legacy.toString()),
+      canonicalPayloadHash(LocalFinanceCollections.BUDGETS, migrated.toString()),
+    )
+  }
+
+  @Test
+  fun `exact cent migration preserves base hashes across financial collections`() {
+    val created = timestamp(1_700_000_000_000L)
+    val cases = listOf(
+      LocalFinanceCollections.PROFILE to LocalFinanceSerialization.encodeProfile(UserProfile(id = OWNER, userId = OWNER, monthlyIncome = 4321.55, totalImpulseSaved = 12.34, taxSetAsidePercent = 25.25, createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.BUDGETS to LocalFinanceSerialization.encodeBudget(BudgetCategory(id = "budget", userId = OWNER, monthlyLimit = 425.75, createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.TRANSACTIONS to LocalFinanceSerialization.encodeTransaction(SpendTransaction(id = "tx", userId = OWNER, amount = 12.99, createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.SAVINGS_GOALS to LocalFinanceSerialization.encodeSavingsGoal(SavingsGoal(id = "goal", userId = OWNER, targetAmount = 2000.0, currentAmount = 250.25, createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.DEBTS to LocalFinanceSerialization.encodeDebt(DebtItem(id = "debt", userId = OWNER, originalBalance = 1000.0, currentBalance = 450.5, aprPercent = 19.99, minimumPayment = 35.0, createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.IMPULSE_ITEMS to LocalFinanceSerialization.encodeImpulse(ImpulseItem(id = "impulse", userId = OWNER, estimatedPrice = 89.99, createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.REMINDERS to LocalFinanceSerialization.encodeReminder(SubscriptionReminder(id = "reminder", userId = OWNER, amount = 12.99, createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.COACH_MESSAGES to LocalFinanceSerialization.encodeCoachMessage(CoachChatEntry(id = "coach", userId = OWNER, actionAmount = 14.5, createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.CASH_ACCOUNTS to LocalFinanceSerialization.encodeCashAccount(CashAccount(id = "acct", userId = OWNER, balance = -250.75, creditLimit = 500.0, createdAt = created, updatedAt = created)),
+      LocalFinanceCollections.RECURRING_RULES to LocalFinanceSerialization.encodeRecurringRule(RecurringRule(id = "rule", userId = OWNER, amount = 1200.0, createdAt = created, updatedAt = created)),
+    )
+
+    cases.forEach { (collection, currentPayload) ->
+      val legacyPayload = LocalFinanceSerialization.legacyHashPayload(collection, currentPayload)
+      val migrated = LocalFinanceSerialization.canonicalPayload(collection, legacyPayload)
+      assertEquals(
+        canonicalPayloadHash(collection, legacyPayload.toString()),
+        canonicalPayloadHash(collection, migrated.toString()),
+      )
+      assertEquals(
+        canonicalPayloadHash(collection, currentPayload.toString()),
+        canonicalPayloadHash(collection, migrated.toString()),
+      )
+    }
+  }
+
+  @Test
+  fun `fractional legacy cents fail closed instead of rounding during migration`() {
+    val legacy = JSONObject()
+      .put("payloadVersion", 1)
+      .put("id", "budget1")
+      .put("userId", OWNER)
+      .put("name", "Groceries")
+      .put("monthlyLimit", 123.456)
+
+    assertTrue(runCatching {
+      LocalFinanceSerialization.canonicalPayload(LocalFinanceCollections.BUDGETS, legacy)
+    }.isFailure)
   }
 
   private fun timestamp(millis: Long) = Timestamp(Date(millis))

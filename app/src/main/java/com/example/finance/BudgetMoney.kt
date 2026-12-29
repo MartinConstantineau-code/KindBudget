@@ -24,13 +24,33 @@ object BudgetMoney {
         return scaled.longValueExact()
     }
 
+    /** Exact signed cents for decimal input that does not fit in a Kotlin floating-point literal. */
+    fun exactSignedCents(amount: BigDecimal): Long {
+        val scaled = amount.movePointRight(2)
+        require(scaled.stripTrailingZeros().scale() <= 0) { "Enter an amount with at most two decimal places." }
+        return scaled.longValueExact()
+    }
+
     fun nonNegativeCents(amount: Double): Long = exactSignedCents(amount).also {
+        require(it >= 0L) { "Enter an amount of zero or more." }
+    }
+
+    fun nonNegativeCents(amount: BigDecimal): Long = exactSignedCents(amount).also {
         require(it >= 0L) { "Enter an amount of zero or more." }
     }
 
     fun positiveCents(amount: Double): Long = nonNegativeCents(amount).also {
         require(it > 0L) { "Enter a positive amount with at most two decimal places." }
     }
+
+    /** Exact basis points: 25.25% is 2525 basis points. */
+    fun exactBasisPoints(percent: BigDecimal): Long {
+        val scaled = percent.movePointRight(2)
+        require(scaled.stripTrailingZeros().scale() <= 0) { "Enter a percentage with at most two decimal places." }
+        return scaled.longValueExact()
+    }
+
+    fun percentFromBasisPoints(basisPoints: Long): Double = basisPoints / 100.0
 
     fun dollars(cents: Long): Double = cents / 100.0
     fun sum(amounts: Iterable<Double>): Long = amounts.fold(0L) { total, amount ->

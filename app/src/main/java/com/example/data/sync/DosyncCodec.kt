@@ -44,7 +44,7 @@ internal object DosyncCodec {
             .put("epoch", batch.epoch)
             .put("lamport", batch.lamport)
             .put("parents", JSONArray().also { array -> batch.parents.forEach { array.put(it) } })
-            .put("schemaVersions", JSONObject().put("kindbudget-local", 2))
+            .put("schemaVersions", JSONObject().put("kindbudget-local", 3))
             .put("createdAtMillis", batch.createdAtMillis)
             .put("operations", operations)
         val encoded = root.toString().toByteArray(Charsets.UTF_8)
