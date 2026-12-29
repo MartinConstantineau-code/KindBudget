@@ -91,6 +91,7 @@ deprecated compatibility conversion, so it is not the forward-compatible binding
 selected account is therefore passed to `GoogleDriveAccessTokenProvider`'s bound-account support;
 later token requests must fail closed rather than silently switching accounts.
 
-Remaining production work is the background worker, device registration and revocation, real-account
-OAuth validation, conflict-resolution UX, compaction/snapshots, multi-batch atomic groups and
-provider migration. Automatic background synchronization is intentionally not enabled yet.
+Remaining production work is the background worker, device registration/signing and revocation,
+real-account OAuth validation, compaction/snapshots and provider migration. Multi-batch atomic
+groups and conflict-resolution controls exist in the draft stack but still need real-provider
+validation. Automatic background synchronization is intentionally not enabled yet.

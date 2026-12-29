@@ -621,7 +621,7 @@ private fun KindBudgetAuthenticatedShell(
     var autoLaunchVoiceDump by remember { mutableStateOf(false) }
     var showSmartDropSheet by remember { mutableStateOf(false) }
     var showAffordabilitySheet by remember { mutableStateOf(false) }
-    var prefillSpendAmount by rememberSaveable { mutableStateOf<Double?>(null) }
+    var prefillSpendAmount by rememberSaveable { mutableStateOf<Long?>(null) }
     var showImpulsePauseSheet by remember { mutableStateOf(false) }
     var showFreshStartSheet by remember { mutableStateOf(false) }
     var showPaydayPlan by rememberSaveable { mutableStateOf(false) }
@@ -738,8 +738,8 @@ private fun KindBudgetAuthenticatedShell(
     }
 
     LaunchedEffect(
-        readyState?.safeToSpendToday,
-        readyState?.remainingThisMonth,
+        readyState?.safeToSpendTodayCents,
+        readyState?.remainingThisMonthCents,
         readyState?.daysLeftInMonth,
         readyState?.syncStatus,
         readyState?.asOfMillis,
@@ -753,8 +753,8 @@ private fun KindBudgetAuthenticatedShell(
         SafeToSpendWidgetStore.update(
             context = context,
             userId = currentUserId,
-            safeToSpendToday = ready.safeToSpendToday,
-            remainingThisMonth = ready.remainingThisMonth,
+            safeToSpendTodayCents = ready.safeToSpendTodayCents ?: 0L,
+            remainingThisMonthCents = ready.remainingThisMonthCents ?: 0L,
             daysLeftInMonth = ready.daysLeftInMonth
         )
     }
@@ -925,13 +925,13 @@ private fun KindBudgetAuthenticatedShell(
                                     palette = palette,
                                     dyslexiaSpacing = dyslexia,
                                     lowStimMode = lowStim,
-                                    monthlyIncome = income,
-                                    incomeBaselineMonthly = incomeBaseline,
+                                    monthlyIncomeCents = income,
+                                    incomeBaselineMonthlyCents = incomeBaseline,
                                     paydayCadence = cadence,
                                     defaultCoolingHours = hours,
                                     loadStarterBuckets = seedBuckets,
                                     starterJarName = jarName,
-                                    starterJarTarget = jarTarget
+                                    starterJarTargetCents = jarTarget
                                 )
                             }
                         )
@@ -942,8 +942,8 @@ private fun KindBudgetAuthenticatedShell(
                             reminders = current.reminders,
                             budgets = current.budgets,
                             initialTab = accountsInitialTab,
-                            onAddAccount = { name, type, balance, creditLimit ->
-                                viewModel.addCashAccount(name, type, balance, creditLimit)
+                            onAddAccount = { name, type, balanceCents, creditLimitCents ->
+                                viewModel.addCashAccount(name, type, balanceCents, creditLimitCents)
                             },
                             onReconcileAccount = { account, actualBalance, logAdjustment ->
                                 viewModel.reconcileCashAccount(account, actualBalance, logAdjustment)
@@ -955,7 +955,7 @@ private fun KindBudgetAuthenticatedShell(
                             onAddRecurringRule = { title, amount, entryType, catId, catName, accountId, cadence, nextDue, autoLog ->
                                 viewModel.addRecurringRule(
                                     title = title,
-                                    amount = amount,
+                                    amountCents = amount,
                                     entryType = entryType,
                                     categoryId = catId,
                                     categoryName = catName,
@@ -1348,7 +1348,7 @@ private fun KindBudgetAuthenticatedShell(
                                                         viewModel.updateTransaction(
                                                             transactionId = txId,
                                                             title = title,
-                                                            amount = amt,
+                                                            amountCents = amt,
                                                             categoryId = catId,
                                                             categoryName = catName,
                                                             moodTag = mood,
@@ -1415,11 +1415,11 @@ private fun KindBudgetAuthenticatedShell(
                                                         onLogDebtPayment = { debt, amt, fromAccountId, budgetCategoryId, budgetCategoryName, reduction ->
                                                             viewModel.logDebtPayment(
                                                                 debt = debt,
-                                                                paymentAmount = amt,
+                                                                paymentAmountCents = amt,
                                                                 fromAccountId = fromAccountId,
                                                                 budgetCategoryId = budgetCategoryId,
                                                                 budgetCategoryName = budgetCategoryName,
-                                                                balanceReductionAmount = reduction
+                                                                balanceReductionAmountCents = reduction
                                                             )
                                                         },
                                                         onRecordDebtStatement = { debt, closed, due, min -> viewModel.recordDebtStatement(debt, closed, due, min) },
@@ -1501,16 +1501,16 @@ private fun KindBudgetAuthenticatedShell(
 
                     if (showSpendLogSheet) {
                         val spentByBucketId = remember(current.budgets, current.thisMonthTransactions) {
-                            current.budgets.associate { it.id to current.spentForCategory(it) }
+                            current.budgets.associate { it.id to (current.spentForCategoryCents(it) ?: 0L) }
                         }
                         QuickSpendLogSheet(
                             budgets = current.budgets,
-                            prefillAmount = prefillSpendAmount,
+                            prefillAmountCents = prefillSpendAmount,
                             onDismiss = { showSpendLogSheet = false },
                             onSave = { title, amount, catId, catName, mood, note, entryType, isPreTax, isTaxDed, taxCat, occurredAt, accountId ->
                                 viewModel.logTransaction(
                                     title = title,
-                                    amount = amount,
+                                    amountCents = amount,
                                     categoryId = catId,
                                     categoryName = catName,
                                     moodTag = mood,
@@ -1526,7 +1526,7 @@ private fun KindBudgetAuthenticatedShell(
                             },
                             spentByBucketId = spentByBucketId,
                             taxAwareEnabled = current.profile.taxAwareEnabled,
-                            taxSetAsidePercent = current.profile.taxSetAsidePercent,
+                            taxSetAsideBasisPoints = current.profile.taxSetAsideBasisPoints,
                             accounts = cashAccounts,
                             defaultAccountId = defaultAccountId,
                             onSelectAccount = { viewModel.setDefaultAccountId(it) }
@@ -1556,7 +1556,7 @@ private fun KindBudgetAuthenticatedShell(
                             onLogPurchase = { title, amt, catId, catName, isTaxDed, taxCat ->
                                 viewModel.logTransaction(
                                     title = title,
-                                    amount = amt,
+                                    amountCents = amt,
                                     categoryId = catId,
                                     categoryName = catName,
                                     moodTag = MoodTag.PLANNED,
@@ -1570,7 +1570,7 @@ private fun KindBudgetAuthenticatedShell(
                             onPauseInShield = { itemName, price, catName ->
                                 viewModel.startImpulsePause(
                                     itemName = itemName,
-                                    estimatedPrice = price,
+                                    estimatedPriceCents = price,
                                     categoryName = catName,
                                     reasonOne = "Checking if I still want this tomorrow",
                                     reasonTwo = "Protecting my Safe-to-Spend cushion",
@@ -1623,8 +1623,8 @@ private fun KindBudgetAuthenticatedShell(
 
                     if (showFreshStartSheet) {
                         FreshStartPaydaySheet(
-                            currentMonthlyIncome = current.profile.monthlyIncome,
-                            hasCategoryBudget = current.budgets.any { it.monthlyLimit > 0.0 },
+                            currentMonthlyIncomeCents = current.profile.monthlyIncomeCents,
+                            hasCategoryBudget = current.budgets.any { it.monthlyLimitCents > 0L },
                             freshStartMillis = current.profile.freshStartMillis,
                             onFreshStart = { newBaseline, mode ->
                                 viewModel.triggerFreshStartReset(newBaseline, mode)
@@ -1682,7 +1682,7 @@ private fun KindBudgetAuthenticatedShell(
                                 viewModel.logParsedInteracEntry(
                                     entry = entry,
                                     overrideTitle = title,
-                                    overrideAmount = amount,
+                                    overrideAmountCents = amount,
                                     overrideEntryType = entryType,
                                     overrideCategoryId = catId,
                                     overrideCategoryName = catName,

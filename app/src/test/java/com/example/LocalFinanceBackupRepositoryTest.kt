@@ -161,25 +161,25 @@ class LocalFinanceBackupRepositoryTest {
       Triple(LocalFinanceCollections.BUDGETS, "budget1", budgetPayload("budget1", SOURCE_OWNER, "Groceries")),
       Triple(LocalFinanceCollections.TRANSACTIONS, "transaction1", transactionPayload("transaction1", SOURCE_OWNER, "Lunch")),
       Triple(LocalFinanceCollections.SAVINGS_GOALS, "goal1", LocalFinanceSerialization.encodeSavingsGoal(
-        SavingsGoal(id = "goal1", userId = SOURCE_OWNER, name = "Emergency", targetAmount = 2_000.0, currentAmount = 250.25, targetDateMillis = 1_800_000_000_000L, createdAt = created, updatedAt = created)
+        SavingsGoal(id = "goal1", userId = SOURCE_OWNER, name = "Emergency", targetAmountCents = testCents(2_000.0), currentAmountCents = testCents(250.25), targetDateMillis = 1_800_000_000_000L, createdAt = created, updatedAt = created)
       )),
       Triple(LocalFinanceCollections.DEBTS, "debt1", LocalFinanceSerialization.encodeDebt(
-        DebtItem(id = "debt1", userId = SOURCE_OWNER, name = "Card", originalBalance = 1_000.0, currentBalance = 450.5, dueDayOfMonth = 12L, createdAt = created, updatedAt = created)
+        DebtItem(id = "debt1", userId = SOURCE_OWNER, name = "Card", originalBalanceCents = testCents(1_000.0), currentBalanceCents = testCents(450.5), dueDayOfMonth = 12L, createdAt = created, updatedAt = created)
       )),
       Triple(LocalFinanceCollections.IMPULSE_ITEMS, "impulse1", LocalFinanceSerialization.encodeImpulse(
-        ImpulseItem(id = "impulse1", userId = SOURCE_OWNER, itemName = "Game", estimatedPrice = 89.99, startedAtMillis = 4L, unlockAtMillis = 5L, createdAt = created, updatedAt = created)
+        ImpulseItem(id = "impulse1", userId = SOURCE_OWNER, itemName = "Game", estimatedPriceCents = testCents(89.99), startedAtMillis = 4L, unlockAtMillis = 5L, createdAt = created, updatedAt = created)
       )),
       Triple(LocalFinanceCollections.REMINDERS, "reminder1", LocalFinanceSerialization.encodeReminder(
-        SubscriptionReminder(id = "reminder1", userId = SOURCE_OWNER, name = "Streaming", amount = 12.99, dueDayOfMonth = 9L, isFreeTrial = true, createdAt = created, updatedAt = created)
+        SubscriptionReminder(id = "reminder1", userId = SOURCE_OWNER, name = "Streaming", amountCents = testCents(12.99), dueDayOfMonth = 9L, isFreeTrial = true, createdAt = created, updatedAt = created)
       )),
       Triple(LocalFinanceCollections.COACH_MESSAGES, "coach1", LocalFinanceSerialization.encodeCoachMessage(
-        CoachChatEntry(id = "coach1", userId = SOURCE_OWNER, isUser = true, text = "Log lunch", actionAmount = 14.5, sentAtMillis = 6L, createdAt = created, updatedAt = created)
+        CoachChatEntry(id = "coach1", userId = SOURCE_OWNER, isUser = true, text = "Log lunch", actionAmountCents = testCents(14.5), sentAtMillis = 6L, createdAt = created, updatedAt = created)
       )),
       Triple(LocalFinanceCollections.CASH_ACCOUNTS, "account1", LocalFinanceSerialization.encodeCashAccount(
-        CashAccount(id = "account1", userId = SOURCE_OWNER, name = "Chequing", accountType = CashAccountType.CHEQUING.name, balance = 250.75, defaultAccount = true, lastReconciledAtMillis = 7L, createdAt = created, updatedAt = created)
+        CashAccount(id = "account1", userId = SOURCE_OWNER, name = "Chequing", accountType = CashAccountType.CHEQUING.name, balanceCents = testCents(250.75), defaultAccount = true, lastReconciledAtMillis = 7L, createdAt = created, updatedAt = created)
       )),
       Triple(LocalFinanceCollections.RECURRING_RULES, "rule1", LocalFinanceSerialization.encodeRecurringRule(
-        RecurringRule(id = "rule1", userId = SOURCE_OWNER, title = "Rent", amount = 1_200.0, categoryId = "home", categoryName = "Housing", accountId = "account1", cadence = RecurringCadence.MONTHLY.name, nextDueAtMillis = 8L, lastLoggedPeriodKey = "2026-11-01", anchorDayOfMonth = 1, createdAt = created, updatedAt = created)
+        RecurringRule(id = "rule1", userId = SOURCE_OWNER, title = "Rent", amountCents = testCents(1_200.0), categoryId = "home", categoryName = "Housing", accountId = "account1", cadence = RecurringCadence.MONTHLY.name, nextDueAtMillis = 8L, lastLoggedPeriodKey = "2026-11-01", anchorDayOfMonth = 1, createdAt = created, updatedAt = created)
       )),
       Triple("paydayPlans", "current", LocalFinanceSerialization.encodePaydayPlan(
         PaydayPlan(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 15), 250_000L, PaydayAllocation.entries.associateWith { 0L }), 1L, "token1"
@@ -267,22 +267,22 @@ class LocalFinanceBackupRepositoryTest {
 
   private fun budgetPayload(id: String, owner: String, name: String): JSONObject =
     LocalFinanceSerialization.encodeBudget(
-      BudgetCategory(id = id, userId = owner, name = name, monthlyLimit = 425.75, createdAt = timestamp(100L), updatedAt = timestamp(100L))
+      BudgetCategory(id = id, userId = owner, name = name, monthlyLimitCents = testCents(425.75), createdAt = timestamp(100L), updatedAt = timestamp(100L))
     )
 
   private fun profilePayload(owner: String): JSONObject =
     LocalFinanceSerialization.encodeProfile(
-      UserProfile(id = owner, userId = owner, displayName = "Martin", monthlyIncome = 4_000.0, createdAt = timestamp(100L), updatedAt = timestamp(100L))
+      UserProfile(id = owner, userId = owner, displayName = "Martin", monthlyIncomeCents = testCents(4_000.0), createdAt = timestamp(100L), updatedAt = timestamp(100L))
     )
 
   private fun transactionPayload(id: String, owner: String, title: String): JSONObject =
     LocalFinanceSerialization.encodeTransaction(
-      SpendTransaction(id = id, userId = owner, title = title, amount = 12.50, categoryId = "food", categoryName = "Food", occurredAtMillis = 1_000L, createdAt = timestamp(100L), updatedAt = timestamp(100L))
+      SpendTransaction(id = id, userId = owner, title = title, amountCents = testCents(12.50), categoryId = "food", categoryName = "Food", occurredAtMillis = 1_000L, createdAt = timestamp(100L), updatedAt = timestamp(100L))
     )
 
   private fun cashAccountPayload(id: String, owner: String): JSONObject =
     LocalFinanceSerialization.encodeCashAccount(
-      CashAccount(id = id, userId = owner, name = "Chequing", accountType = CashAccountType.CHEQUING.name, balance = 250.75, defaultAccount = true, createdAt = timestamp(100L), updatedAt = timestamp(100L))
+      CashAccount(id = id, userId = owner, name = "Chequing", accountType = CashAccountType.CHEQUING.name, balanceCents = testCents(250.75), defaultAccount = true, createdAt = timestamp(100L), updatedAt = timestamp(100L))
     )
 
   private fun registeredAccountPayload(): JSONObject =
