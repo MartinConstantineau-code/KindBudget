@@ -28,12 +28,19 @@ for path in sorted(set(xml_files)):
     except ET.ParseError:
         malformed.append(str(path))
         continue
-    if root.tag != "testsuite":
+    if root.tag == "testsuite":
+        suites = [root]
+    elif root.tag == "testsuites":
+        suites = list(root.iter("testsuite"))
+        if not suites and "tests" in root.attrib:
+            suites = [root]
+    else:
         continue
-    tests += int(root.attrib.get("tests", 0))
-    failures += int(root.attrib.get("failures", 0))
-    errors += int(root.attrib.get("errors", 0))
-    skipped += int(root.attrib.get("skipped", 0))
+    for suite in suites:
+        tests += int(suite.attrib.get("tests", 0))
+        failures += int(suite.attrib.get("failures", 0))
+        errors += int(suite.attrib.get("errors", 0))
+        skipped += int(suite.attrib.get("skipped", 0))
 
 if malformed:
     print("FAIL: malformed connected-test XML: " + ", ".join(malformed), file=sys.stderr)
