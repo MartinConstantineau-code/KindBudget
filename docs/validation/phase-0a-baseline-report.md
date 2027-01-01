@@ -131,7 +131,7 @@ The draft branch adds `.github/workflows/baseline.yml` with least-privilege `con
 
 Third-party action risk is reduced by using only official `actions/*` commits after the initial emulator-runner action was found unsuitable: the available `reactivecircus/android-emulator-runner` release was old and used Node 12, so the workflow now boots the emulator with direct Android SDK commands instead.
 
-**CI status at report writing:** no GitHub Actions run exists yet because the draft branch has not been pushed. Local syntax and behavior checks passed as listed above. The first hosted run may expose runner/SDK/emulator differences; failure must be fixed honestly rather than weakening the gate silently.
+**Hosted CI evidence:** the first run of commit `13a04d02cf1aef383d776d70c91ec44b3e76f9db` produced mixed infrastructure evidence. Static consistency checks passed, Devin Review passed, and the Firestore emulator contract job passed. The Android unit/APK/lint job failed before tests because Maven Central returned HTTP 429 while downloading `org.robolectric:nativeruntime-dist-compat:1.0.20`; this was an external dependency-fetch failure, not a test failure. The instrumented job installed the Android image but the emulator could not find the newly created `phase0a` AVD because AVD home discovery differed on the hosted runner; the step then waited for a nonexistent device until its honest 30-minute timeout. The workflow was corrected to pin `ANDROID_AVD_HOME`, assert `emulator -list-avds` contains `phase0a` before boot, and enable Gradle dependency caching. Final hosted status must be recorded after the correction run; no failure may be silently waived.
 
 ## 6. Environment/toolchain facts used
 
