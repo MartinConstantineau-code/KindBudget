@@ -91,13 +91,48 @@ def testcase_outcome(case: ET.Element, context: str) -> str:
     return "passed"
 
 
-def parse_file(path: Path) -> tuple[Counter[str], Counter[str], dict[str, Counter[str]]]:
+def validate_structure(root: ET.Element, path: Path, suites: list[ET.Element]) -> None:
+    """Reject test or outcome evidence outside the intentionally supported shape."""
+    valid_cases = {id(case) for suite in suites for case in suite.findall("./testcase")}
+    outcome_tags = {"failure", "error", "skipped"}
+    testcase_metadata_tags = {"system-out", "system-err"}
+    suite_metadata_tags = {"properties", "system-out", "system-err"}
+
+    def walk(element: ET.Element, parent: ET.Element | None) -> None:
+        location = f"{path}: misplaced <{element.tag}> evidence"
+        if element.tag == "testcase" and id(element) not in valid_cases:
+            fail(location)
+        if element.tag in outcome_tags and (
+            parent is None or parent.tag != "testcase" or id(parent) not in valid_cases
+        ):
+            fail(location)
+
+        if parent is not None:
+            if parent.tag == "testcase" and element.tag not in outcome_tags | testcase_metadata_tags:
+                fail(f"{path}: unexpected <{element.tag}> element inside testcase")
+            if parent.tag == "testsuite" and element.tag not in {"testcase"} | suite_metadata_tags:
+                fail(f"{path}: unexpected <{element.tag}> element inside testsuite")
+            if parent.tag == "testsuites" and element.tag != "testsuite":
+                fail(f"{path}: unexpected <{element.tag}> element inside testsuites")
+            if parent.tag == "properties" and element.tag != "property":
+                fail(f"{path}: unexpected <{element.tag}> element inside properties")
+            if parent.tag in {"property", "system-out", "system-err"} | outcome_tags:
+                fail(f"{path}: unexpected nested element inside {parent.tag}")
+
+        for child in element:
+            walk(child, element)
+
+    walk(root, None)
+
+
+def parse_file(path: Path, seen_cases: set[tuple[str, str]]) -> tuple[Counter[str], Counter[str], dict[str, Counter[str]]]:
     try:
         root = ET.parse(path).getroot()
     except ET.ParseError as error:
         fail(f"malformed XML in {path}: {error}")
 
     suites = direct_testsuites(root, path)
+    validate_structure(root, path, suites)
     totals: Counter[str] = Counter()
     classes: Counter[str] = Counter()
     per_class: dict[str, Counter[str]] = defaultdict(Counter)
@@ -111,7 +146,6 @@ def parse_file(path: Path) -> tuple[Counter[str], Counter[str], dict[str, Counte
 
         declared_total = int_attribute(suite, "tests", suite_name)
         actual: Counter[str] = Counter()
-        seen_cases: set[tuple[str, str]] = set()
 
         for case_index, case in enumerate(cases, start=1):
             classname = case.attrib.get("classname", "").strip()
@@ -121,7 +155,7 @@ def parse_file(path: Path) -> tuple[Counter[str], Counter[str], dict[str, Counte
                 fail(f"{context} is missing a non-empty classname or name")
             identity = (classname, name)
             if identity in seen_cases:
-                fail(f"{path}: duplicate testcase {classname}.{name} within one suite")
+                fail(f"{path}: duplicate testcase identity {classname}.{name} within scoped invocation")
             seen_cases.add(identity)
 
             outcome = testcase_outcome(case, context)
@@ -192,8 +226,9 @@ def main() -> None:
     totals: Counter[str] = Counter()
     classes: Counter[str] = Counter()
     per_class: dict[str, Counter[str]] = defaultdict(Counter)
+    seen_cases: set[tuple[str, str]] = set()
     for path in xml_files:
-        file_totals, file_classes, file_per_class = parse_file(path)
+        file_totals, file_classes, file_per_class = parse_file(path, seen_cases)
         totals.update(file_totals)
         classes.update(file_classes)
         for classname, counts in file_per_class.items():

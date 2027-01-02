@@ -37,6 +37,7 @@ jobs:
           python3 scripts/check-forecast.py
           python3 scripts/test-connected-result-verifier.py
           python3 scripts/check-extraction-inventory.py
+          python3 scripts/test-extraction-inventory-validator.py
           node --check firestore.test.js
 
   android:

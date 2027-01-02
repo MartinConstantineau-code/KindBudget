@@ -1,6 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "status": "proposed extraction inventory only; not authorization to extract",
+  "validation_scope": "Static schema, dependency-edge and repository-layout consistency only. This inventory does not claim compiler-proven extraction closure; cargo/flutter compile proof in the target repository remains a Phase 0B extraction-trial gate.",
   "source": {
     "repository": "MartinConstantineau-code/dutiva-platform",
     "revision": "9c6d6792349b01d370aadaa8419fcc357b3cbd4d",
@@ -171,226 +172,346 @@
     {
       "id": "app-dart",
       "source_path": "apps/economie/lib/",
-      "target_path": "app/lib/",
       "disposition": "include after import-path rewrite",
       "rationale": "product UI and thin client; preserve AI/backup/native-reset compile-time seams without enabling hidden AI behavior",
-      "verification_gate": "flutter analyze and widget tests"
+      "verification_gate": "flutter analyze and widget tests",
+      "target_paths": [
+        "apps/economie/lib/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "app-tests",
       "source_path": "apps/economie/test/widget_test.dart",
-      "target_path": "app/test/widget_test.dart",
       "disposition": "include after import-path rewrite",
       "rationale": "41-test widget regression suite is the main Flutter behavioral evidence",
-      "verification_gate": "flutter test"
+      "verification_gate": "flutter test",
+      "target_paths": [
+        "apps/economie/test/widget_test.dart"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "app-pubspec",
       "source_path": "apps/economie/pubspec.yaml",
-      "target_path": "app/pubspec.yaml",
       "disposition": "regenerate as standalone KindBudget package manifest",
       "rationale": "source file is a Dart pub workspace member; standalone extraction needs its own name, resolution and lockfile rather than dutiva_platform_workspace membership",
-      "verification_gate": "flutter pub get and lockfile consistency check"
+      "verification_gate": "flutter pub get and lockfile consistency check",
+      "target_paths": [
+        "apps/economie/pubspec.yaml"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "root-pub-workspace",
       "source_path": "pubspec.yaml and pubspec.lock",
-      "target_path": "app/pubspec.yaml and app/pubspec.lock",
       "disposition": "regenerate and trim",
       "rationale": "root workspace resolves every Dutiva product; extraction must resolve only the \u00c9conomie dependency closure",
-      "verification_gate": "flutter pub deps shows no unrelated Dutiva app/package"
+      "verification_gate": "flutter pub deps shows no unrelated Dutiva app/package",
+      "target_paths": [
+        "pubspec.yaml",
+        "pubspec.lock"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "android-scaffold",
       "source_path": "apps/economie/android/",
-      "target_path": "app/android/",
       "disposition": "include with application identity, signing and version decisions deferred to Phase 0B founder approval",
       "rationale": "Android is the preservation priority; applicationId ca.dutiva.economie and signing config are production-identity inputs, not incidental code",
-      "verification_gate": "flutter build apk --debug plus release-signing dry run without production credentials"
+      "verification_gate": "flutter build apk --debug plus release-signing dry run without production credentials",
+      "target_paths": [
+        "apps/economie/android/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "web-shell",
       "source_path": "apps/economie/web/",
-      "target_path": "app/web/ or deferred target directory",
       "disposition": "defer deployment, retain source only if browser parity remains an approved target",
       "rationale": "deferring web deployment does not remove the need for dutiva_web device/browser stubs because app code imports the package unconditionally",
-      "verification_gate": "flutter build web --release --wasm in a clean extraction rehearsal"
+      "verification_gate": "flutter build web --release --wasm in a clean extraction rehearsal",
+      "target_paths": [
+        "apps/economie/web/"
+      ],
+      "condition": "source scaffold is retained at the upstream relative path for compile closure; deployment/release remains deferred unless separately approved"
     },
     {
       "id": "ios-scaffold",
       "source_path": "apps/economie/ios/",
-      "target_path": "app/ios/ or deferred target directory",
       "disposition": "defer deployment; preserve device stubs and bridge podspec inputs if retained",
       "rationale": "iOS bundle identity ca.dutiva.dutivaEconomie is a separate store-identity decision; no device evidence exists in Phase 0A",
-      "verification_gate": "podspec static inspection now; Xcode build deferred until a macOS runner is available"
+      "verification_gate": "podspec static inspection now; Xcode build deferred until a macOS runner is available",
+      "target_paths": [
+        "apps/economie/ios/"
+      ],
+      "condition": "source scaffold is retained at the upstream relative path for compile closure; deployment/release remains deferred unless separately approved"
     },
     {
       "id": "linux-scaffold",
       "source_path": "apps/economie/linux/",
-      "target_path": "app/linux/ or deferred target directory",
       "disposition": "defer deployment, preserve enough CMake/cargokit inputs if Linux remains a target",
       "rationale": "native reset and vault behavior have Linux-specific adapters; no Linux runtime evidence exists for \u00c9conomie Wave R1",
-      "verification_gate": "flutter build linux in a clean extraction rehearsal when Linux target is approved"
+      "verification_gate": "flutter build linux in a clean extraction rehearsal when Linux target is approved",
+      "target_paths": [
+        "apps/economie/linux/"
+      ],
+      "condition": "source scaffold is retained at the upstream relative path for compile closure; deployment/release remains deferred unless separately approved"
     },
     {
       "id": "cargokit-properties",
       "source_path": "apps/economie/cargokit.properties",
-      "target_path": "app/cargokit.properties",
       "disposition": "include unchanged in substance",
       "rationale": "pins --no-default-features --features economie for debug, profile and release native bridge builds",
-      "verification_gate": "inspect native build cargo invocation or cargokit dry run"
+      "verification_gate": "inspect native build cargo invocation or cargokit dry run",
+      "target_paths": [
+        "apps/economie/cargokit.properties"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "rust-core",
       "source_path": "core/dutiva-core/src/economie.rs, economie_facade.rs, economie_activity.rs, economie_ai.rs, economie_backup.rs, migrations/economie/, fixtures/economie_ai_golden.json",
-      "target_path": "core/src/ plus core/migrations/economie/ and fixtures",
       "disposition": "include product-owned files; trim unrelated product modules and features",
       "rationale": "core owns exact-money ledger, deterministic Activity facts, backup/restore and disabled member-endpoint AI mechanics",
-      "verification_gate": "cargo test --no-default-features --features economie"
+      "verification_gate": "cargo test --no-default-features --features economie",
+      "target_paths": [
+        "core/dutiva-core/src/economie.rs",
+        "core/dutiva-core/src/economie_facade.rs",
+        "core/dutiva-core/src/economie_activity.rs",
+        "core/dutiva-core/src/economie_ai.rs",
+        "core/dutiva-core/src/economie_backup.rs",
+        "core/dutiva-core/src/migrations/economie/",
+        "core/dutiva-core/src/fixtures/economie_ai_golden.json"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "rust-core-support",
       "source_path": "core/dutiva-core/src/error.rs, store.rs, safety.rs, http.rs, model_api.rs and other compile-time support modules",
-      "target_path": "core/src/",
       "disposition": "include only the compile closure required by the economie feature; trim product-specific branches",
       "rationale": "the economie feature composes store and safety plus bounded endpoint HTTP/model helpers",
-      "verification_gate": "cargo check/test/clippy for the economie feature in the extracted workspace"
+      "verification_gate": "cargo check/test/clippy for the economie feature in the extracted workspace",
+      "target_paths": [
+        "core/dutiva-core/src/error.rs",
+        "core/dutiva-core/src/store.rs",
+        "core/dutiva-core/src/safety.rs",
+        "core/dutiva-core/src/http.rs",
+        "core/dutiva-core/src/model_api.rs"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "rust-sqlcipher",
       "source_path": "core/dutiva-sqlcipher/",
-      "target_path": "core/dutiva-sqlcipher/",
       "disposition": "include",
       "rationale": "SQLCipher static-library build is in the economie store dependency closure",
-      "verification_gate": "cargo test and encrypted-store drills"
+      "verification_gate": "cargo test and encrypted-store drills",
+      "target_paths": [
+        "core/dutiva-sqlcipher/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "rust-types",
       "source_path": "core/dutiva-types/",
-      "target_path": "core/dutiva-types/",
       "disposition": "include initially; reassess after bridge trimming",
       "rationale": "non-optional path dependency of dutiva_bridge even when the economie feature does not directly enable it",
-      "verification_gate": "cargo metadata resolves without dutiva-platform paths"
+      "verification_gate": "cargo metadata resolves without dutiva-platform paths",
+      "target_paths": [
+        "core/dutiva-types/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "rust-omit-speech-jxl",
       "source_path": "core/dutiva-speech/ and core/dutiva-jxl/",
-      "target_path": "not extracted",
       "disposition": "exclude and trim manifest references",
       "rationale": "optional unrelated product capabilities; retaining path references would otherwise force extraction of unrelated modules",
-      "verification_gate": "cargo metadata has no dutiva-speech or dutiva-jxl package"
+      "verification_gate": "cargo metadata has no dutiva-speech or dutiva-jxl package",
+      "target_paths": [],
+      "condition": "excluded from the default trial; optional speech/JXL path references must be trimmed before Cargo resolution"
     },
     {
       "id": "rust-bridge",
       "source_path": "packages/dutiva_bridge/rust/",
-      "target_path": "packages/kindbudget_bridge/rust/ or equivalent adapter path",
-      "disposition": "include \u00c9conomie API and generated economie glue; trim all other product surfaces",
+      "disposition": "include at the upstream path/name initially; retain \u00c9conomie API/generated glue and trim all other product surfaces",
       "rationale": "native adapter boundary between Flutter and Rust",
-      "verification_gate": "cargo check --no-default-features --features economie"
+      "verification_gate": "cargo check --no-default-features --features economie",
+      "target_paths": [
+        "packages/dutiva_bridge/rust/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "dart-bridge",
       "source_path": "packages/dutiva_bridge/lib/economie.dart and lib/src/rust_economie/",
-      "target_path": "packages/kindbudget_bridge/lib/ corresponding product surface",
-      "disposition": "include generated and handwritten \u00c9conomie bridge surface only",
+      "disposition": "include generated and handwritten \u00c9conomie bridge surface only at the upstream package path initially",
       "rationale": "Flutter calls the core through this typed product surface",
-      "verification_gate": "flutter analyze and widget tests"
+      "verification_gate": "flutter analyze and widget tests",
+      "target_paths": [
+        "packages/dutiva_bridge/lib/economie.dart",
+        "packages/dutiva_bridge/lib/src/rust_economie/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "bridge-plugin-platform",
       "source_path": "packages/dutiva_bridge/android/, ios/, linux/, cargokit/, pubspec.yaml",
-      "target_path": "packages/kindbudget_bridge/",
-      "disposition": "include platform adapters needed for approved targets; rename package/plugin identifiers deliberately",
+      "disposition": "include platform adapters needed for approved targets",
       "rationale": "cargokit compiles Rust for Android, iOS and Linux; deferred deployment targets can still require build stubs for compilation",
-      "verification_gate": "target-specific Flutter builds or documented deferred-target compile matrix"
+      "verification_gate": "target-specific Flutter builds or documented deferred-target compile matrix",
+      "target_paths": [
+        "packages/dutiva_bridge/android/",
+        "packages/dutiva_bridge/ios/",
+        "packages/dutiva_bridge/linux/",
+        "packages/dutiva_bridge/cargokit/",
+        "packages/dutiva_bridge/pubspec.yaml"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "bridge-generator",
       "source_path": "tool/gen_economie_bridge.sh, tool/frb_pool.dart, packages/dutiva_bridge/flutter_rust_bridge.yaml",
-      "target_path": "tool/ and bridge package configuration",
       "disposition": "include after product-name/path rewrite",
       "rationale": "committed generated files need a reproducible regeneration path; frb_pool is already tolerant of missing unrelated product files",
-      "verification_gate": "run generator in extraction rehearsal and require a clean diff"
+      "verification_gate": "run generator in extraction rehearsal and require a clean diff",
+      "target_paths": [
+        "tool/gen_economie_bridge.sh",
+        "tool/frb_pool.dart",
+        "packages/dutiva_bridge/flutter_rust_bridge.yaml"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "package-access",
       "source_path": "packages/dutiva_access/",
-      "target_path": "packages/access/",
       "disposition": "include shared implementation and tests",
       "rationale": "accessibility settings are direct product dependencies and PR #21 behavior depends on them",
-      "verification_gate": "package tests"
+      "verification_gate": "package tests",
+      "target_paths": [
+        "packages/dutiva_access/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "package-design",
       "source_path": "packages/dutiva_design/",
-      "target_path": "packages/design/",
       "disposition": "include and trim unrelated product themes/tokens/marks/tests",
       "rationale": "\u00c9conomie uses shared frame, motion, input and design tokens; unrelated product token files are not needed",
-      "verification_gate": "design package tests including \u00c9conomie token contrast"
+      "verification_gate": "design package tests including \u00c9conomie token contrast",
+      "target_paths": [
+        "packages/dutiva_design/lib/",
+        "packages/dutiva_design/test/",
+        "packages/dutiva_design/native/",
+        "packages/dutiva_design/pubspec.yaml",
+        "packages/dutiva_design/analysis_options.yaml",
+        "packages/dutiva_design/README.md"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "design-assets",
       "source_path": "packages/dutiva_design/fonts/Lora.ttf, fonts/Lora-Italic.ttf, fonts/Lora-OFL.txt, marks/",
-      "target_path": "packages/design/fonts/ and approved product marks only",
       "disposition": "include required font/license assets; exclude unrelated product marks unless a shared door UI requires a placeholder",
       "rationale": "font license text must travel with font files; product marks are brand/product identity inputs requiring separate review",
-      "verification_gate": "asset manifest/build plus license inventory check"
+      "verification_gate": "asset manifest/build plus license inventory check",
+      "target_paths": [
+        "packages/dutiva_design/fonts/"
+      ],
+      "condition": "font files and their license are required; unrelated product marks are excluded unless a later brand decision requires one"
     },
     {
       "id": "design-token-generator",
       "source_path": "packages/dutiva_design/tokens/economie.json, tokens/dutiva.json, lib/src/*tokens*.g.dart and tool/gen_tokens.dart",
-      "target_path": "packages/design/ and tool/",
-      "disposition": "include economie/shared token inputs and generator; trim unrelated product token inputs and generated outputs",
+      "disposition": "extract token inputs/generator and regenerate design outputs in the independent repo",
       "rationale": "generated Dart/Swift token files must remain reproducible rather than hand-edited",
-      "verification_gate": "token generator clean-diff check and contrast tests"
+      "verification_gate": "token generator clean-diff check and contrast tests",
+      "target_paths": [
+        "packages/dutiva_design/tokens/economie.json",
+        "packages/dutiva_design/tokens/dutiva.json",
+        "tool/gen_tokens.dart"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "package-l10n",
       "source_path": "packages/dutiva_l10n/lib/economie.dart and required shared src/ messages",
-      "target_path": "packages/l10n/",
       "disposition": "include and trim unrelated product catalogues",
       "rationale": "bilingual product copy is runtime behavior, not decoration",
-      "verification_gate": "l10n package tests and wording checks after extraction"
+      "verification_gate": "l10n package tests and wording checks after extraction",
+      "target_paths": [
+        "packages/dutiva_l10n/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "package-vault-files",
       "source_path": "packages/dutiva_vault/ and packages/dutiva_files/",
-      "target_path": "packages/vault/ and packages/files/",
       "disposition": "include with platform-specific IO and stub files",
       "rationale": "native secure-key, recovery, quarantine/reset and file behavior are required even when some deployment targets are deferred",
-      "verification_gate": "package tests plus platform adapter compile matrix"
+      "verification_gate": "package tests plus platform adapter compile matrix",
+      "target_paths": [
+        "packages/dutiva_vault/",
+        "packages/dutiva_files/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "package-web",
       "source_path": "packages/dutiva_web/",
-      "target_path": "packages/web_support/",
-      "disposition": "include even if browser deployment is deferred",
+      "disposition": "include at upstream path even if browser deployment is deferred",
       "rationale": "apps/economie/lib/app.dart imports dutiva_web unconditionally; conditional IO/web/stub files let device builds compile without browser deployment",
-      "verification_gate": "native compile uses stub path; browser compile uses web path"
+      "verification_gate": "native compile uses stub path; browser compile uses web path",
+      "target_paths": [
+        "packages/dutiva_web/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
+    },
+    {
+      "id": "legacy-android-root",
+      "source_path": "MartinConstantineau-code/KindBudget app/ at b4fc7f2179452a7d6e6f7769442e22dcf933dfaf",
+      "target_paths": [
+        "app/"
+      ],
+      "disposition": "preserve in place during the extraction trial; optional later move requires separate approval",
+      "rationale": "the existing Kotlin/Compose implementation is the working legacy migration/reference implementation and must not collide with the Flutter extraction target",
+      "verification_gate": "Android unit, APK, lint and connected-test baseline remains green before and after any future approved move",
+      "condition": "default trial keeps this path occupied by the legacy app; legacy/kindbudget-android/ is not authoritative in Phase 0A"
     },
     {
       "id": "workspace-cargo",
       "source_path": "Cargo.toml and Cargo.lock",
-      "target_path": "core workspace Cargo.toml and Cargo.lock",
       "disposition": "regenerate and trim",
       "rationale": "source workspace includes unrelated products and binding crates; extracted workspace must contain only required crates",
-      "verification_gate": "cargo metadata/tree plus cargo deny"
+      "verification_gate": "cargo metadata/tree plus cargo deny",
+      "target_paths": [
+        "Cargo.toml",
+        "Cargo.lock"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "license-and-provenance",
       "source_path": "package LICENSE files, Cargo workspace LicenseRef-Proprietary, fonts/Lora-OFL.txt, Cargo.lock, pubspec.lock",
-      "target_path": "licenses/ or package-local equivalents",
       "disposition": "include and reconcile before extraction",
       "rationale": "ownership/license is an open founder decision; third-party license and dependency provenance must not be lost",
-      "verification_gate": "license inventory review and cargo deny bans/advisories/sources"
+      "verification_gate": "license inventory review and cargo deny bans/advisories/sources",
+      "target_paths": [
+        "licenses/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     },
     {
       "id": "ci-validation-evidence",
       "source_path": "docs/validation/0265 through 0270 and docs/validation/register.json",
-      "target_path": "docs/validation/ preserved as historical evidence only",
       "disposition": "copy or reference as immutable historical evidence; do not treat local absolute artifact paths as available artifacts",
       "rationale": "validation documents contain useful scope/limits, but referenced /home/ubuntu logs and screenshots are not committed durable artifacts",
-      "verification_gate": "new extracted-repository validation produces fresh retained artifacts"
+      "verification_gate": "new extracted-repository validation produces fresh retained artifacts",
+      "target_paths": [
+        "docs/validation/upstream/"
+      ],
+      "condition": "part of the default non-destructive extraction trial unless its disposition says regenerate, trim or defer"
     }
   ],
   "explicitly_not_closed": [
@@ -398,5 +519,10 @@
     "Application, bundle, package and plugin renaming is unresolved because it affects store identity, signing and user-data continuity.",
     "The public-source license/copyright decision remains unresolved and blocks sole-source transfer.",
     "Browser, iOS, Linux, macOS and Windows deployment targets remain deferred; package-level conditional stubs may still be required for compilation."
-  ]
+  ],
+  "target_layout": {
+    "authoritative_default": "Preserve upstream relative paths in the non-destructive extraction trial: apps/economie/, core/dutiva-core/, core/dutiva-sqlcipher/, core/dutiva-types/ and packages/dutiva_*/.",
+    "legacy_android": "The existing Kotlin implementation remains at repository-root app/ during the extraction trial. A later move to legacy/kindbudget-android/ is optional and requires separate founder approval; it is not the default Phase 0A/0B trial layout.",
+    "collision_rule": "No modern Flutter/Rust extraction target may occupy repository-root app/ because that path is the existing Android implementation."
+  }
 }

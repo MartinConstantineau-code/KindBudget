@@ -25,14 +25,13 @@ Nothing in this document changes branding, distribution identity, application ID
 
 ## 3. Target repository shape
 
-The target below is a post-approval target, not a Phase 0A file move. Keeping familiar paths where practical lowers extraction risk, but names can be product-neutralized later once the founder makes branding/license decisions.
+The target below is the single authoritative non-destructive trial layout, not a Phase 0A file move. It preserves upstream-relative Flutter/Rust paths (`apps/economie/`, `core/dutiva-core/`, `core/dutiva-sqlcipher/`, `core/dutiva-types/`, `packages/dutiva_*/`) to minimize import and generator rewrites. The existing Kotlin implementation remains at repository-root `app/`; a later move to `legacy/kindbudget-android/` is optional, non-authoritative in Phase 0A and requires separate founder approval. Product/package names and legacy app location must not change as part of the extraction trial.
 
 ```text
 MartinConstantineau-code/KindBudget/
 ├── apps/
 │   └── economie/                  # Flutter product app, Android first
-├── legacy/
-│   └── kindbudget-android/        # preserved Kotlin/Compose implementation, reference/migration adapter
+├── app/                           # existing Kotlin/Compose implementation remains in place during the trial
 ├── core/
 │   ├── dutiva-core/               # trimmed Rust core: shared storage/errors/http/time + economie modules only
 │   ├── dutiva-sqlcipher/          # SQLCipher/libtomcrypt static crypto provider
@@ -61,7 +60,7 @@ The platform monorepo contains multiple unrelated products, backends and product
 
 | Component | Phase 0A truth | Proposed independent truth | Dutiva platform after separation | Notes |
 | --- | --- | --- | --- | --- |
-| Existing Android/Kotlin product | `KindBudget/main` `b4fc7f2` | `legacy/kindbudget-android/` after approval | `apps/kindbudget/` remains immutable historical snapshot | No retirement or deletion proposed. |
+| Existing Android/Kotlin product | `KindBudget/main` `b4fc7f2` | Repository-root `app/` during the trial; optional later `legacy/kindbudget-android/` move only after separate approval | `apps/kindbudget/` remains immutable historical snapshot | No retirement or deletion proposed. |
 | Économie Flutter app | Pending PR stack tip `9c6d6792` | `apps/economie/` after extraction approval | Original history preserved in platform/PR refs | No product cutover until parity/migration gates pass. |
 | Rust exact ledger | Pending PR stack tip `9c6d6792` | `core/dutiva-core/` trimmed product workspace | Platform copy becomes historical/upstream reference | Include only shared infrastructure plus `economie*` modules. |
 | Flutter Rust Bridge | Pending PR stack tip `9c6d6792` | `packages/dutiva_bridge/` product-only generated surface | Platform copy becomes historical/upstream reference | Regenerate and diff-check in independent repo. |
@@ -76,19 +75,19 @@ The exact extraction commit must carry a machine-readable manifest with source S
 
 | Source at PR #21 `9c6d6792` | Proposed destination | Disposition | Required validation |
 | --- | --- | --- | --- |
-| `apps/economie/` | `apps/economie/` | Extract product app; remove monorepo workspace assumptions. | `flutter analyze`, `flutter test`, Android build, browser/WASM build when capability gates exist. |
+| `apps/economie/` | `apps/economie/` | Extract product app at its upstream-relative path; remove monorepo workspace assumptions without product/package renaming in the trial. | `flutter analyze`, `flutter test`, Android build, browser/WASM build when capability gates exist. |
 | `core/dutiva-core/src/economie.rs` | `core/dutiva-core/src/economie.rs` | Extract exact-money ledger. | Rust unit tests, exact-money/property tests. |
-| `core/dutiva-core/src/economie_activity.rs` | same relative path | Extract deterministic facts/pace. | Core tests plus golden factual outputs. |
-| `core/dutiva-core/src/economie_backup.rs` | same relative path | Extract backup/restore/CSV/artifact logic. | Backup round-trip, conflict, crash/retry and tamper tests. |
-| `core/dutiva-core/src/economie_facade.rs` | same relative path | Extract product facade. | Product-feature composition test. |
-| `core/dutiva-core/src/economie_ai.rs` and `migrations/economie/0003_ai_insights.sql` | same relative paths or an approved isolated adapter | Founder chooses one concrete extraction disposition before Phase 0B: (a) preserve schema/credential behavior only as disabled, testable implementation evidence; (b) isolate it behind an explicit removable feature/adapter; or (c) remove it with a migration that verifiably drops local AI settings/audit rows. No silent inclusion as a live feature. | AI-off-by-default test; backup exclusion test; no network/product enablement; migration test for chosen disposition. |
-| `core/dutiva-core/src/migrations/economie/` | same relative path | Extract append-only schema migrations. | migration checksum/open/downgrade-refusal tests. |
-| shared `core/dutiva-core` infrastructure (`error`, `store`, `http`, `model_api`, safety/time/support modules actually referenced) | trimmed `core/dutiva-core` | Extract only after compiler-driven dependency closure; do not copy unrelated product modules. | `cargo clippy/test` with `--no-default-features --features economie`; prove no unrelated feature modules compile. |
-| `core/dutiva-sqlcipher/` | same relative path | Extract storage crypto provider. | native SQLCipher open/wrong-key/corruption tests. |
-| `core/dutiva-types/` | same relative path | Include initially because `packages/dutiva_bridge/rust` declares it as a non-optional path dependency; reassess only through explicit adapter trimming. | `cargo metadata` and clean extraction compile prove no dangling path dependency. |
-| `core/dutiva-speech/` and `core/dutiva-jxl/` | nowhere | Exclude; trim the optional bridge/core feature references that point at them. | `cargo metadata` proves neither package nor dangling feature reference exists. |
-| `packages/dutiva_bridge/rust/src/api/economie.rs` | same relative path | Extract product bridge API. | regenerate FRB surface; compile native and WASM. |
-| `packages/dutiva_bridge/rust/src/frb_generated_economie.rs` and `lib/src/rust_economie/` | same relative paths | Regenerate, not hand-copy as authority. | committed-output diff check. |
+| `core/dutiva-core/src/economie_activity.rs` | `core/dutiva-core/src/economie_activity.rs` | Extract deterministic facts/pace. | Core tests plus golden factual outputs. |
+| `core/dutiva-core/src/economie_backup.rs` | `core/dutiva-core/src/economie_backup.rs` | Extract backup/restore/CSV/artifact logic. | Backup round-trip, conflict, crash/retry and tamper tests. |
+| `core/dutiva-core/src/economie_facade.rs` | `core/dutiva-core/src/economie_facade.rs` | Extract product facade. | Product-feature composition test. |
+| `core/dutiva-core/src/economie_ai.rs` and `core/dutiva-core/src/migrations/economie/0003_ai_insights.sql` | `core/dutiva-core/src/economie_ai.rs` and `core/dutiva-core/src/migrations/economie/0003_ai_insights.sql` | Founder chooses one concrete extraction disposition before Phase 0B: (a) preserve schema/credential behavior only as disabled, testable implementation evidence; (b) isolate it behind an explicit removable feature/adapter; or (c) remove it with a migration that verifiably drops local AI settings/audit rows. No silent inclusion as a live feature. | AI-off-by-default test; backup exclusion test; no network/product enablement; migration test for chosen disposition. |
+| `core/dutiva-core/src/migrations/economie/` | `core/dutiva-core/src/migrations/economie/` | Extract append-only schema migrations. | migration checksum/open/downgrade-refusal tests. |
+| shared `core/dutiva-core` infrastructure (`error`, `store`, `http`, `model_api`, safety/time/support modules actually referenced) | `core/dutiva-core/src/` | Extract only after compiler-driven dependency closure; do not copy unrelated product modules. | `cargo clippy/test` with `--no-default-features --features economie`; prove no unrelated feature modules compile. |
+| `core/dutiva-sqlcipher/` | `core/dutiva-sqlcipher/` | Extract storage crypto provider. | native SQLCipher open/wrong-key/corruption tests. |
+| `core/dutiva-types/` | `core/dutiva-types/` | Include initially because `packages/dutiva_bridge/rust` declares it as a non-optional path dependency; reassess only through explicit adapter trimming. | `cargo metadata` and clean extraction compile prove no dangling path dependency. |
+| `core/dutiva-speech/` and `core/dutiva-jxl/` | no destination | Exclude; trim the optional bridge/core feature references that point at them. | `cargo metadata` proves neither package nor dangling feature reference exists. |
+| `packages/dutiva_bridge/rust/src/api/economie.rs` | `packages/dutiva_bridge/rust/src/api/economie.rs` | Extract product bridge API. | regenerate FRB surface; compile native and WASM. |
+| `packages/dutiva_bridge/rust/src/frb_generated_economie.rs` and `packages/dutiva_bridge/lib/src/rust_economie/` | `packages/dutiva_bridge/rust/src/frb_generated_economie.rs` and `packages/dutiva_bridge/lib/src/rust_economie/` | Regenerate, not hand-copy as authority. | committed-output diff check. |
 | `packages/dutiva_access/` | `packages/dutiva_access/` | Extract generic access machinery needed by app; prune unrelated product assumptions if present. | package tests. |
 | `packages/dutiva_design/` | `packages/dutiva_design/` | Extract tokens/components needed by app. | package tests, light/dark contrast checks. |
 | `packages/dutiva_l10n/` | `packages/dutiva_l10n/` | Extract localization machinery plus Économie/shared strings only; do not copy unrelated product catalogues. | EN/fr parity and placeholder tests. |
@@ -98,9 +97,9 @@ The exact extraction commit must carry a machine-readable manifest with source S
 | `tool/` bridge/build/check scripts actually needed | `tool/` | Extract minimal pinned validation/build scripts, not whole platform gate suite. | clean-checkout CI. |
 | `.github/` or `.gitlab-ci.yml` platform configuration | `.github/workflows/` | Do not copy wholesale; design independent required checks. | GitHub Actions evidence on independent repo. |
 | `docs/wiki`, ADRs, validation records | `docs/` | Copy only relevant excerpts as historical evidence with source SHAs; do not import platform authority wholesale. | documentation provenance review. |
-| `apps/kindbudget/` in platform | nowhere new | Do not extract; it duplicates standalone KindBudget except `gradlew.bat` line endings. | duplicate comparison remains documented. |
-| unrelated product apps/packages/backends | nowhere | Exclude. | manifest proves absence. |
-| legacy `KindBudget` root implementation | `legacy/kindbudget-android/` in a later approved move, or root during transition | Preserve exactly; eventually move only if needed for workspace clarity. | Android baseline remains green before and after any move. |
+| `apps/kindbudget/` in platform | no new destination | Do not extract; it duplicates standalone KindBudget except `gradlew.bat` line endings. | duplicate comparison remains documented. |
+| unrelated product apps/packages/backends | no destination | Exclude. | manifest proves absence. |
+| legacy `KindBudget` root implementation | `app/` during the extraction trial | Preserve exactly in place; `legacy/kindbudget-android/` is only an optional later move requiring separate founder approval and is not part of the default trial layout. | Android baseline remains green before and after any separately approved move. |
 
 ## 6. Package boundaries
 
