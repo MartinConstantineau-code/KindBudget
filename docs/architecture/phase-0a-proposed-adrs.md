@@ -12,17 +12,17 @@ ADR-0043 currently states in section 10 that `dutiva-platform` is the sole maint
 
 > ### 10. Product repository ownership
 >
-> `dutiva-platform` remains the maintained repository for the shared Dutiva platform and the products assigned to it. KindBudget/Économie is an approved exception once the founder accepts the Phase 0A preservation, extraction, licensing and migration evidence: its future development home is `MartinConstantineau-code/KindBudget`. The Dutiva platform copy of `apps/kindbudget` and the Économie modernization history become preserved upstream/historical evidence, not a competing source of truth.
+> `dutiva-platform` remains the maintained repository for the shared Dutiva platform and the products assigned to it. KindBudget/Économie may become an approved exception only after three distinct evidence steps: immutable preservation, a successful non-sole-source extraction trial with independent CI/license/application-identity decisions, and explicit repository-ownership activation by the founder. At activation, its future development home becomes `MartinConstantineau-code/KindBudget`. The Dutiva platform copy of `apps/kindbudget` and the Économie modernization history then become preserved upstream/historical evidence, not a competing source of truth. Production migration and user cutover remain separate later gates.
 >
 > Independence does not merge product data, credentials, vaults, signing keys, public endpoints or release approval. The Dutiva public site may link to the independently released budgeting product through static metadata, but neither site's build may depend on the other repository. Any shared foundation copied into the independent repository becomes independently versioned and maintained there unless a concrete published-version dependency is approved.
 >
-> This amendment takes effect only after immutable preservation references and rollback evidence exist for both repositories and the outstanding modernization stack. Until that activation evidence is recorded, the existing single-maintained-repository rule remains unchanged.
+> This amendment takes effect only at repository-ownership activation: immutable preservation references and rollback evidence exist, the extraction trial is accepted, license and application-identity direction are recorded, and the founder explicitly activates the exception. Until that activation evidence is recorded, the existing single-maintained-repository rule remains unchanged. User migration or production cutover is not part of this activation.
 
 ### Consequential ADR-0043 edits if accepted
 
 - Section 10 title changes from “Single maintained repository” to “Product repository ownership”.
 - The sentence “Treat other Dutiva repositories as retired and unavailable” gains the explicit KindBudget exception only after activation evidence.
-- Evidence gates gain: immutable source preservation, independent clean-checkout CI, license decision, application identity/update-path decision, migration rollback rehearsal and public-site link isolation.
+- Evidence gates gain: immutable source preservation, independent clean-checkout CI, license decision, application identity/update-path decision, extraction rollback rehearsal, migration rollback rehearsal before migration/cutover, and public-site link isolation.
 
 ## 2. Proposed platform ADR-0056 amendment
 
@@ -32,7 +32,7 @@ ADR-0056 currently declares Dutiva Économie the canonical budgeting product con
 
 > ### KindBudget/Économie repository separation exception
 >
-> The consolidation direction is amended for the budgeting product only. After founder approval of Phase 0A evidence, future Économie/KindBudget development belongs in `MartinConstantineau-code/KindBudget`, starting from the existing Rust/Flutter Économie implementation rather than an unrelated rewrite. `apps/kindbudget` in `dutiva-platform` remains a transitional snapshot and historical evidence. The standalone Kotlin implementation remains the legacy migration/reference implementation until feature parity and migration evidence justify retirement.
+> The consolidation direction is amended for the budgeting product only. After preservation, extraction-trial acceptance and explicit repository-ownership activation, future Économie/KindBudget development belongs in `MartinConstantineau-code/KindBudget`, starting from the existing Rust/Flutter Économie implementation rather than an unrelated rewrite. `apps/kindbudget` in `dutiva-platform` remains a transitional snapshot and historical evidence. The standalone Kotlin implementation remains the legacy migration/reference implementation until feature parity and migration evidence justify retirement.
 >
 > The Économie product boundary is unchanged: fixed-precision money, exact receipts, encrypted local structured storage, calm bilingual accessible presentation, no automatic financial action authority, no cross-product data sharing, no expansion of Firebase/Supabase/managed-backend dependence, and evidence-gated provider/AI behavior.
 >
@@ -53,7 +53,7 @@ Date: 2027-01-01
 
 ### Decision proposal
 
-`MartinConstantineau-code/KindBudget` becomes the only active source of truth for the budgeting product after founder approval. The Android/Kotlin implementation is preserved as the legacy migration/reference implementation. The Rust/Flutter Économie implementation extracted from the documented Dutiva pull-request stack is the future implementation base. Neither copy in `dutiva-platform` is a live write target after activation.
+`MartinConstantineau-code/KindBudget` becomes the only active source of truth for future budgeting development only at explicit repository-ownership activation. The Android/Kotlin implementation is preserved as the legacy migration/reference implementation. The Rust/Flutter Économie implementation extracted from the documented Dutiva pull-request stack is the future implementation base. Neither copy in `dutiva-platform` is a live write target after activation. An extraction-trial branch before activation is not sole truth, and ownership activation does not authorize production migration or user cutover.
 
 ### Rationale
 
@@ -64,12 +64,16 @@ Date: 2027-01-01
 
 ### Activation gates
 
-- Preservation refs/bundles verified.
-- License/copyright decision recorded.
-- Exact extraction manifest and clean-checkout CI green.
-- Application identity/update path chosen.
-- Migration dry-run and rollback evidence accepted.
-- Founder go decision recorded.
+Repository-ownership activation requires:
+
+- preservation refs/bundles verified;
+- license/copyright decision recorded;
+- exact extraction manifest and clean-checkout CI green in the extraction trial;
+- application identity/update-path direction chosen;
+- extraction rollback evidence accepted;
+- founder ownership-activation decision recorded.
+
+Migration dry-run/rollback evidence is required before migration-trial or production-cutover approval, but is not the gate for merely changing the future development write target. Production cutover additionally requires migration acceptance, security/privacy review, release evidence and explicit approval for the exact operational action.
 
 ## 4. Proposed independent ADR-KB-0002 — Rust/Flutter boundary and native adapters
 
@@ -90,6 +94,7 @@ Flutter/Dart is the primary adaptive thin client. Kotlin and other native code a
 - No ledger rule in Dart/Kotlin/Swift/TypeScript.
 - No automatic network or AI action; every external effect is explicit, receipted and revocable where applicable.
 - AI remains disabled by default until separately approved under evidence gates.
+- The current disabled member-endpoint implementation's exact credential behavior must be preserved accurately in documentation and tests if extracted: member-owned bearer material is endpoint-bound in the encrypted vault, never a Dutiva/provider credential, excluded from logical backups/exports/audit content, cleared when the normalized endpoint changes, and revocable only by the member at their endpoint/provider. This is a statement of current behavior, not approval to enable network inference.
 - Financial dates require explicit timezone/civil-date semantics; clients do not invent hidden calendar context.
 - Test fakes may simulate the core only through the same narrow port and never define production behavior.
 
@@ -143,8 +148,8 @@ Minimum legacy baseline before extraction changes:
 - debug APK assembly;
 - Android lint;
 - Firestore emulator rules tests using synthetic data;
-- shared Firestore/local repository emulator tests;
-- Android emulator instrumented tests where supported, with XML proof that nonzero tests ran.
+- shared Firestore/local repository emulator tests against asserted synthetic emulator endpoints, with retained XML evidence and per-required-class executed counts;
+- Android emulator instrumented tests where supported, with fresh scoped XML proof of actual testcase outcomes, executed counts, zero failures/errors and required class coverage.
 
 Minimum future extraction baseline:
 

@@ -1,0 +1,9 @@
+{
+  "require_exact_classes": true,
+  "required_classes": {
+    "com.example.FirestoreKindBudgetRepositoryBehaviorTest": 15,
+    "com.example.FirestorePersonalFinanceRepositoryBehaviorTest": 3,
+    "com.example.LocalKindBudgetRepositoryBehaviorTest": 14,
+    "com.example.LocalPersonalFinanceRepositoryBehaviorTest": 3
+  }
+}

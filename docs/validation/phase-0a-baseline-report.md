@@ -4,7 +4,7 @@
 **Validation date:** 2027-01-01  
 **Tested legacy baseline:** `b4fc7f2179452a7d6e6f7769442e22dcf933dfaf`  
 **Tested modernization tip:** PR #21 `9c6d6792349b01d370aadaa8419fcc357b3cbd4d`  
-**Working branch:** `devin/1798833562-phase-0a-separation` (documentation/CI-only changes)
+**Working branch:** `devin/1798833562-phase-0a-separation` (documentation/CI/test-validation-only changes)
 
 ## 1. Executive result
 
@@ -18,7 +18,7 @@ This is not a rejection of the direction. The Rust/Flutter implementation is a s
 
 ### Existing Android/KindBudget baseline
 
-Commands were run in `/home/ubuntu/repos/KindBudget` at baseline `b4fc7f2179452a7d6e6f7769442e22dcf933dfaf` plus only this branch's documentation/CI files.
+Commands were run in `/home/ubuntu/repos/KindBudget` at baseline `b4fc7f2179452a7d6e6f7769442e22dcf933dfaf` plus only this branch's documentation, CI and test-validation files.
 
 | Command / check | Exit | Result |
 | --- | ---: | --- |
@@ -28,25 +28,29 @@ Commands were run in `/home/ubuntu/repos/KindBudget` at baseline `b4fc7f2179452a
 | `python3 scripts/check-reliability.py` | 0 | Metadata streams, transactional balance changes and backup structure checks passed. |
 | `python3 scripts/check-forecast.py` | 0 | 87 bilingual forecast strings and exact-cent/owner-scope checks passed. |
 | `node --check firestore.test.js` | 0 | JavaScript syntax valid. |
-| `./gradlew testDebugUnitTest assembleDebug lintDebug --stacktrace` | 0 | Build successful in 1m46s; debug APK produced (83 MiB); lint completed with 42 SARIF results serialized at level `none` and the lint task passing. A final unfiltered `./gradlew testDebugUnitTest` restored complete XML evidence: 37 files, **305 tests, 0 failures, 0 errors, 18 skipped**. |
+| `./gradlew testDebugUnitTest assembleDebug lintDebug --stacktrace` | 0 | Initial build successful; debug APK produced and lint passed. |
+| `rm -rf app/build/test-results/testDebugUnitTest app/build/reports/tests/testDebugUnitTest && ./gradlew --no-build-cache testDebugUnitTest --stacktrace` | 0 | Fresh noncached test task execution: `testDebugUnitTest` was the one executed task; 34 dependency tasks were up-to-date. Strict XML verification reported **305 cases, 287 executed, 287 passed, 0 failed, 0 errored, 18 skipped across 37 classes**. |
+| ordinary-unit skip classification | evidence only | The 18 skips are intentional emulator-dependent assumptions in ordinary unit execution: `FirestoreKindBudgetRepositoryBehaviorTest` 15/15 skipped and `FirestorePersonalFinanceRepositoryBehaviorTest` 3/3 skipped when emulator environment variables are absent. They are not treated as regressions because the same classes execute nonzero in the emulator job. |
 | `npm run test:firestore` with default Java 21 | 1 | Correctly failed: firebase-tools requires Java 25+. This confirms the toolchain requirement is real. |
 | `JAVA_HOME=/home/ubuntu/tools/jdk25 PATH=/home/ubuntu/tools/jdk25/bin:$PATH npm run test:firestore` | 0 | **21/21 Firestore rules tests passed**, 0 skipped, duration about 7.16s inside emulator. |
-| `npm run test:shared-repository` with `JAVA21_HOME`, `JAVA25_HOME`, `GRADLE_JAVA_HOME`, `EMULATOR_JAVA_HOME`, `ANDROID_HOME` and `ANDROID_SDK_ROOT` explicitly set | 0 | Four filtered behavior-test classes ran through Firestore/Auth emulators: **35 tests, 0 failures, 0 errors, 0 skipped** in resulting XML. |
+| `npm run test:shared-repository` with `JAVA21_HOME`, `JAVA25_HOME`, `GRADLE_JAVA_HOME`, `EMULATOR_JAVA_HOME`, `ANDROID_HOME` and `ANDROID_SDK_ROOT` explicitly set | 0 | Fresh filtered output directory plus `--no-build-cache`; Gradle reported `testDebugUnitTest` executed, not cache-reused. Strict XML verification reported **35 cases, 35 executed, 35 passed, 0 failed, 0 errored, 0 skipped across exactly four required classes**: FirestoreKindBudget 15/15, FirestorePersonalFinance 3/3, LocalKindBudget 14/14, LocalPersonalFinance 3/3. |
 
-The 18 skipped tests in the full unit-test run were pre-existing skipped/ignored tests in the XML, not failures.
+The ordinary-unit skips are declared `<skipped/>` testcase outcomes in fresh XML. The shared emulator runner now refuses to start unless `FIRESTORE_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST` are local synthetic emulator hosts, deletes only the scoped unit-result/report directories before invocation, runs the four-class filtered suite with build cache disabled, verifies exact class coverage/counts through the strict XML parser, and CI uploads the filtered XML/HTML evidence.
 
 ### New CI support validation
 
 | Command / fixture | Exit | Result |
 | --- | ---: | --- |
 | Node `js-yaml` parse of `.github/workflows/baseline.yml` | 0 | Workflow parsed; jobs are `static-checks`, `android`, `firestore-emulator`, `android-instrumented`. |
-| `python3 -m py_compile scripts/check-connected-test-results.py` | 0 | Python syntax valid. |
-| `bash -n scripts/test-connected.sh` | 0 | Shell syntax valid. |
-| Synthetic XML fixture with 2 passing tests | 0 | Verifier printed `PASS: connected Android tests: 2 tests, 0 failures, 0 errors, 0 skipped`. |
-| Synthetic XML fixture with 0 tests | 1 | Verifier correctly failed with `FAIL: connectedDebugAndroidTest produced zero executed tests`. |
-| Synthetic XML fixture with 1 failure | 1 | Verifier correctly failed with `FAIL: connected Android tests: 1 tests, 1 failures, 0 errors, 0 skipped`. |
+| `python3 -m py_compile scripts/check-connected-test-results.py scripts/test-connected-result-verifier.py scripts/check-extraction-inventory.py` | 0 | Python syntax valid. |
+| `bash -n scripts/test-connected.sh scripts/test-shared-repository.sh scripts/run-shared-repository-gradle.sh` | 0 | Shell syntax valid. |
+| `python3 scripts/test-connected-result-verifier.py` | 0 | **14/14 permanent regression self-tests passed**. Positive cases include a valid testcase and real AGP `<testsuites>` aggregate shape. Negative cases include malformed XML, empty `<testsuites>`, nested/ambiguous suite structure, declared counts without testcase evidence, inconsistent failure/error/skipped counts, aggregate count inconsistency, all-skipped output, zero execution, missing required class coverage, unexpected class coverage, stale wrapper output and missing emulator environment. |
+| `python3 scripts/check-extraction-inventory.py` | 0 | Machine-readable inventory validated: 28 entries, exact revision `9c6d6792349b01d370aadaa8419fcc357b3cbd4d`, required closure entries present. This validator is also wired into static CI. |
+| Existing static resource/domain scripts (`check-personal-ui`, `check-coach`, `check-payday-plan`, `check-reliability`, `check-forecast`) plus `node --check firestore.test.js` | 0 | Existing baseline static gates pass unchanged after the correction round. |
+| Previous hosted AGP XML replay through hardened verifier plus `scripts/connected-test-expectations.json` | 0 | **14 cases, 14 executed, 14 passed, 0 failed, 0 errored, 0 skipped across exactly six required classes**. Per-class counts: ExampleInstrumented 1, LocalDatabaseEncryptionMigration 2, LocalFinanceBackupInstrumented 1, GoogleDriveSyncRuntimeInstrumented 6, GoogleDriveSyncSettingsStoreInstrumented 3, LocalFilesystemSyncTransportInstrumented 1. |
+| Missing shared emulator host negative control | nonzero | `run-shared-repository-gradle.sh` refused before Gradle with `FIRESTORE_EMULATOR_HOST is not a local synthetic emulator host`. |
 
-This guard directly addresses the known Android false-pass failure mode where `connectedDebugAndroidTest` can print `BUILD SUCCESSFUL` while producing zero executed tests.
+The verifier no longer trusts Gradle's exit code. It requires direct testcase elements, validates outcome tags and internally consistent suite/root counts, rejects malformed/unknown/nested structures, rejects failure/error/all-skipped output, avoids aggregate/nested double counting, uses an invocation-scoped results directory cleaned by the wrapper, verifies required exact class coverage/per-class execution counts where a baseline is supplied, and prints actual passed/failed/errored/skipped/executed counts.
 
 ### Modern Flutter/Rust PR-tip revalidation
 
@@ -71,9 +75,13 @@ Reproduced from git tree metadata:
 - standalone blob `e509b2dd8fe5579a5954a2c28633ad914cd1c225`: 2,896 bytes, CRLF
 - platform blob `c4bdd3ab8e3ccd2ac3a2bc0db0f856f16b79ef39`: 2,803 bytes, LF
 
+### Local preservation recovery rehearsal
+
+A local non-mutating bundle/clean-clone rehearsal passed and is committed as `docs/validation/phase-0a-preservation-rehearsal.md`. Exact rehearsal bundle SHA-256 values: KindBudget all-refs bundle `9af2a8dff8424c7f592a3f370a20b6194908b12dc4ed000109f0249e054c93c8`; Dutiva Économie preservation bundle `a01ad814d78ad4cf146253c132cde57145bd404eef8102302d2fe8e3655100e6`. Recovery produced 29 KindBudget preservation refs including `main` `b4fc7f2179452a7d6e6f7769442e22dcf933dfaf`, plus Dutiva `main` `fa29fc1ea8815b9fe41ab2a4510d07413e4ae0b3` and all six exact modernization heads. This validates the mechanism only; it is not the required founder-approved redundant immutable archive.
+
 ## 3. Pull-request stack review result
 
-All six PRs remain open drafts. They are linear ancestors in the order #15, #16, #18, #19, #20, #21. Exact heads:
+All six PRs remain open drafts. They are linear ancestors in the order #15, #16, #18, #19, #20, #21. The detailed source-specific audit matrix, including exact implementation/validation references, negative-path gaps and per-layer dispositions, is in `docs/architecture/phase-0a-source-inventory.md` under “Source-specific per-PR audit matrix”. Exact heads:
 
 | PR | Head SHA | Independent result |
 | --- | --- | --- |
@@ -96,7 +104,7 @@ GitHub shows **Devin Review passed** as the only visible check on every PR. No i
 
 ### High severity
 
-4. **AI quality evidence failed.** Validation 0269 did not pass the deterministic model-benefit gate. The bounded endpoint implementation can remain only as disabled review evidence; it is not approved functionality.
+4. **AI quality evidence failed.** Validation 0269 did not pass the deterministic model-benefit gate. The bounded endpoint implementation can remain only as disabled review evidence; it is not approved functionality. Its current implementation does store member-owned endpoint bearer material endpoint-bound in the encrypted vault when configured; that behavior is excluded from backups/exports and must be described accurately rather than falsely simplified as “the core has no credentials”.
 5. **Outstanding modernization work is not immutable preservation yet.** The six heads and named topic branches are currently recoverable, but no founder-approved immutable tags/bundles/off-repository archive exist. Mutable PR branches are not sufficient disaster evidence.
 6. **No license decision for independent KindBudget.** Standalone KindBudget has no license file. The platform license is proprietary and its broad exception is personal to Martin; it does not automatically establish repository licensing for recipients or contributors.
 7. **Legacy data model has destinations missing.** Savings goals, debts, reminders, coach messages/actions, impulse items, payday plans, planned events, registered finance, Smart Drop/media artifacts, cloud/sync metadata and conflict evidence lack complete target mappings. These must refuse/quarantine, never drop silently.
@@ -111,7 +119,7 @@ GitHub shows **Devin Review passed** as the only visible check on every PR. No i
 13. **Generated Flutter Rust Bridge outputs are large committed artifacts.** Extraction must regenerate and freshness-check them; copying them as opaque blobs risks silent drift.
 14. **Modern backup excludes AI settings/audits intentionally.** That is privacy-positive, but users may perceive settings loss after restore. The behavior must be disclosed if/when backup becomes user-visible.
 15. **External attachments are excluded from legacy local backup format.** This is documented, but migration/user messaging must not claim “everything” is inside the encrypted backup.
-16. **Hosted Android emulator CI is unproven.** The new workflow uses explicit SDK installation, KVM setup, boot verification and nonzero-test XML validation, but it has not yet run on GitHub-hosted infrastructure.
+16. **Hosted Android emulator CI was initially unproven but is no longer unrun.** Final first-round hosted run `53200156852` passed on PR head `d119129c546e84b58b152ef971ce0abd51eadfbf`; `actions/checkout` materialized ephemeral merge commit `fbc3ba085bdcb7661a82db9b4670dc986794f1a2` (`Merge d119129c... into b4fc7f2...`). The emulator job genuinely executed 14/14 tests. The remaining risk is not absence of hosted proof, but that first-round XML validation was weaker than the hardened verifier introduced in the current correction round.
 
 ### Low severity / hygiene
 
@@ -124,16 +132,18 @@ GitHub shows **Devin Review passed** as the only visible check on every PR. No i
 
 The draft branch adds `.github/workflows/baseline.yml` with least-privilege `contents: read`, concurrency cancellation and commit-pinned actions:
 
-1. `static-checks` — Python consistency checks plus Firestore test syntax.
-2. `android` — JDK 21 unit tests, debug APK and lint; explicitly installs `platforms;android-37.2` and `build-tools;37.0.0` because the project compiles against Android 37.2.
-3. `firestore-emulator` — Node 26, JDK 25 for firebase-tools, JDK 21 for Gradle; runs Firestore rules and shared repository emulator contracts.
-4. `android-instrumented` — KVM, Android 36 google_apis x86_64 emulator, boot verification, animation disabling, connected tests and nonzero-test XML verification.
+1. `static-checks` — Python consistency checks, permanent connected-result verifier regression self-tests and Firestore test syntax.
+2. `android` — JDK 21 fresh noncached unit tests with strict XML outcome verification, then debug APK and lint; explicitly installs `platforms;android-37.2` and `build-tools;37.0.0` because the project compiles against Android 37.2.
+3. `firestore-emulator` — Node 26, JDK 25 for firebase-tools, JDK 21 for Gradle, explicit Android SDK setup, synthetic-emulator endpoint assertions, fresh filtered XML, exact four-class coverage/count verification and retained XML/HTML artifacts.
+4. `android-instrumented` — KVM, Android 36 google_apis x86_64 emulator, boot verification, animation disabling, connected tests and invocation-scoped strict XML verification of exact six-class coverage/counts.
+
+The workflow uses `ubuntu-24.04` rather than floating `ubuntu-latest`; every job records `ImageOS`, `ImageVersion`, kernel and relevant tool versions in its log. GitHub does not offer an immutable hosted-image pin through `runs-on`, so the remaining image drift is explicit and recorded rather than hidden.
 
 Third-party action risk is reduced by using only official `actions/*` commits after the initial emulator-runner action was found unsuitable: the available `reactivecircus/android-emulator-runner` release was old and used Node 12, so the workflow now boots the emulator with direct Android SDK commands instead.
 
 **Hosted CI evidence:** the first run of commit `13a04d02cf1aef383d776d70c91ec44b3e76f9db` produced mixed infrastructure evidence. Static consistency checks passed, Devin Review passed, and the Firestore emulator contract job passed. The Android unit/APK/lint job failed before tests because Maven Central returned HTTP 429 while downloading `org.robolectric:nativeruntime-dist-compat:1.0.20`; this was an external dependency-fetch failure, not a test failure. The instrumented job installed the Android image but the emulator could not find the newly created `phase0a` AVD because AVD home discovery differed on the hosted runner; the step then waited for a nonexistent device until its honest 30-minute timeout.
 
-Commit `b76aed3` corrected AVD discovery and enabled Gradle caching. In its hosted run, static checks, Firestore emulator contracts, Android unit tests/APK/lint and Devin Review passed. The Android 36 emulator then genuinely booted and executed **14 instrumented tests with 0 failures, 0 errors and 0 skipped**. However, the new zero-test verifier initially reported zero because Gradle writes a `<testsuites>` aggregate document while the verifier only accepted a root `<testsuite>` element. Replaying the exact uploaded CI XML through the corrected verifier locally exits 0 and reports `PASS: connected Android tests: 14 tests, 0 failures, 0 errors, 0 skipped`; nested-pass and zero-test synthetic fixtures still exit 0 and 1 respectively. The verifier-format correction was pushed as commit `b777ff8`. Its hosted run passed every check: **Static consistency checks** (job `164742745551`), **Firestore emulator contract tests** (job `164742745504`), **Android unit tests, APK and lint** (job `164742745561`), **Android emulator regression tests** (job `164742745213`) and **Devin Review**. No failure was waived.
+Commit `b76aed3` corrected AVD discovery and enabled Gradle caching. In its hosted run, the Android 36 emulator genuinely booted and executed **14 instrumented tests with 0 failures, 0 errors and 0 skipped**, but the first zero-test verifier misread Gradle's real `<testsuites>` aggregate document. Commit `b777ff8` corrected that parser shape. The final first-round documentation head was `d119129c546e84b58b152ef971ce0abd51eadfbf`. Its hosted run [`53200156852`](https://github.com/MartinConstantineau-code/KindBudget/actions/runs/53200156852) passed all four workflow jobs: **Firestore emulator contract tests** job `164745226290`, **Android emulator regression tests** job `164745226524`, **Static consistency checks** job `164745226586`, and **Android unit tests, APK and lint** job `164745226659`. GitHub's pull-request checkout materialized ephemeral merge revision `fbc3ba085bdcb7661a82db9b4670dc986794f1a2` (`Merge d119129c546e84b58b152ef971ce0abd51eadfbf into b4fc7f2179452a7d6e6f7769442e22dcf933dfaf`). No failure was waived. The independent review correctly noted that this evidence still predates the stricter count/coverage/freshness validator introduced in the current correction round.
 
 ## 6. Environment/toolchain facts used
 
