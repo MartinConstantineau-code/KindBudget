@@ -1,0 +1,11 @@
+{
+  "require_exact_classes": true,
+  "required_classes": {
+    "com.example.ExampleInstrumentedTest": 1,
+    "com.example.LocalDatabaseEncryptionMigrationTest": 2,
+    "com.example.LocalFinanceBackupInstrumentedTest": 1,
+    "com.example.data.sync.GoogleDriveSyncRuntimeInstrumentedTest": 6,
+    "com.example.data.sync.GoogleDriveSyncSettingsStoreInstrumentedTest": 3,
+    "com.example.data.sync.LocalFilesystemSyncTransportInstrumentedTest": 1
+  }
+}
