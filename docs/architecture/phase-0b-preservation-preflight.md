@@ -33,15 +33,15 @@ These refs were verified read-only on 2027-01-02. The final preflight merge comm
 | dutiva-platform PR #20 head | `713c0ad12798679f89ab7100de7baf4281a09562` | Keep draft unchanged; immutable reference plus bundle. |
 | dutiva-platform PR #21 head | `9c6d6792349b01d370aadaa8419fcc357b3cbd4d` | Keep draft unchanged; immutable reference plus bundle. |
 
-Also preserve nonexpiring copies or metadata for the exact CI evidence already cited in Phase 0A/0B documentation: run/job IDs, workflow versions, artifact IDs, artifact SHA/size where available, and downloaded non-sensitive validation reports. Artifact retention is time-limited, so do not rely on GitHub artifact URLs as the only evidence.
+Also preserve durable copies or metadata for the exact CI evidence already cited in Phase 0A/0B documentation: run/job IDs, workflow versions, artifact IDs, artifact SHA/size where available, and downloaded non-sensitive validation reports. Artifact retention is time-limited, so do not rely on GitHub artifact URLs as the only evidence.
 
 ## 3. Current read-only findings
 
 1. PR #31 was merged at `c88620690c7c50c09241620d26c1f0abdc0305fc`; its reviewed head remained `9ed581781f4682b1dd0e5bc93647e7936478120a`, and the source branch remained undeleted at verification time.
-2. The GitHub ruleset endpoint visible to the read-only automation credential returned an empty list for both `MartinConstantineau-code/KindBudget` and `MartinConstantineau-code/dutiva-platform` on 2027-01-02. Branch-protection inspection was not permitted for that credential (HTTP 403). Therefore **no existing protected-reference enforcement is proven**.
+2. The GitHub ruleset endpoint visible to the automation credential returned an empty list for both `MartinConstantineau-code/KindBudget` and `MartinConstantineau-code/dutiva-platform` on 2027-01-02. Branch-protection inspection was not permitted for that credential (HTTP 403). Therefore **no existing protected-reference enforcement is proven**.
 3. Founder/admin verification is required before relying on any ruleset or branch/tag protection. Do not treat inability to inspect protection as proof that protection exists or does not exist.
 4. The existing bundle rehearsal in `docs/validation/phase-0a-preservation-rehearsal.md` is useful mechanism evidence only. It predates the final Phase 0A head, Phase 0A merge and Phase 0B merge; it is not a redundant founder-controlled archive.
-5. The KindBudget working tree visibly contains a `debug.keystore` file. That fact is recorded here without reading or printing key material. Full-history scanning must classify this and any other key stores/certificates before archive transfer; no signing change is authorized.
+5. The local KindBudget working tree contains an ignored `debug.keystore` file. It is not tracked in the current branch or reachable git history, so it is outside Git bundle scope, but it must be excluded or classified before any broader file-tree evidence archive is created. This fact is recorded without reading or printing key material; no signing change is authorized.
 6. No sensitive-content scan, encrypted transfer, remote protected ref, recovery-from-stored-copy or founder key-access proof has been performed yet.
 
 ## 4. Protected-reference preflight
